@@ -1,0 +1,143 @@
+// Screen 4: scan progress and the list of files that need a human decision.
+
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../core/models.dart';
+import '../state/app_state.dart';
+import 'theme.dart';
+
+class ScanScreen extends StatelessWidget {
+  const ScanScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    final review = app.needsReview;
+    final progress = app.filesFound == 0 ? null : app.filesProcessed / app.filesFound;
+
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        const Text('Scan and match', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700)),
+        const Text('Reads filenames, then looks each one up on TMDB',
+            style: TextStyle(color: Palette.muted, fontSize: 13)),
+        const SizedBox(height: 16),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(app.scanning ? 'Scanning ${app.settings.folders.length} folders' : 'Ready',
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                const SizedBox(height: 10),
+                LinearProgressIndicator(value: app.scanning ? progress : 0),
+                const SizedBox(height: 8),
+                Text('${app.filesProcessed} of ${app.filesFound} video files checked',
+                    style: const TextStyle(fontSize: 12, color: Palette.muted)),
+                const SizedBox(height: 10),
+                FilledButton(onPressed: app.scanning ? null : app.scan, child: const Text('Scan now')),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        // Summary counters.
+        Row(
+          children: [
+            _Stat(label: 'Matched', value: app.matchedCount),
+            _Stat(label: 'Needs review', value: review.length),
+            _Stat(label: 'Total files', value: app.items.length),
+          ],
+        ),
+        const SizedBox(height: 20),
+        const Text('Needs review', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 8),
+        if (review.isEmpty)
+          const Text('Everything looks matched.', style: TextStyle(color: Palette.muted)),
+        for (final item in review) _ReviewCard(item: item),
+      ],
+    );
+  }
+}
+
+class _Stat extends StatelessWidget {
+  const _Stat({required this.label, required this.value});
+  final String label;
+  final int value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('$value', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+              Text(label, style: const TextStyle(fontSize: 12, color: Palette.muted)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// One uncertain file: shows the raw filename, our best guess and two buttons.
+class _ReviewCard extends StatelessWidget {
+  const _ReviewCard({required this.item});
+  final LibraryItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.read<AppState>();
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(item.fileName, style: const TextStyle(fontSize: 12, color: Palette.muted)),
+            const SizedBox(height: 8),
+            Text('Best guess · ${(item.confidence * 100).round()}% sure',
+                style: const TextStyle(fontSize: 12, color: Palette.muted)),
+            Text(
+              '${item.title}${item.year != null ? ' (${item.year})' : ''}'
+              '${item.kind == MediaKind.episode ? ' · S${item.season} E${item.episode}' : ''}',
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                OutlinedButton(onPressed: () => _pick(context, app), child: const Text('Pick')),
+                const SizedBox(width: 8),
+                FilledButton(onPressed: () => app.acceptReview(item), child: const Text('Accept')),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // "Pick": the user types the right title and we search again.
+  Future<void> _pick(BuildContext context, AppState app) async {
+    final controller = TextEditingController(text: item.title);
+    final text = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('What is this file?'),
+        content: TextField(controller: controller, autofocus: true),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, controller.text.trim()), child: const Text('Search')),
+        ],
+      ),
+    );
+    if (text != null && text.isNotEmpty) await app.rematch(item, text);
+  }
+}

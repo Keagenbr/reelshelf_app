@@ -1,0 +1,139 @@
+// Talks to the private Reelshelf server (the Cloudflare Worker in /server).
+
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import '../core/link_sources.dart';
+import '../core/models.dart';
+import '../core/user_profile.dart';
+
+/// A readable error from the server or the network.
+class ApiException implements Exception {
+  ApiException(this.message, {this.status});
+
+  final String message;
+  final int? status; // HTTP status, null for network problems
+
+  @override
+  String toString() => message;
+}
+
+/// What the server sends back after a sync.
+class SyncResult {
+  SyncResult(this.profile, this.wishlist, this.watched);
+
+  final UserProfile profile;
+  final List<WishlistEntry> wishlist;
+  final List<WatchedFlag> watched;
+}
+
+class ApiClient {
+  ApiClient(this.baseUrl, {this.token, this.onUnauthorized});
+
+  final String baseUrl; // for example https://reelshelf-api.you.workers.dev
+  final String? token;
+  // Called when the server says the saved login is no longer valid.
+  final void Function()? onUnauthorized;
+
+  /// Makes a typed address safe to use. Passwords must never travel over plain http,
+  /// except to a server running on this same machine during development.
+  static String normalizeUrl(String input) {
+    var url = input.trim();
+    if (url.isEmpty) throw ApiException('Enter the server address');
+    if (!url.contains('://')) url = 'https://$url';
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.host.isEmpty) throw ApiException('That server address is not valid');
+    final local = const {'localhost', '127.0.0.1', '10.0.2.2'}.contains(uri.host);
+    if (uri.scheme != 'https' && !(uri.scheme == 'http' && local)) {
+      throw ApiException('The server address must start with https://');
+    }
+    return url.replaceAll(RegExp(r'/+$'), '');
+  }
+
+  Future<Map<String, dynamic>> _send(String method, String path, {Object? body, bool auth = true}) async {
+    final uri = Uri.parse('$baseUrl$path');
+    final headers = {
+      'Content-Type': 'application/json',
+      if (auth && token != null) 'Authorization': 'Bearer $token',
+    };
+    http.Response res;
+    try {
+      final request = http.Request(method, uri)..headers.addAll(headers);
+      if (body != null) request.body = jsonEncode(body);
+      res = await http.Response.fromStream(await request.send().timeout(const Duration(seconds: 20)));
+    } catch (_) {
+      throw ApiException('Cannot reach the server. Check the address and your connection.');
+    }
+    Map<String, dynamic> data = {};
+    try {
+      data = jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (_) {
+      // Not JSON: leave data empty, the status code still tells the story.
+    }
+    if (res.statusCode == 401 && auth) onUnauthorized?.call();
+    if (res.statusCode >= 400) {
+      throw ApiException((data['error'] as String?) ?? 'Server error (${res.statusCode})', status: res.statusCode);
+    }
+    return data;
+  }
+
+  // ---- Accounts ----
+
+  Future<Map<String, dynamic>> signup(String username, String password, String inviteCode, String device) =>
+      _send('POST', '/auth/signup',
+          auth: false,
+          body: {'username': username, 'password': password, 'inviteCode': inviteCode, 'device': device});
+
+  Future<Map<String, dynamic>> login(String username, String password, String device) =>
+      _send('POST', '/auth/login', auth: false, body: {'username': username, 'password': password, 'device': device});
+
+  Future<void> logout() async {
+    try {
+      await _send('POST', '/auth/logout');
+    } on ApiException {
+      // Signing out locally must work even when the server cannot be reached.
+    }
+  }
+
+  /// Admin only. Returns a single-use invite code.
+  Future<String> createInvite({bool makeAdmin = false}) async {
+    final data = await _send('POST', '/admin/invites', body: {'days': 7, 'makeAdmin': makeAdmin});
+    return data['code'] as String;
+  }
+
+  // ---- Sync ----
+
+  Future<SyncResult> sync({
+    UserProfile? profile,
+    List<WishlistEntry> wishlist = const [],
+    List<WatchedFlag> watched = const [],
+  }) async {
+    final data = await _send('POST', '/sync', body: {
+      if (profile != null)
+        'profile': {'data': profile.dataJson(), 'shareSources': profile.shareSources, 'updatedAt': profile.updatedAt},
+      'wishlist': wishlist.map((w) => w.toApi()).toList(),
+      'watched': watched.map((w) => {'key': w.key, 'watched': w.watched, 'updatedAt': w.updatedAt}).toList(),
+    });
+    final p = data['profile'] as Map<String, dynamic>;
+    return SyncResult(
+      UserProfile.fromData(
+        p['data'] as Map<String, dynamic>,
+        shareSources: p['shareSources'] == true,
+        updatedAt: p['updatedAt'] as int,
+      ),
+      (data['wishlist'] as List).map((e) => WishlistEntry.fromApi(e as Map<String, dynamic>)).toList(),
+      (data['watched'] as List)
+          .map((e) => WatchedFlag(e['key'] as String, e['watched'] == true, e['updatedAt'] as int))
+          .toList(),
+    );
+  }
+
+  // ---- Friends ----
+
+  /// The link sources a friend chose to share. Throws a 404 ApiException when they are not sharing.
+  Future<List<LinkSource>> friendSources(String username) async {
+    final data = await _send('GET', '/users/${Uri.encodeComponent(username.trim())}/sources');
+    return (data['sources'] as List).map((e) => LinkSource.fromJson(e as Map<String, dynamic>)).toList();
+  }
+}

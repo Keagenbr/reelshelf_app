@@ -1,0 +1,798 @@
+// The single source of truth for the UI. Screens read from here with
+// context.watch<AppState>() and call its methods when the user does something.
+// It also keeps the wishlist, watched flags and profile in step with the private server.
+
+import 'dart:async';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:permission_handler/permission_handler.dart';
+
+import '../core/download_models.dart';
+import '../core/filename_parser.dart';
+import '../core/models.dart';
+import '../core/rename.dart';
+import '../core/user_profile.dart';
+import '../data/api_client.dart';
+import '../data/database.dart';
+import '../data/tmdb_client.dart';
+import '../services/metadata_service.dart';
+import '../services/poster_service.dart';
+import '../services/scanner.dart';
+import '../services/settings_store.dart';
+import 'download_manager.dart';
+
+/// The key a watched flag is saved under. It uses the title, not the file path, so the flag
+/// survives a re-download and follows the user to their other devices.
+String watchKey(LibraryItem i) => i.kind == MediaKind.episode
+    ? 'tv:${normalizeTitle(i.title)}:${i.season}:${i.episode}'
+    : 'movie:${normalizeTitle(i.title)}:${i.year ?? ''}';
+
+/// The key of the title group a file belongs to: one per movie, one per series.
+/// Also used as the key for hand-picked posters.
+String groupKeyOf(LibraryItem i) => i.kind == MediaKind.episode
+    ? 'tv:${normalizeTitle(i.title)}'
+    : 'movie:${normalizeTitle(i.title)}:${i.year ?? ''}';
+
+/// What renaming a title did: the message to show, and the title's new key
+/// (the details screen needs it because the key contains the name).
+class RenameResult {
+  const RenameResult(this.newKey, this.message);
+  final String newKey;
+  final String message;
+}
+
+class AppState extends ChangeNotifier {
+  final AppDatabase db = AppDatabase();
+  final SettingsStore settings = SettingsStore();
+  final TmdbClient tmdb = TmdbClient();
+  final Scanner _scanner = Scanner();
+  late final PosterService _posters = PosterService(db, tmdb);
+  late final MetadataService _metadata = MetadataService(db, tmdb, _posters);
+
+  /// In-app downloads for this device (Android and desktop).
+  late final DownloadManager downloads =
+      DownloadManager(db: db, settings: settings, onFinished: scan);
+
+  List<LibraryItem> items = [];
+  List<TitleGroup> groups = [];
+  UserProfile profile = const UserProfile();
+
+  // Every wishlist row, including hidden deleted ones that still need to sync.
+  List<WishlistEntry> _allWishes = [];
+  Map<String, WatchedFlag> _watched = {};
+  // Hand-picked posters by title-group key (see PosterService).
+  Map<String, String> _posterOverrides = {};
+
+  // Progress of "refresh all posters" for the settings screen.
+  bool postersRefreshing = false;
+  int postersDone = 0;
+  int postersTotal = 0;
+
+  bool ready = false;
+  bool scanning = false;
+  bool _rescanQueued = false; // a download finished while a scan was running
+  int filesFound = 0;
+  int filesProcessed = 0;
+
+  // Sync state shown in the profile screen.
+  ApiClient? _api;
+  Timer? _syncTimer;
+  bool syncing = false;
+  String? syncError;
+
+  /// Wishlist entries the user can see, newest first.
+  List<WishlistEntry> get wishlist => _allWishes.where((w) => !w.deleted).toList();
+
+  /// Called once at start-up from main.dart.
+  Future<void> init() async {
+    await db.open();
+    await settings.load();
+    await _seedDefaultFolders();
+    profile = settings.profile;
+    downloads.addListener(notifyListeners); // download progress redraws the screens
+    await _load();
+    ready = true;
+    notifyListeners();
+    unawaited(downloads.init()); // starting the torrent engine can take a moment
+    if (_api != null) syncNow(); // login finished before the database was ready
+    if (settings.autoScan) scan(); // fire and forget
+  }
+
+  @override
+  void dispose() {
+    _syncTimer?.cancel();
+    downloads.dispose();
+    super.dispose();
+  }
+
+  // On first run, point the scanner at sensible folders for each platform.
+  Future<void> _seedDefaultFolders() async {
+    if (settings.folders.isNotEmpty) return;
+    final defaults = <String>[];
+    if (Platform.isAndroid) {
+      defaults.addAll(['/storage/emulated/0/Movies', '/storage/emulated/0/Download']);
+    } else if (Platform.isIOS) {
+      // iOS apps can only read their own Documents folder (users copy videos in via Files).
+      defaults.add((await getApplicationDocumentsDirectory()).path);
+    } else {
+      final downloads = await getDownloadsDirectory();
+      if (downloads != null) defaults.add(downloads.path);
+    }
+    settings.folders = defaults;
+  }
+
+  // Read everything from the database into memory, without telling the UI.
+  Future<void> _load() async {
+    _allWishes = await db.allWishlist();
+    _watched = {for (final f in await db.allWatched()) f.key: f};
+    _posterOverrides = await db.allPosterOverrides();
+    items = await db.allItems();
+    for (final i in items) {
+      i.watched = _watched[watchKey(i)]?.watched ?? false;
+      // A hand-picked poster always wins over the downloaded one.
+      final custom = _posterOverrides[groupKeyOf(i)];
+      if (custom != null) i.posterLocal = custom;
+    }
+    groups = _buildGroups(items);
+  }
+
+  Future<void> _reload() async {
+    await _load();
+    notifyListeners();
+  }
+
+  // One group per movie, and one per series (all its episodes together).
+  List<TitleGroup> _buildGroups(List<LibraryItem> all) {
+    final map = <String, List<LibraryItem>>{};
+    for (final i in all) {
+      map.putIfAbsent(groupKeyOf(i), () => []).add(i);
+    }
+    final result = <TitleGroup>[];
+    map.forEach((key, list) {
+      if (list.first.kind == MediaKind.episode) {
+        list.sort((a, b) {
+          final s = (a.season ?? 0).compareTo(b.season ?? 0);
+          return s != 0 ? s : (a.episode ?? 0).compareTo(b.episode ?? 0);
+        });
+      }
+      result.add(TitleGroup(key, list.first.title, list.first.kind, list));
+    });
+    // Newest additions first.
+    int newest(TitleGroup g) => g.items.map((i) => i.addedAt).reduce(max);
+    result.sort((a, b) => newest(b).compareTo(newest(a)));
+    return result;
+  }
+
+  TitleGroup? groupByKey(String key) {
+    for (final g in groups) {
+      if (g.key == key) return g;
+    }
+    return null;
+  }
+
+  // Series the user has started but not finished, for the "Up next" row.
+  List<TitleGroup> get upNext => groups
+      .where((g) => g.kind == MediaKind.episode && g.watchedCount > 0 && !g.allWatched)
+      .toList();
+
+  // Files the app is unsure about.
+  List<LibraryItem> get needsReview => items.where((i) => i.needsReview).toList();
+
+  int get matchedCount => items.where((i) => i.tmdbId != null && !i.needsReview).length;
+
+  // "scanned 5 min ago" for the library header.
+  String get lastScanLabel {
+    final t = settings.lastScan;
+    if (t == 0) return 'not scanned yet';
+    final d = DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(t));
+    if (d.inMinutes < 1) return 'scanned just now';
+    if (d.inHours < 1) return 'scanned ${d.inMinutes} min ago';
+    if (d.inDays < 1) return 'scanned ${d.inHours} h ago';
+    return 'scanned ${d.inDays} d ago';
+  }
+
+  // ---- Scanning ----
+
+  Future<void> scan() async {
+    if (scanning) {
+      _rescanQueued = true; // run once more when this scan ends, so a fresh download is seen
+      return;
+    }
+    scanning = true;
+    filesFound = 0;
+    filesProcessed = 0;
+    notifyListeners();
+    try {
+      // Android 11+ needs "all files access" before dart:io can list shared folders.
+      if (Platform.isAndroid) {
+        await Permission.manageExternalStorage.request();
+      }
+      final files = await _scanner.findVideos(settings.folders);
+      filesFound = files.length;
+      notifyListeners();
+
+      final known = await db.allPaths();
+      final allowNetwork = settings.useTmdb && !settings.offlineMode;
+
+      for (final path in files) {
+        if (!known.contains(path)) await _addFile(path, allowNetwork);
+        filesProcessed++;
+        // Redraw every few files so the progress bar moves without slowing the scan.
+        if (filesProcessed % 5 == 0) notifyListeners();
+      }
+
+      for (final item in items) {
+        // Forget files that were deleted from disk.
+        if (!await File(item.path).exists()) {
+          if (item.id != null) await db.deleteItem(item.id!);
+        } else if (allowNetwork && item.tmdbId == null && settings.tmdbKey.isNotEmpty) {
+          // Files first seen offline (or before a key was entered) get their details now.
+          await _metadata.enrich(item, apiKey: settings.tmdbKey, allowNetwork: true);
+          await db.updateItem(item);
+        }
+      }
+      await _reload();
+      await _reconcileWishlist();
+      settings.lastScan = DateTime.now().millisecondsSinceEpoch;
+    } finally {
+      scanning = false;
+      notifyListeners();
+      if (_rescanQueued) {
+        _rescanQueued = false;
+        unawaited(scan());
+      }
+    }
+  }
+
+  // Parse the filename, save the item, then try to enrich it from TMDB.
+  Future<void> _addFile(String path, bool allowNetwork) async {
+    final fileName = path.split(Platform.pathSeparator).last;
+    final parsed = FilenameParser.parse(fileName);
+    final item = LibraryItem(
+      path: path,
+      fileName: fileName,
+      title: parsed.title,
+      year: parsed.year,
+      kind: parsed.kind,
+      season: parsed.season,
+      episode: parsed.episode,
+      quality: parsed.quality,
+      addedAt: DateTime.now().millisecondsSinceEpoch,
+      confidence: parsed.confidence,
+      needsReview: parsed.confidence < 0.75,
+    );
+    await _metadata.enrich(item, apiKey: settings.tmdbKey, allowNetwork: allowNetwork);
+    await db.insertItem(item);
+  }
+
+  // Turn wishlist entries into "downloaded" when a matching file shows up.
+  Future<void> _reconcileWishlist() async {
+    var changed = false;
+    for (final w in wishlist) {
+      if (w.status == WishStatus.downloaded) continue;
+      if (groupForWish(w) != null) {
+        w.status = WishStatus.downloaded;
+        w.updatedAt = DateTime.now().millisecondsSinceEpoch;
+        await db.saveWish(w);
+        changed = true;
+      }
+    }
+    if (changed) {
+      notifyListeners();
+      _scheduleSync();
+    }
+  }
+
+  // ---- Watched flags ----
+
+  Future<void> setWatched(LibraryItem item, bool watched) => _setWatchedMany([item], watched);
+
+  Future<void> setGroupWatched(TitleGroup g, bool watched) => _setWatchedMany(g.items, watched);
+
+  Future<void> _setWatchedMany(List<LibraryItem> list, bool watched) async {
+    final t = DateTime.now().millisecondsSinceEpoch;
+    final flags = [for (final i in list) WatchedFlag(watchKey(i), watched, t)];
+    for (final f in flags) {
+      _watched[f.key] = f;
+    }
+    for (final i in list) {
+      i.watched = watched;
+    }
+    notifyListeners();
+    await db.saveWatched(flags);
+    _scheduleSync();
+  }
+
+  // ---- Match review ----
+
+  /// The user agrees with the guess.
+  Future<void> acceptReview(LibraryItem item) async {
+    item.needsReview = false;
+    item.confidence = 1.0;
+    await db.updateItem(item);
+    await _reload();
+  }
+
+  /// The user typed a better title, so search TMDB again with it.
+  Future<void> rematch(LibraryItem item, String query) async {
+    final allowNetwork = settings.useTmdb && !settings.offlineMode;
+    if (allowNetwork) {
+      await _metadata.enrich(item, apiKey: settings.tmdbKey, allowNetwork: true, overrideQuery: query);
+    } else {
+      // Offline: just trust the user's text.
+      item.title = query;
+      item.needsReview = false;
+      item.confidence = 1.0;
+    }
+    await db.updateItem(item);
+    await _reload();
+  }
+
+  // ---- Wishlist ----
+
+  // Random id, made on the device, that identifies an entry on every device and on the server.
+  String _newUid() {
+    final r = Random.secure();
+    return List.generate(16, (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+  }
+
+  Future<WishlistEntry> addWish(String title, int? year) async {
+    final t = DateTime.now().millisecondsSinceEpoch;
+    final w = WishlistEntry(uid: _newUid(), title: title, year: year, createdAt: t, updatedAt: t);
+    _allWishes.insert(0, w);
+    notifyListeners();
+    await db.saveWish(w);
+    await _reconcileWishlist(); // it may already be on the device
+    _scheduleSync();
+    return w;
+  }
+
+  Future<void> deleteWish(WishlistEntry w) async {
+    // Hide it at once. A swiped-away row must leave the list before the next frame.
+    w.deleted = true;
+    w.updatedAt = DateTime.now().millisecondsSinceEpoch;
+    notifyListeners();
+    await db.saveWish(w);
+    _scheduleSync();
+  }
+
+  // ---- Profile ----
+
+  Future<void> updateProfile(UserProfile p) async {
+    profile = p.copyWith(updatedAt: DateTime.now().millisecondsSinceEpoch);
+    settings.profile = profile;
+    notifyListeners();
+    _scheduleSync();
+  }
+
+  // ---- Sync with the private server ----
+
+  /// Called by the provider whenever the signed-in client changes.
+  void setApi(ApiClient? client) {
+    if (identical(client, _api)) return;
+    final wasSignedIn = _api != null;
+    _api = client;
+    // This runs while widgets are building, so start the work after the frame.
+    if (client != null) {
+      Future.microtask(syncNow);
+    } else if (wasSignedIn) {
+      Future.microtask(clearUserData);
+    }
+  }
+
+  void _scheduleSync() {
+    if (_api == null) return;
+    _syncTimer?.cancel();
+    _syncTimer = Timer(const Duration(seconds: 3), syncNow); // wait, so quick taps become one sync
+  }
+
+  List<T> _slice<T>(List<T> list, int start, int size) =>
+      start >= list.length ? <T>[] : list.sublist(start, min(start + size, list.length));
+
+  /// Send local changes since the last sync, then merge what the server holds.
+  Future<void> syncNow() async {
+    final api = _api;
+    if (api == null || syncing || !ready) return;
+    syncing = true;
+    syncError = null;
+    notifyListeners();
+    final started = DateTime.now().millisecondsSinceEpoch;
+    try {
+      final since = settings.lastSync;
+      final wl = _allWishes.where((w) => w.updatedAt > since).toList();
+      final wa = _watched.values.where((f) => f.updatedAt > since).toList();
+      final prof = profile.updatedAt > since ? profile : null;
+
+      // The server accepts limited batches, so big first syncs go up in several calls.
+      late SyncResult last;
+      var w = 0, a = 0;
+      do {
+        last = await api.sync(
+          profile: w == 0 ? prof : null,
+          wishlist: _slice(wl, w, 100),
+          watched: _slice(wa, a, 400),
+        );
+        w += 100;
+        a += 400;
+      } while (w < wl.length || a < wa.length);
+
+      await _merge(last);
+      settings.lastSync = started;
+    } on ApiException catch (e) {
+      syncError = e.message; // offline is fine: the next change or restart tries again
+    } catch (_) {
+      syncError = 'Sync failed';
+    } finally {
+      syncing = false;
+      notifyListeners();
+    }
+  }
+
+  // Newest change wins, entry by entry.
+  Future<void> _merge(SyncResult r) async {
+    final local = {for (final w in _allWishes) w.uid: w};
+    for (final s in r.wishlist) {
+      final mine = local[s.uid];
+      if (mine == null || s.updatedAt > mine.updatedAt) {
+        await db.saveWish(WishlistEntry(
+          uid: s.uid,
+          title: s.title,
+          year: s.year,
+          status: s.status,
+          createdAt: mine?.createdAt ?? s.createdAt,
+          updatedAt: s.updatedAt,
+          deleted: s.deleted,
+        ));
+      }
+    }
+    final newerFlags = r.watched.where((f) => f.updatedAt > (_watched[f.key]?.updatedAt ?? -1)).toList();
+    if (newerFlags.isNotEmpty) await db.saveWatched(newerFlags);
+    if (r.profile.updatedAt > profile.updatedAt) {
+      profile = r.profile;
+      settings.profile = profile;
+    }
+    await _reload();
+    await _reconcileWishlist();
+  }
+
+  /// Signing out: remove the account's wishlist, watched flags and profile from this device.
+  Future<void> clearUserData() async {
+    _syncTimer?.cancel();
+    await db.clearUserData();
+    await downloads.clearAll(); // downloads belong to the signed-in person; the files stay on disk
+    await settings.clearAccountData();
+    profile = const UserProfile();
+    await _reload();
+  }
+
+  // ---- Downloads and the three info states ----
+
+  /// The library title that matches a wishlist entry, or null when the file is not on this device.
+  TitleGroup? groupForWish(WishlistEntry w) {
+    final wanted = normalizeTitle(w.title);
+    for (final g in groups) {
+      if (normalizeTitle(g.title) == wanted && (w.year == null || g.year == null || g.year == w.year)) return g;
+    }
+    return null;
+  }
+
+  /// Which of the three states a wishlist title is in ON THIS DEVICE.
+  /// It comes from local files and local downloads, never from the synced status, so another
+  /// device's download does not show up here.
+  TitleBadge badgeFor(WishlistEntry w) {
+    if (groupForWish(w) != null) return TitleBadge.downloaded;
+    final r = downloads.latestFor(w.uid);
+    if (r == null || r.status == DownloadStatus.error) return TitleBadge.want;
+    return r.status == DownloadStatus.completed ? TitleBadge.downloaded : TitleBadge.downloading;
+  }
+
+  /// Starts downloading [magnet] for a wishlist entry. The folder is added to the scanned
+  /// folders if needed, so the finished file turns up in the library by itself.
+  Future<DownloadRecord> startDownload(WishlistEntry w, String magnet, {String? folder}) async {
+    final dir = folder ?? await downloads.defaultFolder();
+    final covered = settings.folders.any((f) => p.equals(f, dir) || p.isWithin(f, dir));
+    if (!covered) addFolder(dir);
+    return downloads.add(wishUid: w.uid, title: w.title, year: w.year, magnet: magnet, folder: dir);
+  }
+
+  /// Same, for a title that is not on the wishlist yet (for example a magnet link opened from a browser).
+  Future<DownloadRecord> startDownloadForTitle(String title, int? year, String magnet, {String? folder}) async {
+    final w = await addWish(title, year);
+    return startDownload(w, magnet, folder: folder);
+  }
+
+  /// Deletes a title's files from the device and clears its download records,
+  /// so the info screen goes back to "Want to download".
+  Future<void> deleteTitleFiles(TitleGroup g) async {
+    for (final i in g.items) {
+      try {
+        final f = File(i.path);
+        if (await f.exists()) await f.delete();
+      } catch (_) {
+        // A file that cannot be deleted (permissions) is simply skipped.
+      }
+      if (i.id != null) await db.deleteItem(i.id!);
+    }
+    final wanted = normalizeTitle(g.title);
+    for (final r in List.of(downloads.records)) {
+      if (normalizeTitle(r.title) == wanted) await downloads.cancel(r);
+    }
+    await _reload();
+  }
+
+  /// Saves a download setting, then applies the new limits and Wi-Fi rule at once.
+  void updateDownloadSettings(void Function(SettingsStore s) change) {
+    change(settings);
+    downloads.applyLimits();
+    downloads.applyNetworkRule();
+    notifyListeners();
+  }
+
+  // ---- Renaming titles ----
+
+  /// The file name a title gets when its files are renamed (see core/rename.dart).
+  String renamedFileNameFor(LibraryItem i, String title, int? year) => renamedFileName(
+        title: title,
+        year: year,
+        kind: i.kind,
+        season: i.season,
+        episode: i.episode,
+        extension: p.extension(i.path),
+      );
+
+  /// Changes the name of a movie or series.
+  ///
+  /// For a series every episode gets the new name but KEEPS its season and episode numbers.
+  /// [renameFiles] also renames the files on disk to match. [lookUp] fetches details and a poster
+  /// for the new name from TMDB (the name you typed is kept exactly, even if TMDB spells it differently).
+  /// Watched flags and a hand-picked poster move to the new name.
+  Future<RenameResult> renameTitle(
+    TitleGroup g,
+    String newTitle, {
+    int? year,
+    bool renameFiles = false,
+    bool lookUp = true,
+  }) async {
+    final title = newTitle.trim();
+    if (title.isEmpty) return RenameResult(g.key, 'Type a name first.');
+    final isSeries = g.kind == MediaKind.episode;
+    if (renameFiles && downloads.busyWith(normalizeTitle(g.title), normalizeTitle)) {
+      return RenameResult(g.key, 'This title is still downloading or sharing. Rename its files after it finishes.');
+    }
+
+    final list = g.items;
+    final oldKey = g.key;
+    // Remember each file's watched state under its OLD key, because the key contains the title.
+    final wasWatched = {for (final i in list) i: i.watched};
+    final oldWatchKeys = {for (final i in list) i: watchKey(i)};
+    // Wishlist entries that matched this title by name; they follow the rename so they stay Downloaded.
+    final matchedWishes = wishlist.where((w) => groupForWish(w)?.key == oldKey).toList();
+
+    // 1. Optional TMDB lookup for details and poster. Done on the first file, then shared.
+    if (lookUp && settings.useTmdb && !settings.offlineMode && settings.tmdbKey.isNotEmpty) {
+      final first = list.first;
+      await _metadata.enrich(first, apiKey: settings.tmdbKey, allowNetwork: true, overrideQuery: title);
+      for (final i in list.skip(1)) {
+        i.tmdbId = first.tmdbId;
+        i.overview = first.overview;
+        i.posterLocal = first.posterLocal;
+      }
+      year ??= isSeries ? null : first.year; // keep TMDB's year only when none was typed
+    }
+
+    // 2. New name on every file. Season and episode numbers are left alone.
+    for (final i in list) {
+      i.title = title;
+      if (!isSeries && year != null) i.year = year;
+      i.needsReview = false;
+      i.confidence = 1.0;
+      await db.updateItem(i);
+    }
+
+    // 3. Optional: rename the files themselves.
+    var renamed = 0, skipped = 0;
+    if (renameFiles) {
+      for (final i in list) {
+        final target = p.join(p.dirname(i.path), renamedFileNameFor(i, title, isSeries ? null : (year ?? i.year)));
+        if (p.equals(target, i.path)) continue;
+        try {
+          if (await File(target).exists()) {
+            skipped++; // never overwrite another file
+            continue;
+          }
+          await File(i.path).rename(target);
+          if (i.id != null) await db.updateItemPath(i.id!, target, p.basename(target));
+          renamed++;
+        } catch (_) {
+          skipped++; // no permission, or the file moved
+        }
+      }
+    }
+
+    // 4. Carry the watched flags and a hand-picked poster over to the new title key.
+    final t = DateTime.now().millisecondsSinceEpoch;
+    final flags = <WatchedFlag>[];
+    for (final i in list) {
+      final newKey = watchKey(i);
+      if (newKey == oldWatchKeys[i] || wasWatched[i] != true) continue;
+      flags.add(WatchedFlag(newKey, true, t));
+      flags.add(WatchedFlag(oldWatchKeys[i]!, false, t)); // clears the old key on synced devices
+    }
+    if (flags.isNotEmpty) {
+      for (final f in flags) {
+        _watched[f.key] = f;
+      }
+      await db.saveWatched(flags);
+    }
+    for (final w in matchedWishes) {
+      w.title = title;
+      if (!isSeries && year != null) w.year = year;
+      w.updatedAt = t;
+      await db.saveWish(w);
+    }
+    final newGroupKey = groupKeyOf(list.first);
+    final customPoster = _posterOverrides[oldKey];
+    if (customPoster != null && newGroupKey != oldKey) {
+      await db.setPosterOverride(newGroupKey, customPoster);
+      await db.deletePosterOverride(oldKey);
+    }
+
+    await _reload();
+    await _reconcileWishlist();
+    _scheduleSync();
+
+    final parts = <String>[
+      isSeries ? 'Renamed the series to "$title". Season and episode numbers are unchanged.' : 'Renamed to "$title".',
+      if (renameFiles) '$renamed file${renamed == 1 ? '' : 's'} renamed${skipped > 0 ? ', $skipped skipped (name taken or no permission)' : ''}.',
+    ];
+    return RenameResult(newGroupKey, parts.join(' '));
+  }
+
+  // ---- Posters (thumbnails) ----
+
+  bool get _canUseTmdb => settings.useTmdb && !settings.offlineMode && settings.tmdbKey.isNotEmpty;
+
+  /// Describes a library title for the poster tools.
+  PosterTarget posterTargetFor(TitleGroup g) => PosterTarget(
+        key: g.key,
+        title: g.title,
+        year: g.year,
+        isTv: g.kind == MediaKind.episode,
+        tmdbId: g.items.map((i) => i.tmdbId).firstWhere((id) => id != null, orElse: () => null),
+      );
+
+  /// Describes a wishlist title for the poster tools. Its key matches the movie key in the library.
+  PosterTarget posterTargetForWish(WishlistEntry w) => PosterTarget(
+        key: 'movie:${normalizeTitle(w.title)}:${w.year ?? ''}',
+        title: w.title,
+        year: w.year,
+        isTv: false,
+      );
+
+  /// Poster for a wishlist title that is not in the library. Null while offline with nothing saved.
+  Future<String?> posterForWish(WishlistEntry w) async {
+    try {
+      return await _posters.posterForTitle(settings.tmdbKey, posterTargetForWish(w), allowNetwork: _canUseTmdb);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // Poster files are overwritten in place, so Flutter's picture cache must be emptied to show the new one.
+  void _forgetCachedImages() {
+    PaintingBinding.instance.imageCache.clear();
+    PaintingBinding.instance.imageCache.clearLiveImages();
+  }
+
+  /// Update method 1: download TMDB's current poster again. Returns an error message, or null on success.
+  Future<String?> refreshPoster(PosterTarget t) async {
+    if (!_canUseTmdb) return 'Turn on TMDB lookups, add your API key and go online to refresh.';
+    try {
+      final path = await _posters.refresh(settings.tmdbKey, t);
+      if (path == null) return 'TMDB has no poster for this title.';
+      await _setGroupPoster(t.key, path);
+      _forgetCachedImages();
+      await _reload();
+      return null;
+    } catch (_) {
+      return 'Could not reach TMDB. Try again when you are online.';
+    }
+  }
+
+  /// Update method 2a: the other posters TMDB has (paths like "/abc.jpg"). Throws when offline.
+  Future<List<String>> posterChoices(PosterTarget t) => _posters.choices(settings.tmdbKey, t);
+
+  /// Update method 2b: use one of those posters. Returns an error message, or null on success.
+  Future<String?> choosePoster(PosterTarget t, String posterPath) async {
+    try {
+      final path = await _posters.useTmdbPoster(t.key, posterPath);
+      if (path == null) return 'Could not download that poster.';
+      _forgetCachedImages();
+      await _reload();
+      return null;
+    } catch (_) {
+      return 'Could not save that poster.';
+    }
+  }
+
+  /// Update method 3: use an image from the device.
+  Future<String?> pickPosterFile(PosterTarget t, String sourcePath) async {
+    try {
+      await _posters.useLocalImage(t.key, sourcePath);
+      _forgetCachedImages();
+      await _reload();
+      return null;
+    } catch (_) {
+      return 'Could not read that image.';
+    }
+  }
+
+  /// Update method 4: drop a hand-picked poster and go back to the default one.
+  Future<void> resetPoster(PosterTarget t) async {
+    await _posters.reset(t.key);
+    for (final i in items.where((i) => groupKeyOf(i) == t.key)) {
+      // Point the item back at the default poster (or none) instead of the deleted custom file.
+      i.posterLocal = i.tmdbId == null ? null : await _posters.existingStandard(i.tmdbId!, t.isTv);
+      await db.updateItem(i);
+    }
+    _forgetCachedImages();
+    await _reload();
+  }
+
+  /// Refreshes every poster in the library. Hand-picked posters are left alone.
+  Future<void> refreshAllPosters() async {
+    if (postersRefreshing || !_canUseTmdb) return;
+    postersRefreshing = true;
+    postersDone = 0;
+    postersTotal = groups.length;
+    notifyListeners();
+    try {
+      for (final g in List.of(groups)) {
+        if (!_posterOverrides.containsKey(g.key)) {
+          try {
+            final path = await _posters.refresh(settings.tmdbKey, posterTargetFor(g));
+            if (path != null) await _setGroupPoster(g.key, path);
+          } catch (_) {
+            // One title failing (no match, timeout) should not stop the rest.
+          }
+        }
+        postersDone++;
+        notifyListeners();
+      }
+    } finally {
+      postersRefreshing = false;
+      _forgetCachedImages();
+      await _reload();
+    }
+  }
+
+  // Points every file of a title at one poster file and saves it.
+  Future<void> _setGroupPoster(String key, String path) async {
+    for (final i in items.where((i) => groupKeyOf(i) == key)) {
+      i.posterLocal = path;
+      await db.updateItem(i);
+    }
+  }
+
+  // ---- Settings helpers (save, then tell the UI to rebuild) ----
+
+  void addFolder(String path) {
+    if (!settings.folders.contains(path)) settings.folders = [...settings.folders, path];
+    notifyListeners();
+  }
+
+  void removeFolder(String path) {
+    settings.folders = settings.folders.where((f) => f != path).toList();
+    notifyListeners();
+  }
+
+  void updateSettings(void Function(SettingsStore s) change) {
+    change(settings);
+    notifyListeners();
+  }
+}

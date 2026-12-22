@@ -1,0 +1,88 @@
+// Saves the user's settings on the device using shared_preferences.
+
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../core/user_profile.dart';
+
+class SettingsStore {
+  late SharedPreferences _p;
+
+  Future<void> load() async => _p = await SharedPreferences.getInstance();
+
+  // Folders that are scanned for videos.
+  List<String> get folders => _p.getStringList('folders') ?? [];
+  set folders(List<String> v) => _p.setStringList('folders', v);
+
+  // TMDB v3 API key typed in by the user.
+  String get tmdbKey => _p.getString('tmdbKey') ?? '';
+  set tmdbKey(String v) => _p.setString('tmdbKey', v.trim());
+
+  // Use TMDB at all.
+  bool get useTmdb => _p.getBool('useTmdb') ?? true;
+  set useTmdb(bool v) => _p.setBool('useTmdb', v);
+
+  // Offline mode: never touch the network, use the cache and filename parsing only.
+  bool get offlineMode => _p.getBool('offlineMode') ?? false;
+  set offlineMode(bool v) => _p.setBool('offlineMode', v);
+
+  // Rescan automatically when the app opens.
+  bool get autoScan => _p.getBool('autoScan') ?? true;
+  set autoScan(bool v) => _p.setBool('autoScan', v);
+
+  // 'vlc' or 'ask'.
+  String get player => _p.getString('player') ?? 'vlc';
+  set player(String v) => _p.setString('player', v);
+
+  // When the last scan finished (milliseconds since epoch, 0 = never).
+  int get lastScan => _p.getInt('lastScan') ?? 0;
+  set lastScan(int v) => _p.setInt('lastScan', v);
+
+  // When the last successful sync with the server started (0 = never synced).
+  int get lastSync => _p.getInt('lastSync') ?? 0;
+  set lastSync(int v) => _p.setInt('lastSync', v);
+
+  // ---- Downloads (this device only) ----
+
+  // Download only on Wi-Fi or ethernet. On by default so nobody burns mobile data by accident.
+  bool get dlWifiOnly => _p.getBool('dlWifiOnly') ?? true;
+  set dlWifiOnly(bool v) => _p.setBool('dlWifiOnly', v);
+
+  // Speed caps in kilobytes per second. 0 means unlimited.
+  int get dlDownKb => _p.getInt('dlDownKb') ?? 0;
+  set dlDownKb(int v) => _p.setInt('dlDownKb', v);
+  int get dlUpKb => _p.getInt('dlUpKb') ?? 512;
+  set dlUpKb(int v) => _p.setInt('dlUpKb', v);
+
+  // Stop sharing a file as soon as it has finished downloading.
+  bool get dlStopSeeding => _p.getBool('dlStopSeeding') ?? true;
+  set dlStopSeeding(bool v) => _p.setBool('dlStopSeeding', v);
+
+  // Default folder for downloads. Empty means "use the platform default".
+  String get dlFolder => _p.getString('dlFolder') ?? '';
+  set dlFolder(String v) => _p.setString('dlFolder', v);
+
+  // The profile, stored as JSON together with its sharing flag and change time.
+  UserProfile get profile {
+    final raw = _p.getString('profile');
+    if (raw == null) return const UserProfile();
+    final j = jsonDecode(raw) as Map<String, dynamic>;
+    return UserProfile.fromData(
+      j['data'] as Map<String, dynamic>? ?? {},
+      shareSources: j['shareSources'] == true,
+      updatedAt: j['updatedAt'] as int? ?? 0,
+    );
+  }
+
+  set profile(UserProfile v) => _p.setString(
+        'profile',
+        jsonEncode({'data': v.dataJson(), 'shareSources': v.shareSources, 'updatedAt': v.updatedAt}),
+      );
+
+  /// Signing out: forget everything that belongs to the account. Device settings stay.
+  Future<void> clearAccountData() async {
+    await _p.remove('profile');
+    await _p.remove('lastSync');
+  }
+}

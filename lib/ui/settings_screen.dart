@@ -1,0 +1,194 @@
+// Screen 5: folders, offline mode, TMDB key and the preferred player.
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../services/player_launcher.dart';
+import '../state/download_manager.dart';
+import '../state/app_state.dart';
+import '../state/auth_state.dart';
+import 'download_settings_screen.dart';
+import 'profile_screen.dart';
+import 'setup_screen.dart';
+import 'theme.dart';
+
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  final _keyController = TextEditingController();
+  bool _vlcFound = true;
+
+  @override
+  void initState() {
+    super.initState();
+    // Fill the API key box from saved settings, and check whether VLC exists.
+    final app = context.read<AppState>();
+    _keyController.text = app.settings.tmdbKey;
+    PlayerLauncher.vlcDetected().then((v) {
+      if (mounted) setState(() => _vlcFound = v);
+    });
+  }
+
+  @override
+  void dispose() {
+    _keyController.dispose();
+    super.dispose();
+  }
+
+  Widget _section(String text) => Padding(
+        padding: const EdgeInsets.only(top: 20, bottom: 8),
+        child: Text(text, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Palette.muted)),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    final s = app.settings;
+
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        const Text('Settings', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700)),
+
+        // First-time steps in one place: server, TMDB key, folders, permissions, VLC.
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.checklist_rounded, color: Palette.amber),
+            title: const Text('Setup checklist'),
+            subtitle: const Text('API key, folders, permissions and the player'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SetupScreen())),
+          ),
+        ),
+
+        _section('ACCOUNT'),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.person_outline),
+            title: Text('Profile and link sources'),
+            subtitle: Text('Signed in as ${context.watch<AuthState>().username}'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ProfileScreen())),
+          ),
+        ),
+
+        // Downloading inside the app is available on Android and desktop only.
+        if (DownloadManager.supported) ...[
+          _section('DOWNLOADS'),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.download_rounded),
+              title: const Text('Wi-Fi only, speed limits, folder'),
+              subtitle: Text(s.dlWifiOnly ? 'Wi-Fi only is on' : 'Wi-Fi only is off'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context)
+                  .push(MaterialPageRoute(builder: (_) => const DownloadSettingsScreen())),
+            ),
+          ),
+        ],
+
+        _section('VIDEO FOLDERS'),
+        Card(
+          child: Column(
+            children: [
+              for (final f in s.folders)
+                ListTile(
+                  title: Text(f, style: const TextStyle(fontSize: 14)),
+                  trailing: IconButton(
+                    tooltip: 'Remove folder',
+                    icon: const Icon(Icons.close),
+                    onPressed: () => app.removeFolder(f),
+                  ),
+                ),
+              ListTile(
+                leading: const Icon(Icons.add, color: Palette.amber),
+                title: const Text('Add folder', style: TextStyle(color: Palette.amber, fontWeight: FontWeight.w600)),
+                onTap: () async {
+                  // Opens the system folder picker.
+                  final path = await FilePicker.platform.getDirectoryPath();
+                  if (path != null) app.addFolder(path);
+                },
+              ),
+            ],
+          ),
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Scan automatically when the app opens'),
+          value: s.autoScan,
+          onChanged: (v) => app.updateSettings((x) => x.autoScan = v),
+        ),
+
+        _section('DETAILS AND POSTERS'),
+        Card(
+          child: Column(
+            children: [
+              SwitchListTile(
+                title: const Text('Look up titles on TMDB'),
+                value: s.useTmdb,
+                onChanged: (v) => app.updateSettings((x) => x.useTmdb = v),
+              ),
+              SwitchListTile(
+                title: const Text('Offline mode'),
+                subtitle: const Text('Cached details only, filename match on device'),
+                value: s.offlineMode,
+                onChanged: (v) => app.updateSettings((x) => x.offlineMode = v),
+              ),
+              ListTile(
+                title: const Text('Refresh all posters'),
+                subtitle: Text(app.postersRefreshing
+                    ? 'Updating ${app.postersDone} of ${app.postersTotal}...'
+                    : 'Download the current poster for every title. Posters you picked yourself stay.'),
+                trailing: app.postersRefreshing
+                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.refresh),
+                onTap: app.postersRefreshing ? null : app.refreshAllPosters,
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                child: TextField(
+                  controller: _keyController,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'TMDB API key (v3)',
+                    border: OutlineInputBorder(),
+                  ),
+                  // Save every change so nothing is lost when the user leaves the screen.
+                  onChanged: (v) => s.tmdbKey = v,
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        _section('PLAYBACK'),
+        Card(
+          child: RadioGroup<String>(
+            groupValue: s.player == 'ask' ? 'ask' : 'vlc',
+            onChanged: (v) => app.updateSettings((x) => x.player = v ?? 'vlc'),
+            child: Column(
+              children: [
+                RadioListTile<String>(
+                  value: 'vlc',
+                  title: const Text('Use VLC'),
+                  subtitle: Text(_vlcFound ? 'VLC detected on this device' : 'VLC not found, you will be asked',
+                      style: TextStyle(color: _vlcFound ? Palette.teal : Palette.amber)),
+                ),
+                const RadioListTile<String>(
+                  value: 'ask',
+                  title: Text('Ask me which player each time'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
