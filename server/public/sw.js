@@ -1,6 +1,6 @@
 // Service worker: caches the app shell so Reelshelf opens offline.
 // Static files: cache first, refreshed in the background. API calls are never cached.
-const CACHE = 'reelshelf-shell-v6';
+const CACHE = 'reelshelf-shell-v7';
 const SHELL = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'icon.svg',
   'js/app.js', 'js/api.js', 'js/db.js', 'js/sync.js', 'js/parser.js', 'js/links.js', 'js/tmdb.js', 'js/library.js'];
 

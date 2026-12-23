@@ -26,10 +26,13 @@ ThemeData buildTheme() {
     ),
     textTheme: base.textTheme.apply(bodyColor: Palette.text, displayColor: Palette.text),
     appBarTheme: const AppBarTheme(backgroundColor: Palette.bg, elevation: 0),
+    filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(shape: const StadiumBorder())),
+    outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(shape: const StadiumBorder())),
     cardTheme: CardThemeData(
+      elevation: 0,
       color: Palette.surface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(20),
         side: const BorderSide(color: Palette.border),
       ),
     ),

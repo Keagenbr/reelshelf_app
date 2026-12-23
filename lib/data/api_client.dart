@@ -125,7 +125,7 @@ class ApiClient {
       if (profile != null)
         'profile': {'data': profile.dataJson(), 'shareSources': profile.shareSources, 'updatedAt': profile.updatedAt},
       'wishlist': wishlist.map((w) => w.toApi()).toList(),
-      'watched': watched.map((w) => {'key': w.key, 'watched': w.watched, 'updatedAt': w.updatedAt}).toList(),
+      'watched': watched.map((w) => {'key': w.key, 'watched': w.watched, 'status': w.status, 'updatedAt': w.updatedAt}).toList(),
     });
     final p = data['profile'] as Map<String, dynamic>;
     return SyncResult(
@@ -136,7 +136,8 @@ class ApiClient {
       ),
       (data['wishlist'] as List).map((e) => WishlistEntry.fromApi(e as Map<String, dynamic>)).toList(),
       (data['watched'] as List)
-          .map((e) => WatchedFlag(e['key'] as String, e['watched'] == true, e['updatedAt'] as int))
+          .map((e) => WatchedFlag(e['key'] as String, e['watched'] == true, e['updatedAt'] as int,
+              status: e['status'] is int ? e['status'] as int : null))
           .toList(),
     );
   }

@@ -138,7 +138,11 @@ The desktop app uploads a plain list of the files it has (title, year, episode, 
 
 ## Marking things watched
 
-Desktop: hover a poster and click **Mark as watched**. Web: tap the three dots on a tile or a row.
+Each title can be **To watch**, **Watching** or **Watched**. Desktop: hover a poster and use the pill at the bottom of the card. Web: tap the three dots on a tile. The status syncs between devices (no server update needed).
+
+## Finding a download
+
+In **Add download**, the **Search for download** button opens your own saved sites (Profile > link sources) with the title filled in. Copy the magnet link from the site and paste it into the box. Reelshelf has no built-in torrent search.
 
 ## Settings > Refresh cached data
 

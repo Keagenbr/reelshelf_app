@@ -157,7 +157,7 @@ class AppDatabase {
   Future<List<WatchedFlag>> allWatched() async {
     final rows = await _db.query('watched');
     return rows
-        .map((r) => WatchedFlag(r['key'] as String, (r['watched'] as int) == 1, r['updated_at'] as int))
+        .map((r) => WatchedFlag(r['key'] as String, false, r['updated_at'] as int, status: r['watched'] as int))
         .toList();
   }
 
@@ -167,7 +167,7 @@ class AppDatabase {
     for (final f in flags) {
       batch.insert(
         'watched',
-        {'key': f.key, 'watched': f.watched ? 1 : 0, 'updated_at': f.updatedAt},
+        {'key': f.key, 'watched': f.status, 'updated_at': f.updatedAt},
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
     }

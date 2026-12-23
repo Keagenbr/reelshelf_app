@@ -134,7 +134,7 @@ class AppState extends ChangeNotifier {
     _posterOverrides = await db.allPosterOverrides();
     items = await db.allItems();
     for (final i in items) {
-      i.watched = _watched[watchKey(i)]?.watched ?? false;
+      i.status = _watched[watchKey(i)]?.status ?? 0;
       // A hand-picked poster always wins over the downloaded one.
       final custom = _posterOverrides[groupKeyOf(i)];
       if (custom != null) i.posterLocal = custom;
@@ -302,18 +302,21 @@ class AppState extends ChangeNotifier {
 
   // ---- Watched flags ----
 
-  Future<void> setWatched(LibraryItem item, bool watched) => _setWatchedMany([item], watched);
+  Future<void> setWatched(LibraryItem item, bool watched) => _setStatusMany([item], watched ? 1 : 0);
 
-  Future<void> setGroupWatched(TitleGroup g, bool watched) => _setWatchedMany(g.items, watched);
+  Future<void> setGroupWatched(TitleGroup g, bool watched) => _setStatusMany(g.items, watched ? 1 : 0);
 
-  Future<void> _setWatchedMany(List<LibraryItem> list, bool watched) async {
+  /// Set To watch (2), Watching (3), Watched (1) or clear it (0) for a whole title.
+  Future<void> setGroupStatus(TitleGroup g, int status) => _setStatusMany(g.items, status);
+
+  Future<void> _setStatusMany(List<LibraryItem> list, int status) async {
     final t = DateTime.now().millisecondsSinceEpoch;
-    final flags = [for (final i in list) WatchedFlag(watchKey(i), watched, t)];
+    final flags = [for (final i in list) WatchedFlag(watchKey(i), false, t, status: status)];
     for (final f in flags) {
       _watched[f.key] = f;
     }
     for (final i in list) {
-      i.watched = watched;
+      i.status = status;
     }
     notifyListeners();
     await db.saveWatched(flags);
@@ -334,7 +337,7 @@ class AppState extends ChangeNotifier {
   /// The user typed a better title, so search TMDB again with it, then rename the file on disk.
   Future<void> rematch(LibraryItem item, String query) async {
     final oldKey = watchKey(item);
-    final wasWatched = item.watched;
+    final oldStatus = item.status;
     final allowNetwork = settings.useTmdb && !settings.offlineMode;
     if (allowNetwork) {
       await _metadata.enrich(item, apiKey: settings.tmdbKey, allowNetwork: true, overrideQuery: query);
@@ -348,8 +351,8 @@ class AppState extends ChangeNotifier {
     await db.updateItem(item);
     // The watched flag belongs to the title, so move it across when the title changed.
     final newKey = watchKey(item);
-    if (wasWatched && newKey != oldKey) {
-      final flag = WatchedFlag(newKey, true, DateTime.now().millisecondsSinceEpoch);
+    if (oldStatus != 0 && newKey != oldKey) {
+      final flag = WatchedFlag(newKey, false, DateTime.now().millisecondsSinceEpoch, status: oldStatus);
       _watched[newKey] = flag;
       await db.saveWatched([flag]);
       _scheduleSync();
@@ -669,7 +672,7 @@ class AppState extends ChangeNotifier {
     final list = g.items;
     final oldKey = g.key;
     // Remember each file's watched state under its OLD key, because the key contains the title.
-    final wasWatched = {for (final i in list) i: i.watched};
+    final oldStatus = {for (final i in list) i: i.status};
     final oldWatchKeys = {for (final i in list) i: watchKey(i)};
     // Wishlist entries that matched this title by name; they follow the rename so they stay Downloaded.
     final matchedWishes = wishlist.where((w) => groupForWish(w)?.key == oldKey).toList();
@@ -720,8 +723,8 @@ class AppState extends ChangeNotifier {
     final flags = <WatchedFlag>[];
     for (final i in list) {
       final newKey = watchKey(i);
-      if (newKey == oldWatchKeys[i] || wasWatched[i] != true) continue;
-      flags.add(WatchedFlag(newKey, true, t));
+      if (newKey == oldWatchKeys[i] || (oldStatus[i] ?? 0) == 0) continue;
+      flags.add(WatchedFlag(newKey, false, t, status: oldStatus[i]));
       flags.add(WatchedFlag(oldWatchKeys[i]!, false, t)); // clears the old key on synced devices
     }
     if (flags.isNotEmpty) {

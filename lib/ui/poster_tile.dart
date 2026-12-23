@@ -5,14 +5,15 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../core/models.dart';
+import 'status_pill.dart';
 import 'theme.dart';
 
 class PosterTile extends StatefulWidget {
-  const PosterTile({super.key, required this.group, required this.onTap, required this.onToggleWatched});
+  const PosterTile({super.key, required this.group, required this.onTap, required this.onSetStatus});
 
   final TitleGroup group;
   final VoidCallback onTap;
-  final VoidCallback onToggleWatched; // flips watched for the whole title
+  final ValueChanged<int> onSetStatus; // 1 watched, 2 to watch, 3 watching, 0 clear
 
   @override
   State<PosterTile> createState() => _PosterTileState();
@@ -20,10 +21,11 @@ class PosterTile extends StatefulWidget {
 
 class _PosterTileState extends State<PosterTile> {
   bool _hover = false; // true while the mouse is over the poster
+  bool _menuOpen = false; // keeps the pill on screen while its menu is open
 
   TitleGroup get group => widget.group;
 
-  // Small badge in the top-right corner: "S2" for series, "1080p" for movies.
+  // Small chip in the top-right corner: "S2" for series, "1080p" for movies.
   String? get _badge {
     if (group.kind == MediaKind.episode) return 'S${group.latestSeason}';
     return group.items.first.quality;
@@ -33,85 +35,107 @@ class _PosterTileState extends State<PosterTile> {
   Widget build(BuildContext context) {
     final poster = group.posterLocal;
     // Tile shown when there is no poster, or the poster file is missing or unreadable.
-    // Using errorBuilder avoids a blocking disk check for every tile on every rebuild.
     final fallback = Container(
       color: tintFor(group.title),
       alignment: Alignment.bottomLeft,
-      padding: const EdgeInsets.all(8),
+      padding: const EdgeInsets.all(10),
       child: Text(group.title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
     );
+    final status = group.status;
+    final showPill = _hover || _menuOpen;
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
       child: InkWell(
-      onTap: widget.onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (poster != null)
-                    Image.file(File(poster), fit: BoxFit.cover, errorBuilder: (_, __, ___) => fallback)
-                  else
-                    fallback,
-                  if (_badge != null)
-                    Positioned(
-                      top: 6,
-                      right: 6,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: Palette.bg,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(_badge!,
-                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
-                      ),
-                    ),
-                  if (group.allWatched)
-                    const Positioned(
-                      bottom: 6,
-                      right: 6,
-                      child: Icon(Icons.check_circle, size: 20, color: Palette.teal),
-                    ),
-                  // Hover popup: darkens the poster and offers one button. A tap on the button
-                  // does not open the title, because the button handles the tap itself.
-                  if (_hover)
-                    Positioned.fill(
-                      child: Container(
-                        color: Colors.black54,
-                        alignment: Alignment.center,
-                        child: FilledButton.icon(
-                          onPressed: widget.onToggleWatched,
-                          icon: Icon(group.allWatched ? Icons.visibility_off_outlined : Icons.check, size: 18),
-                          label: Text(group.allWatched ? 'Mark unwatched' : 'Mark as watched'),
-                          style: FilledButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                            textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+        onTap: widget.onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              // Rounded card with a thin border and a soft shadow.
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: Colors.white12),
+                  boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 12, offset: Offset(0, 4))],
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (poster != null)
+                        Image.file(File(poster), fit: BoxFit.cover, errorBuilder: (_, __, ___) => fallback)
+                      else
+                        fallback,
+                      // Dark fade at the bottom so the chips and the pill stay readable on any poster.
+                      const Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        height: 70,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Colors.transparent, Colors.black87],
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                ],
+                      if (_badge != null)
+                        Positioned(
+                          top: 8,
+                          right: 8,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: Colors.black54,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(color: Colors.white24),
+                            ),
+                            child: Text(_badge!, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                          ),
+                        ),
+                      // Status icon, bottom-right, when the pill is not showing.
+                      if (status != 0 && !showPill)
+                        Positioned(
+                          bottom: 8,
+                          right: 8,
+                          child: Icon(statusIcon(status), size: 22, color: statusColor(status)),
+                        ),
+                      // Hover: a pill-sized dropdown at the bottom of the card.
+                      if (showPill)
+                        Positioned(
+                          left: 8,
+                          right: 8,
+                          bottom: 8,
+                          child: Center(
+                            child: StatusPill(
+                              status: status,
+                              compact: true,
+                              onSelected: widget.onSetStatus,
+                              onOpened: () => setState(() => _menuOpen = true),
+                              onClosed: () => setState(() => _menuOpen = false),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            group.kind == MediaKind.episode
-                ? '${group.items.length} episodes'
-                : (group.year?.toString() ?? ''),
-            style: const TextStyle(fontSize: 12, color: Palette.muted),
-          ),
-        ],
+            const SizedBox(height: 8),
+            Text(
+              group.kind == MediaKind.episode ? '${group.items.length} episodes' : (group.year?.toString() ?? ''),
+              style: const TextStyle(fontSize: 12, color: Palette.muted),
+            ),
+          ],
+        ),
       ),
-    ),
     );
   }
 }

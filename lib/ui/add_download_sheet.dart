@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 import '../core/models.dart';
 import '../core/torrent_link.dart';
 import '../state/app_state.dart';
+import 'find_online_sheet.dart';
 import 'theme.dart';
 
 /// Opens the sheet. Pass [wish] when it is opened from a title's info screen. Without it, the sheet
@@ -78,6 +79,19 @@ class _AddDownloadSheetState extends State<_AddDownloadSheet> {
     }
   }
 
+  // Search the user's saved sites for this title.
+  void _searchOnline() {
+    final name = widget.wish?.title ?? _title.text.trim();
+    if (name.isEmpty) {
+      setState(() => _error = 'Type the title first, then search.');
+      return;
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final entry = widget.wish ??
+        WishlistEntry(uid: 'search-only', title: name, createdAt: now, updatedAt: now); // never saved
+    showFindOnline(context, entry);
+  }
+
   Future<void> _start() async {
     final app = context.read<AppState>();
     final magnet = _magnet.text.trim();
@@ -128,6 +142,19 @@ class _AddDownloadSheetState extends State<_AddDownloadSheet> {
               ),
               const SizedBox(height: 12),
             ],
+            // Opens the user's own saved sites (Profile > link sources) with the title filled in.
+            // Copy the magnet link from the site, then paste it below.
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+              icon: const Icon(Icons.travel_explore_rounded),
+              label: const Text('Search for download'),
+              onPressed: _searchOnline,
+            ),
+            const Padding(
+              padding: EdgeInsets.only(top: 4, bottom: 12),
+              child: Text('Opens your saved sites. Copy the magnet link there and paste it below.',
+                  style: TextStyle(fontSize: 12, color: Palette.muted)),
+            ),
             TextField(
               controller: _magnet,
               minLines: 1,

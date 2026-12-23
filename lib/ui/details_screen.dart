@@ -13,6 +13,7 @@ import 'poster_sheet.dart';
 import 'rename_dialog.dart';
 import 'status_chip.dart';
 import 'theme.dart';
+import 'status_pill.dart';
 
 class DetailsScreen extends StatelessWidget {
   const DetailsScreen({super.key, required this.groupKey});
@@ -117,10 +118,9 @@ class DetailsScreen extends StatelessWidget {
             onPressed: () => playItem(context, next),
           ),
           const SizedBox(height: 10),
-          OutlinedButton(
-            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-            onPressed: () => app.setGroupWatched(group, !group.allWatched),
-            child: Text(group.allWatched ? 'Mark as unwatched' : 'Mark all as watched'),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: StatusPill(status: group.status, onSelected: (s) => app.setGroupStatus(group, s)),
           ),
           const SizedBox(height: 20),
           if (isSeries)

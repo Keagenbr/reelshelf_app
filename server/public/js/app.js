@@ -77,7 +77,21 @@ async function fetchPoster(g) {
     if (m?.posterPath) { await tmdb.posterBlob(g.key, m.posterPath); posterUrls.delete(g.key); }
   } catch { /* offline or no key: tile just stays plain */ }
 }
-const watchedMap = async () => new Map((await db.all('watched')).map((w) => [w.key, w.watched]));
+// key -> status: 0 none, 1 watched, 2 to watch, 3 watching (older records only have the yes/no flag).
+const watchedMap = async () => new Map((await db.all('watched')).map((w) => [w.key, w.status ?? (w.watched ? 1 : 0)]));
+// One status for a whole title from the status of each file.
+function groupStatus(list) {
+  if (list.length && list.every((s) => s === 1)) return 1;
+  if (list.some((s) => s === 1 || s === 3)) return 3;
+  if (list.some((s) => s === 2)) return 2;
+  return 0;
+}
+const STATUS_LABEL = { 1: 'Watched', 2: 'To watch', 3: 'Watching' };
+const STATUS_ICON = { 1: '✓', 2: '🔖', 3: '▶' };
+// Small round chip at the bottom-right of a tile, and the menu entries for changing the status.
+const statusChip = (st) => (st ? `<span class="chk s${st}" title="${STATUS_LABEL[st]}">${STATUS_ICON[st]}</span>` : '');
+const statusActions = (st, attr) => [3, 2, 1].map((n) => ({ label: `${STATUS_ICON[n]} ${STATUS_LABEL[n]}${st === n ? '  ●' : ''}`, attrs: `${attr} data-s="${n}"` }))
+  .concat(st ? [{ label: '✕ Clear', attrs: `${attr} data-s="0"` }] : []);
 
 // ================= Screens =================
 async function vLogin() {
@@ -99,12 +113,12 @@ async function vLibrary() {
   const tiles = [];
   for (const g of groups) {
     const url = await posterFor(g);
-    const done = g.items.filter((i) => w.get(i.wkey)).length;
-    const all = done === g.items.length;
+    const st = groupStatus(g.items.map((i) => w.get(i.wkey) ?? 0));
     tiles.push(`<div class="tile"><a class="tl" href="#/title/${encodeURIComponent(g.key)}"><div class="po" style="${url ? `background-image:url(${url})` : ''}">${url ? '' : '🎞'}</div>
       <div class="t">${esc(g.title)}<small>${g.year ?? (g.isTv ? 'Series' : '')}</small></div></a>
-      <span class="badge">${all ? '✓' : g.isTv ? `${done}/${g.items.length}` : ''}</span>
-      ${kebab([{ label: all ? 'Mark as unwatched' : 'Mark as watched', attrs: `data-gw="${esc(g.key)}"` }])}</div>`);
+      <span class="badge">${g.isTv ? `${g.items.length} ep` : ''}</span>
+      ${statusChip(st)}
+      ${kebab(statusActions(st, `data-gw="${esc(g.key)}"`))}</div>`);
   }
 
   // Everything the desktop apps published, as ONE grid like the app: a series is a single tile.
@@ -113,16 +127,15 @@ async function vLibrary() {
   const dtiles = [];
   for (const g of dg) {
     const url = await posterFor(g);
-    const done = g.items.filter((i) => w.get(i.watchKey)).length;
-    const all = done === g.items.length;
+    const st = groupStatus(g.items.map((i) => w.get(i.watchKey) ?? 0));
     const seasons = g.isTv ? new Set(g.items.map((i) => i.season ?? 0)).size : 0;
     const quality = !g.isTv ? (g.items.find((i) => i.quality)?.quality ?? '') : '';
     const cap = g.isTv ? `${g.items.length} episode${g.items.length === 1 ? '' : 's'}` : (g.year ?? '');
     dtiles.push(`<div class="tile" data-t="${esc(g.title.toLowerCase())}"><div class="tl"><div class="po" style="${url ? `background-image:url(${url})` : ''}">${url ? '' : '🎞'}</div>
       <div class="t">${esc(g.title)}<small>${esc(cap)}</small></div></div>
       <span class="badge">${g.isTv ? `S${seasons}` : esc(quality)}</span>
-      ${all ? '<span class="chk" title="Watched">✓</span>' : done ? `<span class="chk part" title="Partly watched">${done}/${g.items.length}</span>` : ''}
-      ${kebab([{ label: all ? 'Mark as unwatched' : 'Mark as watched', attrs: `data-dg="${esc(g.key)}"` }])}</div>`);
+      ${statusChip(st)}
+      ${kebab(statusActions(st, `data-dg="${esc(g.gk)}"`))}</div>`);
   }
   const desk = devices.length
     ? `<input id="ls" type="search" placeholder="Search your library" autocomplete="off"><div class="grid">${dtiles.join('')}</div>`
@@ -159,7 +172,7 @@ async function vTitle(key) {
   const files = g.items.map((i, n) => `<div class="row"><div class="sp"><b>${esc(i.episodeKind ? `S${String(i.season).padStart(2, '0')}E${String(i.episode).padStart(2, '0')}` : i.name)}</b>
     <small>${esc(i.name)} · ${(i.size / 1e9).toFixed(2)} GB${lib.isAvailable(i) ? '' : ' · needs re-select'}</small></div>
     <button class="sm" data-play="${n}">${lib.isAvailable(i) || i.handle ? '▶ Play' : 'Re-select'}</button>
-    <button class="sm sec" data-w="${n}">${w.get(i.wkey) ? '✓ Watched' : 'Mark watched'}</button></div>`).join('');
+    <button class="sm sec" data-w="${n}">${w.get(i.wkey) === 1 ? '✓ Watched' : 'Mark watched'}</button></div>`).join('');
   return `<header><a href="#/library" style="color:var(--acc);font-size:24px;text-decoration:none">‹</a><h1>${esc(g.title)}</h1></header><main>
     <div class="card" style="overflow:hidden">${url ? `<img class="poster" src="${url}" alt="">` : ''}<span class="chip">${g.isTv ? 'Series' : 'Movie'}</span>${g.year ? `<span class="chip">${g.year}</span>` : ''}
     <p class="mut">${g.items.length} file(s). <button class="sm sec" id="rp">Refresh poster</button></p></div>
@@ -258,20 +271,16 @@ function bind(route, arg) {
 
 const posterTried = new Set(); // titles already looked up this session, so a miss is not retried in a loop
 function bindLibraryList() {
-  // Tile menu: mark every file of a title watched/unwatched.
+  // Tile menu: set To watch / Watching / Watched for every file of a title.
   document.querySelectorAll('[data-gw]').forEach((b) => b.onclick = async () => {
     const g = lib.groupLibrary(await db.all('library')).find((x) => x.key === b.dataset.gw);
-    const w = await watchedMap();
-    const all = g.items.every((i) => w.get(i.wkey));
-    for (const it of g.items) await sync.setWatched(db, it.wkey, !all);
+    for (const it of g.items) await sync.setStatus(db, it.wkey, +b.dataset.s);
     scheduleSync(); render();
   });
   // Tile menu on the computer's library: every file of the title.
   document.querySelectorAll('[data-dg]').forEach((b) => b.onclick = async () => {
     const g = groupDesktop((await db.get('meta', 'desktopLibrary')) ?? []).find((x) => x.gk === b.dataset.dg);
-    const w = await watchedMap();
-    const all = g.items.every((i) => w.get(i.watchKey));
-    for (const it of g.items) if (it.watchKey) await sync.setWatched(db, it.watchKey, !all);
+    for (const it of g.items) if (it.watchKey) await sync.setStatus(db, it.watchKey, +b.dataset.s);
     scheduleSync(); render();
   });
   // Fetch missing posters for the computer's titles in the background (needs the TMDB key), then redraw once.

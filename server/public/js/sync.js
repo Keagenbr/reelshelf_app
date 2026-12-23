@@ -25,8 +25,12 @@ export async function removeWish(db, uid) {
   const w = await db.get('wishlist', uid);
   if (w) await db.put('wishlist', uid, { ...w, deleted: true, updatedAt: Date.now() }); // tombstone, so other devices delete too
 }
+// status: 0 none, 1 watched, 2 to watch, 3 watching. `watched` stays as the yes/no form.
+export async function setStatus(db, key, status) {
+  await db.put('watched', key, { key, watched: status === 1, status, updatedAt: Date.now() });
+}
 export async function setWatched(db, key, watched) {
-  await db.put('watched', key, { key, watched, updatedAt: Date.now() });
+  await setStatus(db, key, watched ? 1 : 0);
 }
 
 const slice = (a, i, n) => a.slice(i, i + n);
@@ -46,7 +50,7 @@ export async function syncNow(db, api) {
     last = await api.sync({
       ...(w === 0 && sendProfile ? { profile: sendProfile } : {}),
       wishlist: slice(wl, w, WISH_CHUNK).map(({ uid, title, year, status, updatedAt, deleted }) => ({ uid, title, year, status, updatedAt, deleted })),
-      watched: slice(wa, a, WATCH_CHUNK).map(({ key, watched, updatedAt }) => ({ key, watched, updatedAt })),
+      watched: slice(wa, a, WATCH_CHUNK).map(({ key, watched, status, updatedAt }) => ({ key, watched, status: status ?? (watched ? 1 : 0), updatedAt })),
     });
     w += WISH_CHUNK;
     a += WATCH_CHUNK;
@@ -71,7 +75,7 @@ export async function merge(db, r) {
   }
   for (const f of r.watched ?? []) {
     const mine = await db.get('watched', f.key);
-    if (!mine || f.updatedAt > mine.updatedAt) await db.put('watched', f.key, { key: f.key, watched: !!f.watched, updatedAt: f.updatedAt });
+    if (!mine || f.updatedAt > mine.updatedAt) await db.put('watched', f.key, { key: f.key, watched: !!f.watched, status: Number.isInteger(f.status) ? f.status : (f.watched ? 1 : 0), updatedAt: f.updatedAt });
   }
   const mineP = await getProfile(db);
   if (r.profile && r.profile.updatedAt > mineP.updatedAt) await db.put('meta', 'profile', r.profile);

@@ -125,4 +125,18 @@ await test('change password works from the web client and revokes old tokens', a
   await assert.rejects(() => A.api.changePassword('another long passphrase 1', 'short'), (e) => e.status === 400);
 });
 
+await test('watch status (to watch / watching / watched) syncs between devices', async () => {
+  await sync.setStatus(A.db, 'movie:heat:1995', 3);
+  await sync.setStatus(A.db, 'movie:ronin:1998', 2);
+  await sync.setWatched(A.db, 'movie:alien:1979', true);
+  await sync.syncNow(A.db, A.api);
+  // Read what the server holds, using the second device's own sync.
+  B.token = (await B.api.login('webuser', 'another long passphrase 1')).token;
+  await sync.syncNow(B.db, B.api);
+  assert.equal((await B.db.get('watched', 'movie:heat:1995')).status, 3);
+  assert.equal((await B.db.get('watched', 'movie:ronin:1998')).status, 2);
+  const w = await B.db.get('watched', 'movie:alien:1979');
+  assert.equal(w.status, 1); assert.equal(w.watched, true);
+});
+
 console.log(`\n${n} web tests passed`);

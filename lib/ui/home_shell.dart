@@ -62,7 +62,7 @@ class _HomeShellState extends State<HomeShell> {
   static const _icons = [
     Icons.grid_view_rounded,
     Icons.bookmark_border_rounded,
-    Icons.document_scanner_outlined,
+    Icons.document_scanner_rounded,
     Icons.tune_rounded,
   ];
 

@@ -39,7 +39,7 @@ class LibraryItem {
     this.tmdbId,
     this.posterLocal,
     this.overview,
-    this.watched = false,
+    this.status = 0,
     required this.addedAt,
     this.confidence = 0.6,
     this.needsReview = false,
@@ -58,7 +58,10 @@ class LibraryItem {
   String? posterLocal; // poster image saved on disk so it works offline
   String? overview;
   // Not stored on the item: AppState fills it in from the synced `watched` table when loading.
-  bool watched;
+  // Watch status: 0 = not set, 1 = watched, 2 = to watch, 3 = watching.
+  int status;
+  bool get watched => status == 1;
+  set watched(bool v) => status = v ? 1 : 0;
   int addedAt; // milliseconds since epoch
   double confidence;
   bool needsReview;
@@ -129,6 +132,15 @@ class TitleGroup {
 
   int get watchedCount => items.where((i) => i.watched).length;
   bool get allWatched => watchedCount == items.length;
+
+  // One status for the whole title: Watched when every file is, Watching when some are or one is
+  // marked so, To watch when marked and nothing is started, otherwise 0.
+  int get status {
+    if (items.isNotEmpty && allWatched) return 1;
+    if (watchedCount > 0 || items.any((i) => i.status == 3)) return 3;
+    if (items.any((i) => i.status == 2)) return 2;
+    return 0;
+  }
 
   // The first episode (or the movie) the user has not watched yet.
   LibraryItem? get nextUnwatched {
@@ -213,9 +225,15 @@ class WishlistEntry {
 
 /// One "watched" flag, keyed by title so it follows the user between devices.
 class WatchedFlag {
-  const WatchedFlag(this.key, this.watched, this.updatedAt);
+  // [watched] is the old yes/no form; [status] is the new one (see LibraryItem.status).
+  const WatchedFlag(this.key, bool watched, this.updatedAt, {int? status}) : status = status ?? (watched ? 1 : 0);
 
   final String key;
-  final bool watched;
+  final int status;
   final int updatedAt;
+  bool get watched => status == 1;
 }
+
+/// Names of the watch statuses, in the order they are offered in menus.
+const watchStatusOptions = <int, String>{2: 'To watch', 3: 'Watching', 1: 'Watched'};
+String watchStatusLabel(int s) => watchStatusOptions[s] ?? 'Set status';

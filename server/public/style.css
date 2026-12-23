@@ -9,8 +9,8 @@ nav{position:fixed;bottom:calc(12px + env(safe-area-inset-bottom));left:16px;rig
 nav a{flex:1;text-align:center;padding:10px 4px;border-radius:999px;color:var(--mut);text-decoration:none;font-size:12px;white-space:nowrap}
 nav a.on{color:var(--acc);background:rgba(229,169,60,.16)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:12px}
-.tile{background:var(--card);border-radius:10px;overflow:hidden;text-decoration:none;color:inherit;position:relative}
-.tile .po{aspect-ratio:2/3;background:#232733 center/cover;display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:30px}
+.tile{background:var(--card);border:1px solid rgba(255,255,255,.07);border-radius:16px;box-shadow:0 6px 16px rgba(0,0,0,.35);text-decoration:none;color:inherit;position:relative}
+.tile .po{border-radius:15px 15px 0 0;aspect-ratio:2/3;background:#232733 center/cover;display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:30px}
 .tile .t{padding:6px 8px;font-size:13px}.tile .t small{color:var(--mut);display:block}
 .badge{position:absolute;top:6px;right:6px;background:#000a;border-radius:99px;padding:2px 8px;font-size:12px}
 .row{display:flex;align-items:center;gap:10px;background:var(--card);border-radius:10px;padding:12px;margin:8px 0;text-decoration:none;color:inherit}
@@ -43,3 +43,14 @@ video{width:100%;border-radius:10px;background:#000;max-height:60vh}
 .tile:hover .badge{opacity:.9}
 
 .chk{position:absolute;right:6px;bottom:44px;min-width:22px;height:22px;padding:0 6px;box-sizing:border-box;border-radius:99px;background:#17b8a6;color:#04201c;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center}.chk.part{background:#000a;color:var(--fg)}
+
+.grid .tile:nth-child(3n) .pop{left:auto;right:0}
+.pop{box-shadow:0 10px 28px rgba(0,0,0,.5);white-space:nowrap}
+.chk{bottom:50px;width:26px;height:26px;padding:0;font-size:13px;background:#17b8a6}
+.chk.s2{background:#8ab4f8;color:#06182f}.chk.s3{background:var(--acc);color:#2a1b00}
+/* Tile menus are placed against the tile (not the small button), so they never run off the screen. */
+.tile .kebab{position:static}
+.tile .kebab summary{position:absolute;top:6px;left:6px;z-index:3}
+.tile .pop{top:42px;left:6px;right:auto;min-width:150px}
+.grid .tile:nth-child(3n) .pop{left:auto;right:6px}
+.pop button{display:block;width:100%;border-radius:8px}.pop{width:max-content}

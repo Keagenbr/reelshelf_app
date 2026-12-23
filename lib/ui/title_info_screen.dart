@@ -20,6 +20,7 @@ import 'find_online_sheet.dart';
 import 'play_helper.dart';
 import 'poster_sheet.dart';
 import 'status_chip.dart';
+import 'status_pill.dart';
 import 'theme.dart';
 
 class TitleInfoScreen extends StatefulWidget {
@@ -394,10 +395,9 @@ class _DownloadedBody extends StatelessWidget {
         Row(
           children: [
             Expanded(
-              child: OutlinedButton(
-                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-                onPressed: () => app.setGroupWatched(g, !g.allWatched),
-                child: Text(g.allWatched ? 'Mark unwatched' : 'Mark watched'),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: StatusPill(status: g.status, onSelected: (s) => app.setGroupStatus(g, s)),
               ),
             ),
             const SizedBox(width: 10),

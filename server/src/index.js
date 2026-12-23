@@ -423,7 +423,9 @@ async function sync(request, env) {
   const watchedRows = watchedIn.map((x) => {
     const ok = x && typeof x.key === 'string' && x.key.length > 0 && x.key.length <= 300 && isInt(x.updatedAt);
     if (!ok) fail(400, 'A watched item is not valid');
-    return [me.id, x.key, x.watched ? 1 : 0, x.updatedAt];
+    // status: 0 none, 1 watched, 2 to watch, 3 watching. Older clients send only the yes/no `watched`.
+    const status = Number.isInteger(x.status) && x.status >= 0 && x.status <= 3 ? x.status : (x.watched ? 1 : 0);
+    return [me.id, x.key, status, x.updatedAt];
   });
 
   await upsertRows(env, 'wishlist', ['user_id', 'uid', 'title', 'year', 'status', 'updated_at', 'deleted'],
@@ -446,7 +448,7 @@ async function sync(request, env) {
   return json({
     profile: { data: JSON.parse(profile.data), shareSources: !!profile.share_sources, updatedAt: profile.updated_at },
     wishlist: wishlist.results.map((r) => ({ uid: r.uid, title: r.title, year: r.year, status: r.status, updatedAt: r.updated_at, deleted: !!r.deleted })),
-    watched: watched.results.map((r) => ({ key: r.key, watched: !!r.watched, updatedAt: r.updated_at })),
+    watched: watched.results.map((r) => ({ key: r.key, watched: r.watched === 1, status: r.watched, updatedAt: r.updated_at })),
     serverTime: now(),
   });
 }
