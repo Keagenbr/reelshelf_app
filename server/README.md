@@ -64,5 +64,6 @@ If you change a file in `public/`, bump `CACHE` in `public/sw.js` so phones pick
 
 - `POST /auth/password` body `{currentPassword, newPassword, device}` returns a fresh `{token}`; all other sessions are deleted. A wrong current password returns 403 and counts toward the lockout.
 - `PUT /library` body `{deviceId, deviceName, items[]}` stores a device's file list (replaced each time, up to 5000 items); `GET /library` returns every device's list for the signed-in user.
+- `GET /anilist` (status), `PUT /anilist` body `{token}` (validated with AniList, stored server-side), `DELETE /anilist`, `POST /anilist/sync` (two-way sync; returns `{pulled, pushed, unmatched}`). Library items carry an `anime` flag; only those are synced. The static page `/anilist.html` receives AniList's login redirect.
 - `PWNED_CHECK = "off"` (environment variable) turns off the breach lookup, which otherwise fails open when the lookup service is unreachable.
 - `public/_headers` sets the security headers (CSP, frame blocking, HSTS) for the web app.

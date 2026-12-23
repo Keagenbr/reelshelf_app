@@ -123,7 +123,16 @@ npx wrangler d1 execute reelshelf --remote --file=schema.sql
 npx wrangler deploy
 ```
 
-The first adds the table that holds your computer's library list. The second publishes the new server and web app.
+The first adds the tables (your computer's library list, the AniList link). The second publishes the new server and web app.
+
+## Anime tab and AniList
+
+- The **Anime** tab holds titles TMDB lists as Animation with Japanese original language. Any title can be moved in or out: the "Count as anime" switch on its page (desktop) or its ⋮ menu (phone). Press Settings > Refresh cached data once so the existing library gets flagged.
+- **AniList two-way sync.** On anilist.co open Settings > Developer > Create new client and set its Redirect URL to `https://YOUR-SERVER/anilist.html`. In the web app open Profile > AniList, paste the Client ID and tap Connect. After that, "Sync AniList now" (web or desktop Profile) pulls your AniList progress and pushes newer local progress. The newest change wins per title. Only titles marked anime take part, and the desktop app must have synced its library list first.
+
+## Episode names and live wishlist search
+
+Series pages show episode thumbnails and names from TMDB (IMDb has no free public API; TMDB's names normally match). "Change view" switches between list, grid and compact. "Rename files with episode names" renames files to `Title - S01E02 - Name.ext`. Adding to the wishlist searches as you type and suggests what is trending; both need a TMDB key in Settings.
 
 ## Passwords and account security
 

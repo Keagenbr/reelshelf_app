@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 
 import '../core/download_models.dart';
 import '../core/models.dart';
+import '../data/tmdb_client.dart';
 import '../state/app_state.dart';
 import 'play_helper.dart';
 import 'poster_sheet.dart';
@@ -122,24 +123,214 @@ class DetailsScreen extends StatelessWidget {
             alignment: Alignment.centerLeft,
             child: StatusPill(status: group.status, onSelected: (s) => app.setGroupStatus(group, s)),
           ),
-          const SizedBox(height: 20),
+          // Anime is detected automatically (TMDB Animation + Japanese); this lets the user override it.
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Count as anime'),
+            subtitle: const Text('Shows this title in the Anime tab and syncs it with AniList'),
+            value: group.isAnime,
+            onChanged: (v) => app.setGroupAnime(group, v),
+          ),
+          const SizedBox(height: 12),
           if (isSeries)
-            // Episode list with a watched checkbox and a play button on each row.
-            ...group.items.map((e) => ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text('S${e.season} E${e.episode}'),
-                  subtitle: Text(e.fileName, maxLines: 1, overflow: TextOverflow.ellipsis),
-                  leading: Checkbox(value: e.watched, onChanged: (v) => app.setWatched(e, v ?? false)),
-                  trailing: IconButton(
-                    tooltip: 'Play episode',
-                    icon: const Icon(Icons.play_arrow_rounded),
-                    onPressed: () => playItem(context, e),
-                  ),
-                ))
+            _EpisodeSection(group: group)
           else
             _MatchCard(item: group.items.first),
         ],
       ),
+    );
+  }
+}
+
+// The episode list: thumbnails + names from TMDB, three view modes, and a rename button.
+class _EpisodeSection extends StatefulWidget {
+  const _EpisodeSection({required this.group});
+  final TitleGroup group;
+
+  @override
+  State<_EpisodeSection> createState() => _EpisodeSectionState();
+}
+
+class _EpisodeSectionState extends State<_EpisodeSection> {
+  // Episode info from TMDB, keyed by "season:episode". Filled in the background.
+  final Map<String, TmdbEpisode> _info = {};
+  bool _renaming = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant _EpisodeSection old) {
+    super.didUpdateWidget(old);
+    // Files can change (a rename or a rescan), so fetch again only for seasons we have not seen.
+    _load();
+  }
+
+  Future<void> _load() async {
+    final app = context.read<AppState>();
+    final id = widget.group.items.first.tmdbId;
+    if (id == null) return;
+    // One request per season (answers are cached on disk by AppState).
+    final seasons = widget.group.items.map((e) => e.season).whereType<int>().toSet();
+    for (final s in seasons) {
+      if (_info.keys.any((k) => k.startsWith('$s:'))) continue;
+      final eps = await app.episodesOf(id, s);
+      if (!mounted) return;
+      setState(() {
+        for (final e in eps) {
+          _info['$s:${e.number}'] = e;
+        }
+      });
+    }
+  }
+
+  // Poster-like thumbnail from TMDB, with a plain box when there is none or we are offline.
+  Widget _thumb(LibraryItem e, {double? width, double? height}) {
+    final still = _info['${e.season}:${e.episode}']?.stillPath;
+    final box = Container(width: width, height: height, color: tintFor(widget.group.title),
+        child: const Icon(Icons.movie_outlined, color: Colors.white24));
+    if (still == null) return box;
+    return Image.network('https://image.tmdb.org/t/p/w300$still',
+        width: width, height: height, fit: BoxFit.cover, errorBuilder: (_, __, ___) => box);
+  }
+
+  String _label(LibraryItem e) {
+    final name = _info['${e.season}:${e.episode}']?.name ?? '';
+    return name.isEmpty ? 'S${e.season} E${e.episode}' : 'S${e.season} E${e.episode} · $name';
+  }
+
+  Future<void> _rename(AppState app) async {
+    setState(() => _renaming = true);
+    final n = await app.renameEpisodesWithNames(widget.group);
+    if (!mounted) return;
+    setState(() => _renaming = false);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(n > 0
+            ? 'Renamed $n file${n == 1 ? '' : 's'} with episode names'
+            : 'Nothing to rename. Needs TMDB lookups on and a matched title.')));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    final view = app.settings.episodeView;
+    final items = widget.group.items;
+    // 10% margin on the left and right of the episode section.
+    final side = MediaQuery.of(context).size.width * 0.10;
+
+    Widget body;
+    if (view == 'grid') {
+      body = LayoutBuilder(builder: (ctx, c) {
+        final cols = (c.maxWidth / 220).floor().clamp(1, 6);
+        return GridView.count(
+          crossAxisCount: cols,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          crossAxisSpacing: 12,
+          mainAxisSpacing: 12,
+          childAspectRatio: 1.15,
+          children: [
+            for (final e in items)
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () => playItem(context, e),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Expanded(child: SizedBox(width: double.infinity, child: _thumb(e))),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 6, 4, 6),
+                      child: Row(children: [
+                        Expanded(child: Text(_label(e), maxLines: 2, overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12))),
+                        Checkbox(value: e.watched, visualDensity: VisualDensity.compact,
+                            onChanged: (v) => app.setWatched(e, v ?? false)),
+                      ]),
+                    ),
+                  ]),
+                ),
+              ),
+          ],
+        );
+      });
+    } else if (view == 'compact') {
+      body = Column(children: [
+        for (final e in items)
+          ListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            leading: Checkbox(value: e.watched, onChanged: (v) => app.setWatched(e, v ?? false)),
+            title: Text(_label(e), maxLines: 1, overflow: TextOverflow.ellipsis),
+            trailing: IconButton(
+                tooltip: 'Play episode',
+                icon: const Icon(Icons.play_arrow_rounded),
+                onPressed: () => playItem(context, e)),
+          ),
+      ]);
+    } else {
+      // List view: thumbnail on the left, name and file beneath.
+      body = Column(children: [
+        for (final e in items)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Row(children: [
+              ClipRRect(borderRadius: BorderRadius.circular(8), child: _thumb(e, width: 128, height: 72)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(_label(e), maxLines: 2, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w600)),
+                  Text(e.fileName, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12, color: Palette.muted)),
+                ]),
+              ),
+              Checkbox(value: e.watched, onChanged: (v) => app.setWatched(e, v ?? false)),
+              IconButton(
+                  tooltip: 'Play episode',
+                  icon: const Icon(Icons.play_arrow_rounded),
+                  onPressed: () => playItem(context, e)),
+            ]),
+          ),
+      ]);
+    }
+
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: side),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Expanded(child: Text('Episodes', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
+          // "Change view" picks list, grid or compact and remembers the choice.
+          PopupMenuButton<String>(
+            tooltip: 'Change view',
+            onSelected: app.setEpisodeView,
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'list', child: Text('List with thumbnails')),
+              PopupMenuItem(value: 'grid', child: Text('Grid')),
+              PopupMenuItem(value: 'compact', child: Text('Compact')),
+            ],
+            child: const Padding(
+              padding: EdgeInsets.all(8),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.view_agenda_outlined, size: 18),
+                SizedBox(width: 6),
+                Text('Change view'),
+              ]),
+            ),
+          ),
+        ]),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: _renaming ? null : () => _rename(app),
+            icon: const Icon(Icons.drive_file_rename_outline, size: 18),
+            label: Text(_renaming ? 'Renaming...' : 'Rename files with episode names'),
+          ),
+        ),
+        const SizedBox(height: 8),
+        body,
+      ]),
     );
   }
 }

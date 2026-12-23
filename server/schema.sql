@@ -78,3 +78,12 @@ CREATE TABLE IF NOT EXISTS library_snapshots (
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (user_id, device_id)
 );
+
+-- AniList link (one per user). The token lets the server read and update that user's anime list.
+CREATE TABLE IF NOT EXISTS anilist(
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  anilist_user_id INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  token TEXT NOT NULL,
+  connected_at INTEGER NOT NULL
+);

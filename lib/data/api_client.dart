@@ -100,6 +100,14 @@ class ApiClient {
   Future<void> putLibrary({required String deviceId, required String deviceName, required List<Map<String, Object?>> items}) =>
       _send('PUT', '/library', body: {'deviceId': deviceId, 'deviceName': deviceName, 'items': items});
 
+  /// AniList link status: {connected, name}. The link itself is made from the web app.
+  Future<Map<String, dynamic>> anilistStatus() => _send('GET', '/anilist');
+
+  /// Two-way sync with AniList. Returns {pulled, pushed, unmatchedCount, ...}.
+  Future<Map<String, dynamic>> anilistSync() => _send('POST', '/anilist/sync');
+
+  Future<void> anilistDisconnect() => _send('DELETE', '/anilist');
+
   Future<void> logout() async {
     try {
       await _send('POST', '/auth/logout');

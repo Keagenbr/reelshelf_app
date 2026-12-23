@@ -43,6 +43,10 @@ class MetadataService {
       final decoded = jsonDecode(cached);
       match = decoded is Map<String, dynamic> && decoded.isNotEmpty ? TmdbMatch.fromJson(decoded) : null;
       haveAnswer = true;
+      // Answers saved before the anime flag existed are looked up again when we are online.
+      if (decoded is Map && decoded.isNotEmpty && !decoded.containsKey('anime') && allowNetwork && apiKey.isNotEmpty) {
+        haveAnswer = false;
+      }
     }
 
     // 2. Ask TMDB when we are allowed to and the cache had nothing.
@@ -55,8 +59,9 @@ class MetadataService {
         await _db.cachePut(cacheKey, jsonEncode(match?.toJson() ?? {}));
         haveAnswer = true;
       } catch (_) {
-        // No internet or a bad key: keep the filename guess and try again next scan.
-        return;
+        // No internet or a bad key: keep the filename guess (or the old cached answer) and try again next scan.
+        if (match == null) return;
+        haveAnswer = true;
       }
     }
 
@@ -73,6 +78,7 @@ class MetadataService {
     final yearOk = item.year == null || match.year == null || (item.year! - match.year!).abs() <= 1;
     final score = titleScore * (yearOk ? 1.0 : 0.7);
 
+    item.anime = match.anime;
     item.tmdbId = match.id;
     item.overview = match.overview;
     item.confidence = score;

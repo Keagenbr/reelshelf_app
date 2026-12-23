@@ -13,6 +13,7 @@ class TmdbMatch {
     this.year,
     this.posterPath,
     this.overview,
+    this.anime = false,
   });
 
   final int id;
@@ -20,9 +21,10 @@ class TmdbMatch {
   final int? year;
   final String? posterPath; // for example "/abc123.jpg"
   final String? overview;
+  final bool anime; // TMDB genre Animation and original language Japanese
 
   Map<String, Object?> toJson() =>
-      {'id': id, 'title': title, 'year': year, 'poster': posterPath, 'overview': overview};
+      {'id': id, 'title': title, 'year': year, 'poster': posterPath, 'overview': overview, 'anime': anime};
 
   factory TmdbMatch.fromJson(Map<String, dynamic> j) => TmdbMatch(
         id: j['id'] as int,
@@ -30,6 +32,41 @@ class TmdbMatch {
         year: j['year'] as int?,
         posterPath: j['poster'] as String?,
         overview: j['overview'] as String?,
+        anime: j['anime'] == true,
+      );
+}
+
+/// One line of the live wishlist search.
+class TmdbSuggestion {
+  const TmdbSuggestion({required this.id, required this.title, this.year, this.posterPath, required this.isTv, this.overview});
+  final int id;
+  final String title;
+  final int? year;
+  final String? posterPath;
+  final bool isTv;
+  final String? overview;
+}
+
+/// One episode of a season, as TMDB lists it.
+class TmdbEpisode {
+  const TmdbEpisode({required this.number, required this.name, this.stillPath, this.overview, this.airDate, this.runtime});
+  final int number;
+  final String name;
+  final String? stillPath; // thumbnail, for example "/abc.jpg"
+  final String? overview;
+  final String? airDate;
+  final int? runtime; // minutes
+
+  Map<String, Object?> toJson() =>
+      {'n': number, 'name': name, 'still': stillPath, 'overview': overview, 'air': airDate, 'runtime': runtime};
+
+  factory TmdbEpisode.fromJson(Map<String, dynamic> j) => TmdbEpisode(
+        number: (j['n'] ?? j['episode_number']) as int,
+        name: ((j['name']) as String?) ?? '',
+        stillPath: (j['still'] ?? j['still_path']) as String?,
+        overview: j['overview'] as String?,
+        airDate: (j['air'] ?? j['air_date']) as String?,
+        runtime: j['runtime'] as int?,
       );
 }
 
@@ -132,7 +169,49 @@ class TmdbClient {
       year: date.length >= 4 ? int.tryParse(date.substring(0, 4)) : null,
       posterPath: r['poster_path'] as String?,
       overview: r['overview'] as String?,
+      anime: ((r['genre_ids'] as List?)?.contains(16) ?? false) && r['original_language'] == 'ja',
     );
+  }
+
+  /// Live search for the wishlist: movies and series that match what has been typed so far.
+  Future<List<TmdbSuggestion>> searchMulti(String apiKey, String query) async {
+    final json = await _get('/search/multi', {'api_key': apiKey, 'query': query});
+    return _suggestions(json);
+  }
+
+  /// "Recommended" for the wishlist: what is trending this week.
+  Future<List<TmdbSuggestion>> trending(String apiKey) async {
+    final json = await _get('/trending/all/week', {'api_key': apiKey});
+    return _suggestions(json);
+  }
+
+  List<TmdbSuggestion> _suggestions(Map<String, dynamic> json) {
+    final out = <TmdbSuggestion>[];
+    for (final r in (json['results'] as List?) ?? const []) {
+      final m = r as Map<String, dynamic>;
+      final type = m['media_type'];
+      if (type != 'movie' && type != 'tv') continue; // skip people
+      final isTv = type == 'tv';
+      final date = (m[isTv ? 'first_air_date' : 'release_date'] as String?) ?? '';
+      out.add(TmdbSuggestion(
+        id: m['id'] as int,
+        title: ((m[isTv ? 'name' : 'title']) as String?) ?? '',
+        year: date.length >= 4 ? int.tryParse(date.substring(0, 4)) : null,
+        posterPath: m['poster_path'] as String?,
+        isTv: isTv,
+        overview: m['overview'] as String?,
+      ));
+    }
+    return out.take(8).toList();
+  }
+
+  /// Episode names, thumbnails and air dates for one season of a series.
+  Future<List<TmdbEpisode>> seasonEpisodes(String apiKey, int tvId, int season) async {
+    final json = await _get('/tv/$tvId/season/$season', {'api_key': apiKey});
+    return [
+      for (final e in (json['episodes'] as List?) ?? const [])
+        TmdbEpisode.fromJson(e as Map<String, dynamic>),
+    ];
   }
 
   /// Downloads poster bytes, or null if it fails.

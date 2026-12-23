@@ -54,3 +54,8 @@ video{width:100%;border-radius:10px;background:#000;max-height:60vh}
 .tile .pop{top:42px;left:6px;right:auto;min-width:150px}
 .grid .tile:nth-child(3n) .pop{left:auto;right:6px}
 .pop button{display:block;width:100%;border-radius:8px}.pop{width:max-content}
+/* Library tabs: Movies | Series | Anime */
+.tabs{display:flex;gap:6px;margin:0 0 12px;background:#ffffff0d;border-radius:99px;padding:4px}
+.tabs button{flex:1;background:none;color:var(--mut,#9aa0ac);border-radius:99px;padding:8px 6px;font-size:14px}
+.tabs button.on{background:var(--acc,#2dd4bf);color:#06201c;font-weight:600}
+.tabs small{opacity:.7}

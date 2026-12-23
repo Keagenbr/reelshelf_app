@@ -17,7 +17,7 @@ class AppDatabase {
     final path = p.join(dir.path, 'reelshelf.db');
     _db = await openDatabase(
       path,
-      version: 3,
+      version: 4,
       onCreate: (db, version) => _createTables(db),
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -26,9 +26,10 @@ class AppDatabase {
             await db.execute('DROP TABLE IF EXISTS $t');
           }
           await _createTables(db);
-        } else if (oldVersion < 3) {
-          // Version 2 -> 3 keeps all data and only adds the new tables.
-          await _createDownloadTables(db);
+        } else {
+          // Later upgrades keep all data and only add what is new.
+          if (oldVersion < 3) await _createDownloadTables(db);
+          if (oldVersion < 4) await db.execute('ALTER TABLE items ADD COLUMN anime INTEGER NOT NULL DEFAULT 0');
         }
       },
     );
@@ -52,7 +53,8 @@ class AppDatabase {
         overview TEXT,
         added_at INTEGER NOT NULL,
         confidence REAL NOT NULL DEFAULT 0.6,
-        needs_review INTEGER NOT NULL DEFAULT 0
+        needs_review INTEGER NOT NULL DEFAULT 0,
+        anime INTEGER NOT NULL DEFAULT 0
       )''');
     // Titles the user wants to track. uid is shared with the server; deleted rows are kept hidden.
     await db.execute('''

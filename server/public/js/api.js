@@ -32,6 +32,10 @@ export function makeApi({ getToken, onUnauthorized, fetchImpl = (...a) => fetch(
     invite: (makeAdmin) => call('POST', '/admin/invites', { days: 7, makeAdmin: !!makeAdmin }),
     changePassword: (currentPassword, newPassword) => call('POST', '/auth/password', { currentPassword, newPassword, device }),
     library: () => call('GET', '/library'),
+    anilist: () => call('GET', '/anilist'),
+    anilistConnect: (token) => call('PUT', '/anilist', { token }),
+    anilistDisconnect: () => call('DELETE', '/anilist'),
+    anilistSync: () => call('POST', '/anilist/sync', {}),
     friendSources: (username) => call('GET', `/users/${encodeURIComponent(username)}/sources`),
   };
 }

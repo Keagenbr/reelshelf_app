@@ -3,6 +3,7 @@
 // It also keeps the wishlist, watched flags and profile in step with the private server.
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
@@ -161,7 +162,9 @@ class AppState extends ChangeNotifier {
           return s != 0 ? s : (a.episode ?? 0).compareTo(b.episode ?? 0);
         });
       }
-      result.add(TitleGroup(key, list.first.title, list.first.kind, list));
+      final g = TitleGroup(key, list.first.title, list.first.kind, list);
+      g.isAnime = settings.animeOverrides[key] ?? list.any((i) => i.anime);
+      result.add(g);
     });
     // Newest additions first.
     int newest(TitleGroup g) => g.items.map((i) => i.addedAt).reduce(max);
@@ -497,6 +500,7 @@ class AppState extends ChangeNotifier {
   /// Skipped when nothing changed since the last upload. Failures are ignored: the next sync retries.
   Future<void> _publishLibrary(ApiClient api) async {
     try {
+      final animeByPath = {for (final g in groups) for (final i in g.items) i.path: g.isAnime};
       final rows = <Map<String, Object?>>[
         for (final i in items.take(5000))
           {
@@ -507,6 +511,7 @@ class AppState extends ChangeNotifier {
             'quality': i.quality,
             'watchKey': watchKey(i),
             'file': i.fileName,
+            'anime': animeByPath[i.path] ?? false,
           }
       ];
       final sig = '${rows.length}:${Object.hashAll(rows.map((r) => r.values.join('|')))}';
@@ -590,6 +595,75 @@ class AppState extends ChangeNotifier {
   Future<DownloadRecord> startDownloadForTitle(String title, int? year, String magnet, {String? folder}) async {
     final w = await addWish(title, year);
     return startDownload(w, magnet, folder: folder);
+  }
+
+  /// Move a title into or out of Anime by hand. [value] null removes the override (back to what TMDB said).
+  Future<void> setGroupAnime(TitleGroup g, bool? value) async {
+    final map = Map<String, bool>.from(settings.animeOverrides);
+    if (value == null) {
+      map.remove(g.key);
+    } else {
+      map[g.key] = value;
+    }
+    settings.animeOverrides = map;
+    groups = _buildGroups(items);
+    notifyListeners();
+    _scheduleSync(); // the web app's Anime tab follows
+    _publishedLibrarySigReset();
+  }
+
+  void _publishedLibrarySigReset() => settings.librarySig = '';
+
+  // ---- Episode names and thumbnails ----
+
+  /// Episodes of one season with TMDB names and thumbnails. Cached, so it also works offline once seen.
+  Future<List<TmdbEpisode>> episodesOf(int tmdbId, int season) async {
+    final key = 'eps:$tmdbId:$season';
+    final cached = await db.cacheGet(key);
+    if (cached != null) {
+      final d = jsonDecode(cached);
+      if (d is List) return [for (final e in d) TmdbEpisode.fromJson(e as Map<String, dynamic>)];
+    }
+    if (!_canUseTmdb) return const [];
+    try {
+      final eps = await tmdb.seasonEpisodes(settings.tmdbKey, tmdbId, season);
+      if (eps.isNotEmpty) await db.cachePut(key, jsonEncode([for (final e in eps) e.toJson()]));
+      return eps;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Rename every episode file of [g] to "Title - S01E02 - Episode name.ext". Returns how many were renamed.
+  /// Never overwrites a file; a file that cannot be renamed is skipped.
+  Future<int> renameEpisodesWithNames(TitleGroup g) async {
+    var renamed = 0;
+    for (final item in g.items) {
+      if (item.id == null || item.tmdbId == null || item.season == null || item.episode == null) continue;
+      final eps = await episodesOf(item.tmdbId!, item.season!);
+      final match = eps.where((e) => e.number == item.episode).toList();
+      if (match.isEmpty || match.first.name.isEmpty) continue;
+      final newName = renamedFileName(
+        title: item.title,
+        kind: item.kind,
+        season: item.season,
+        episode: item.episode,
+        extension: p.extension(item.path),
+        episodeTitle: match.first.name,
+      );
+      if (newName == item.fileName) continue;
+      final target = p.join(p.dirname(item.path), newName);
+      try {
+        if (await File(target).exists()) continue;
+        await File(item.path).rename(target);
+        await db.updateItemPath(item.id!, target, newName);
+        renamed++;
+      } catch (e) {
+        debugPrint('Could not rename ${item.path}: $e');
+      }
+    }
+    await _reload();
+    return renamed;
   }
 
   /// Take one file out of the library. The file stays on disk, and scans skip it from now on.
@@ -801,6 +875,15 @@ class AppState extends ChangeNotifier {
   }
 
   // ---- Posters (thumbnails) ----
+
+  /// True when live TMDB lookups (wishlist suggestions, episode names) can run right now.
+  bool get tmdbReady => _canUseTmdb;
+
+  /// Remembers how the episode list is drawn (list, grid or compact).
+  void setEpisodeView(String v) {
+    settings.episodeView = v;
+    notifyListeners();
+  }
 
   bool get _canUseTmdb => settings.useTmdb && !settings.offlineMode && settings.tmdbKey.isNotEmpty;
 

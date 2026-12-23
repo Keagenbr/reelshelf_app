@@ -43,6 +43,7 @@ class LibraryItem {
     required this.addedAt,
     this.confidence = 0.6,
     this.needsReview = false,
+    this.anime = false,
   });
 
   int? id;
@@ -65,6 +66,7 @@ class LibraryItem {
   int addedAt; // milliseconds since epoch
   double confidence;
   bool needsReview;
+  bool anime; // TMDB says Animation + Japanese (the user can override it per title)
 
   // Convert to a row for SQLite.
   Map<String, Object?> toMap() => {
@@ -83,6 +85,7 @@ class LibraryItem {
         'added_at': addedAt,
         'confidence': confidence,
         'needs_review': needsReview ? 1 : 0,
+        'anime': anime ? 1 : 0,
       };
 
   // Build an item back from a SQLite row.
@@ -102,6 +105,7 @@ class LibraryItem {
         addedAt: m['added_at'] as int? ?? 0,
         confidence: (m['confidence'] as num?)?.toDouble() ?? 0.6,
         needsReview: (m['needs_review'] as int? ?? 0) == 1,
+        anime: (m['anime'] as int? ?? 0) == 1,
       );
 }
 
@@ -113,6 +117,7 @@ class TitleGroup {
   final String title;
   final MediaKind kind;
   final List<LibraryItem> items; // series items are sorted by season then episode
+  bool isAnime = false; // set by AppState: the user's override, else what TMDB said
 
   int? get year => items.first.year;
 

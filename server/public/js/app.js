@@ -11,6 +11,8 @@ const db = new IdbStore();
 const $app = document.getElementById('app');
 let token = null, user = null, tmdbKey = '';
 let syncTimer = null;
+let libTab = 'movies'; // Library tab: movies | series | anime
+let animeOv = {}; // titles moved into/out of Anime by hand on this phone: key -> true/false
 
 // Escape text before putting it in HTML (titles can come from a friend's profile or the server).
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -93,6 +95,10 @@ const statusChip = (st) => (st ? `<span class="chk s${st}" title="${STATUS_LABEL
 const statusActions = (st, attr) => [3, 2, 1].map((n) => ({ label: `${STATUS_ICON[n]} ${STATUS_LABEL[n]}${st === n ? '  ●' : ''}`, attrs: `${attr} data-s="${n}"` }))
   .concat(st ? [{ label: '✕ Clear', attrs: `${attr} data-s="0"` }] : []);
 
+// Menu entry to move a title in or out of the Anime tab.
+const animeAction = (isAnime, attr) => [{ label: isAnime ? '↩ Not anime' : '🌸 Move to Anime', attrs: `${attr} data-a="${isAnime ? 0 : 1}"` }];
+const tabOf = (isTv, anime) => (anime ? 'anime' : isTv ? 'series' : 'movies');
+
 // ================= Screens =================
 async function vLogin() {
   return `<div class="center"><h1>🎬 Reelshelf</h1><p class="mut">Private library, wishlist and watched list.</p>
@@ -110,22 +116,28 @@ async function vLibrary() {
   const recs = await db.all('library');
   const groups = lib.groupLibrary(recs);
   const w = await watchedMap();
+  animeOv = (await db.get('meta', 'animeOv')) ?? {};
   const tiles = [];
   for (const g of groups) {
+    const isAnime = animeOv[g.key] === true; // files on this phone have no anime flag, only the manual one
+    if (tabOf(g.isTv, isAnime) !== libTab) continue;
     const url = await posterFor(g);
     const st = groupStatus(g.items.map((i) => w.get(i.wkey) ?? 0));
     tiles.push(`<div class="tile"><a class="tl" href="#/title/${encodeURIComponent(g.key)}"><div class="po" style="${url ? `background-image:url(${url})` : ''}">${url ? '' : '🎞'}</div>
       <div class="t">${esc(g.title)}<small>${g.year ?? (g.isTv ? 'Series' : '')}</small></div></a>
       <span class="badge">${g.isTv ? `${g.items.length} ep` : ''}</span>
       ${statusChip(st)}
-      ${kebab(statusActions(st, `data-gw="${esc(g.key)}"`))}</div>`);
+      ${kebab(statusActions(st, `data-gw="${esc(g.key)}"`).concat(animeAction(isAnime, `data-ga="${esc(g.key)}"`)))}</div>`);
   }
 
   // Everything the desktop apps published, as ONE grid like the app: a series is a single tile.
   const devices = (await db.get('meta', 'desktopLibrary')) ?? [];
   const dg = groupDesktop(devices);
   const dtiles = [];
+  const counts = { movies: 0, series: 0, anime: 0 };
+  for (const g of dg) counts[tabOf(g.isTv, g.anime = animeOv[g.gk] ?? g.items.some((i) => i.anime === true))]++;
   for (const g of dg) {
+    if (tabOf(g.isTv, g.anime) !== libTab) continue;
     const url = await posterFor(g);
     const st = groupStatus(g.items.map((i) => w.get(i.watchKey) ?? 0));
     const seasons = g.isTv ? new Set(g.items.map((i) => i.season ?? 0)).size : 0;
@@ -135,13 +147,16 @@ async function vLibrary() {
       <div class="t">${esc(g.title)}<small>${esc(cap)}</small></div></div>
       <span class="badge">${g.isTv ? `S${seasons}` : esc(quality)}</span>
       ${statusChip(st)}
-      ${kebab(statusActions(st, `data-dg="${esc(g.gk)}"`))}</div>`);
+      ${kebab(statusActions(st, `data-dg="${esc(g.gk)}"`).concat(animeAction(g.anime, `data-da="${esc(g.gk)}"`)))}</div>`);
   }
+  const tabs = `<div class="tabs">${[['movies', 'Movies'], ['series', 'Series'], ['anime', 'Anime']]
+    .map(([k, l]) => `<button class="${libTab === k ? 'on' : ''}" data-tab="${k}">${l}${devices.length ? ` <small>${counts[k]}</small>` : ''}</button>`).join('')}</div>`;
   const desk = devices.length
-    ? `<input id="ls" type="search" placeholder="Search your library" autocomplete="off"><div class="grid">${dtiles.join('')}</div>`
+    ? `<input id="ls" type="search" placeholder="Search your library" autocomplete="off"><div class="grid">${dtiles.join('') || '<p class="mut">Nothing here yet.</p>'}</div>`
     : `<div class="card"><b>Your computer's library</b><p class="mut">It appears here after the desktop app syncs: open Profile in the desktop app and tap Sync now, then tap Refresh here.</p></div>`;
 
   return `<header><h1>Library</h1><span class="sp"></span><button class="sm sec" id="rf">Refresh</button><button class="sm" id="add">+ Add videos</button></header><main>
+  ${tabs}
   ${desk}
   ${tiles.length ? `<h2>Saved on this phone</h2><div class="grid">${tiles.join('')}</div>` : ''}
   <input type="file" id="files" accept="video/*" multiple hidden></main>`;
@@ -207,6 +222,7 @@ async function vProfile() {
   <label>New password (12 or more characters)</label><input name="nw" type="password" autocomplete="new-password" minlength="12" required>
   <label>Repeat new password</label><input name="nw2" type="password" autocomplete="new-password" minlength="12" required>
   <p class="mut">You will stay signed in here. Every other device is signed out.</p><p class="err" id="pe"></p><button>Change password</button></form>
+  <h2>AniList</h2><div class="card" id="al"><p class="mut">Checking...</p></div>
   <h2>Use a friend's sources</h2><div class="card"><input id="fu" placeholder="Friend's username"><button id="fi" class="sec">Import</button></div>
   ${user?.isAdmin ? `<h2>Invite someone</h2><div class="card"><button id="iv">Create 7-day invite code</button><p id="ic" class="ok"></p></div>` : ''}
   <button class="bad" id="so">Sign out</button></main>`;
@@ -276,6 +292,15 @@ function bindLibraryList() {
     const g = lib.groupLibrary(await db.all('library')).find((x) => x.key === b.dataset.gw);
     for (const it of g.items) await sync.setStatus(db, it.wkey, +b.dataset.s);
     scheduleSync(); render();
+  });
+  // Tabs.
+  document.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { libTab = b.dataset.tab; render(); });
+  // Move a title in or out of Anime (kept on this phone; the desktop app has its own switch).
+  document.querySelectorAll('[data-ga],[data-da]').forEach((b) => b.onclick = async () => {
+    const k = b.dataset.ga ?? b.dataset.da;
+    animeOv = { ...((await db.get('meta', 'animeOv')) ?? {}), [k]: b.dataset.a === '1' };
+    await db.put('meta', 'animeOv', animeOv);
+    render();
   });
   // Tile menu on the computer's library: every file of the title.
   document.querySelectorAll('[data-dg]').forEach((b) => b.onclick = async () => {
@@ -358,7 +383,44 @@ function bindWishlist() {
   });
 }
 
+// AniList card: status, connect (opens AniList's login), sync now, disconnect.
+async function bindAniList() {
+  const box = document.getElementById('al');
+  if (!box) return;
+  let st = { connected: false };
+  try { st = await api.anilist(); } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  const clientId = (await db.get('meta', 'anilistClientId')) ?? '';
+  const redirect = `${location.origin}/anilist.html`;
+  box.innerHTML = st.connected
+    ? `<p>Linked as <b>${esc(st.name)}</b>. Anime watch history syncs both ways.</p><p class="ok" id="am"></p>
+       <button id="as">Sync now</button> <button class="sec" id="ad">Disconnect</button>`
+    : `<p class="mut">1. On anilist.co go to Settings → Developer → Create new client. Set its Redirect URL to:</p>
+       <input readonly value="${esc(redirect)}" onclick="this.select()">
+       <p class="mut">2. Paste the Client ID it gives you, then connect.</p>
+       <input id="ac" inputmode="numeric" placeholder="Client ID" value="${esc(clientId)}"><button id="ab">Connect AniList</button><p class="err" id="ae"></p>`;
+  const $$ = (id) => document.getElementById(id);
+  if (st.connected) {
+    $$('as').onclick = async () => {
+      $$('am').textContent = 'Syncing...';
+      try {
+        const r = await api.anilistSync();
+        $$('am').textContent = r.note ?? `Pulled ${r.pulled}, pushed ${r.pushed}${r.unmatchedCount ? `, ${r.unmatchedCount} not matched on AniList` : ''}.`;
+        scheduleSync(0);
+      } catch (e) { $$('am').textContent = e.message; }
+    };
+    $$('ad').onclick = async () => { await api.anilistDisconnect(); bindAniList(); };
+  } else {
+    $$('ab').onclick = async () => {
+      const id = $$('ac').value.trim();
+      if (!/^\d{1,10}$/.test(id)) { $$('ae').textContent = 'The Client ID is a number.'; return; }
+      await db.put('meta', 'anilistClientId', id);
+      location.href = `https://anilist.co/api/v2/oauth/authorize?client_id=${id}&response_type=token`;
+    };
+  }
+}
+
 function bindProfile() {
+  bindAniList();
   const $ = (id) => document.getElementById(id);
   $('so').onclick = () => signOut(true);
   $('sp').onclick = async () => {

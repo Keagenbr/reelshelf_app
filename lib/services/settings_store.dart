@@ -61,6 +61,22 @@ class SettingsStore {
   List<String> get hiddenPaths => _p.getStringList('hiddenPaths') ?? [];
   set hiddenPaths(List<String> v) => _p.setStringList('hiddenPaths', v);
 
+  // Titles the user moved into or out of Anime by hand: group key -> true (anime) or false (not anime).
+  Map<String, bool> get animeOverrides {
+    try {
+      final m = jsonDecode(_p.getString('animeOverrides') ?? '{}') as Map<String, dynamic>;
+      return m.map((k, v) => MapEntry(k, v == true));
+    } catch (_) {
+      return {};
+    }
+  }
+
+  set animeOverrides(Map<String, bool> v) => _p.setString('animeOverrides', jsonEncode(v));
+
+  // How the episode list is drawn on a series page: list, grid or compact.
+  String get episodeView => _p.getString('episodeView') ?? 'list';
+  set episodeView(String v) => _p.setString('episodeView', v);
+
   // Fingerprint of the library list last uploaded, so an unchanged library is not sent again.
   String get librarySig => _p.getString('librarySig') ?? '';
   set librarySig(String v) => _p.setString('librarySig', v);

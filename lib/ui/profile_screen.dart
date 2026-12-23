@@ -386,6 +386,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
             ),
           ),
+          const SizedBox(height: 12),
+          if (auth.client != null) _AniListCard(client: auth.client!, onSynced: app.syncNow),
           const SizedBox(height: 20),
           TextField(
             controller: _name,
@@ -443,6 +445,103 @@ class _ProfileScreenState extends State<ProfileScreen> {
             label: const Text('Import from a friend'),
           ),
         ],
+      ),
+    );
+  }
+}
+
+
+// AniList link: shows the status, syncs anime watch history both ways, and can unlink.
+// Linking itself is done from the web app (AniList's login needs a browser redirect).
+class _AniListCard extends StatefulWidget {
+  const _AniListCard({required this.client, required this.onSynced});
+  final ApiClient client;
+  final Future<void> Function() onSynced; // pulls the changed watch status back into the app
+
+  @override
+  State<_AniListCard> createState() => _AniListCardState();
+}
+
+class _AniListCardState extends State<_AniListCard> {
+  bool? _connected; // null while loading
+  String? _name;
+  String _message = '';
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    try {
+      final s = await widget.client.anilistStatus();
+      if (!mounted) return;
+      setState(() {
+        _connected = s['connected'] == true;
+        _name = s['name'] as String?;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _message = 'Could not reach the server.');
+    }
+  }
+
+  Future<void> _sync() async {
+    setState(() {
+      _busy = true;
+      _message = '';
+    });
+    try {
+      final r = await widget.client.anilistSync();
+      await widget.onSynced();
+      if (!mounted) return;
+      final un = (r['unmatchedCount'] as num?)?.toInt() ?? 0;
+      setState(() => _message = r['note'] as String? ??
+          'Pulled ${r['pulled'] ?? 0}, pushed ${r['pushed'] ?? 0}${un > 0 ? ', $un not matched on AniList' : ''}.');
+    } catch (e) {
+      if (mounted) setState(() => _message = 'Sync failed: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _disconnect() async {
+    await widget.client.anilistDisconnect();
+    await _refresh();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('AniList', style: TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 4),
+            Text(
+              _connected == null
+                  ? 'Checking...'
+                  : _connected!
+                      ? 'Linked as ${_name ?? 'AniList user'}. Anime watch history syncs both ways.'
+                      : 'Not linked. Link it from the web app (Profile > AniList).',
+              style: const TextStyle(fontSize: 12, color: Palette.muted),
+            ),
+            if (_message.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(_message, style: const TextStyle(fontSize: 12, color: Palette.teal)),
+            ],
+            if (_connected == true) ...[
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, children: [
+                OutlinedButton(onPressed: _busy ? null : _sync, child: Text(_busy ? 'Syncing...' : 'Sync AniList now')),
+                TextButton(onPressed: _busy ? null : _disconnect, child: const Text('Disconnect')),
+              ]),
+            ],
+          ],
+        ),
       ),
     );
   }

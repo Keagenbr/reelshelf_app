@@ -1,3 +1,4 @@
+import { gql, VIEWER_QUERY, buildUnits, runSync } from './anilist.js';
 // Reelshelf private server: a Cloudflare Worker backed by a D1 (SQLite) database.
 // It handles invite-only sign-up, login, and per-user sync of profile, wishlist and watched flags.
 // No third-party packages are used, only what Workers provide (WebCrypto, fetch, D1).
@@ -480,6 +481,7 @@ function cleanLibraryItem(i) {
     episode: toInt(i.episode),
     quality: i.quality ? String(i.quality).slice(0, 12) : null,
     watchKey: String(i.watchKey ?? '').slice(0, 200),
+    anime: i.anime === true, // counted as anime (used for the Anime tab and the AniList sync)
     file: String(i.file ?? '').slice(0, 200),
   };
 }
@@ -520,6 +522,53 @@ async function getLibrary(request, env) {
   });
 }
 
+// ---------- AniList link ----------
+async function anilistStatus(request, env) {
+  const me = await authenticate(request, env);
+  const row = await env.DB.prepare('SELECT name FROM anilist WHERE user_id = ?').bind(me.id).first();
+  return json({ connected: !!row, name: row?.name ?? null });
+}
+
+// The web page sends the access token AniList gave the user. It is checked once, then stored here only.
+async function anilistConnect(request, env) {
+  const me = await authenticate(request, env);
+  const body = await readJson(request);
+  const token = typeof body.token === 'string' ? body.token.trim() : '';
+  if (token.length < 20 || token.length > 4000) fail(400, 'That does not look like an AniList token');
+  let viewer;
+  try { viewer = (await gql(token, VIEWER_QUERY)).Viewer; } catch (e) { fail(400, e.message); }
+  await env.DB.prepare('INSERT INTO anilist(user_id, anilist_user_id, name, token, connected_at) VALUES (?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET anilist_user_id=excluded.anilist_user_id, name=excluded.name, token=excluded.token, connected_at=excluded.connected_at')
+    .bind(me.id, viewer.id, viewer.name, token, Date.now()).run();
+  return json({ connected: true, name: viewer.name });
+}
+
+async function anilistDisconnect(request, env) {
+  const me = await authenticate(request, env);
+  await env.DB.prepare('DELETE FROM anilist WHERE user_id = ?').bind(me.id).run();
+  return json({ connected: false });
+}
+
+async function anilistSync(request, env) {
+  const me = await authenticate(request, env);
+  const link = await env.DB.prepare('SELECT anilist_user_id, token FROM anilist WHERE user_id = ?').bind(me.id).first();
+  if (!link) fail(409, 'AniList is not connected');
+  const snaps = await env.DB.prepare('SELECT data FROM library_snapshots WHERE user_id = ?').bind(me.id).all();
+  const units = buildUnits((snaps.results ?? []).map((r) => JSON.parse(r.data)));
+  if (units.length === 0) return json({ pulled: 0, pushed: 0, unmatched: [], unmatchedCount: 0, truncated: false, note: 'No anime in your computer library list yet. Sync the desktop app first.' });
+  const rows = await env.DB.prepare('SELECT key, watched, updated_at FROM watched WHERE user_id = ?').bind(me.id).all();
+  const watched = new Map((rows.results ?? []).map((r) => [r.key, { status: r.watched, updatedAt: r.updated_at }]));
+  try {
+    const result = await runSync({
+      token: link.token, aniUserId: link.anilist_user_id, units, watched,
+      writeWatched: (list) => upsertRows(env, 'watched', ['user_id', 'key', 'watched', 'updated_at'],
+        list.map((w) => [me.id, w.key, w.status, w.updatedAt]), ['user_id', 'key'], 'updated_at'),
+    });
+    return json(result);
+  } catch (e) {
+    fail(502, e.message);
+  }
+}
+
 // ---------- Routing ----------
 export default {
   async fetch(request, env) {
@@ -535,6 +584,10 @@ export default {
       if (path === '/auth/password' && method === 'POST') return await changePassword(request, env);
       if (path === '/library' && method === 'PUT') return await putLibrary(request, env);
       if (path === '/library' && method === 'GET') return await getLibrary(request, env);
+      if (path === '/anilist' && method === 'GET') return await anilistStatus(request, env);
+      if (path === '/anilist' && method === 'PUT') return await anilistConnect(request, env);
+      if (path === '/anilist' && method === 'DELETE') return await anilistDisconnect(request, env);
+      if (path === '/anilist/sync' && method === 'POST') return await anilistSync(request, env);
       if (path === '/me' && method === 'GET') {
         const me = await authenticate(request, env);
         return json({ id: me.id, username: me.username, isAdmin: me.isAdmin });

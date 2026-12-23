@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "deploy": "wrangler deploy",
-    "test": "node --no-warnings test/run-tests.mjs && node --no-warnings test/web-tests.mjs"
+    "test": "node --no-warnings test/run-tests.mjs && node --no-warnings test/web-tests.mjs && node --no-warnings test/anilist-tests.mjs"
   },
   "devDependencies": { "wrangler": "^4.0.0" }
 }

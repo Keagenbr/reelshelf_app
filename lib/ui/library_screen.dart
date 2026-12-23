@@ -23,9 +23,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
   bool _matches(TitleGroup g) {
     switch (_filter) {
       case 'movie':
-        return g.kind == MediaKind.movie;
+        return g.kind == MediaKind.movie && !g.isAnime; // anime has its own tab
       case 'series':
-        return g.kind == MediaKind.episode;
+        return g.kind == MediaKind.episode && !g.isAnime;
+      case 'anime':
+        return g.isAnime;
       case 'unwatched':
         return !g.allWatched;
       default:
@@ -83,6 +85,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   ['all', 'All'],
                   ['movie', 'Movies'],
                   ['series', 'Series'],
+                  ['anime', 'Anime'],
                   ['unwatched', 'Unwatched'],
                 ])
                   ChoiceChip(

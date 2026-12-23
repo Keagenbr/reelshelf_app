@@ -1,8 +1,11 @@
 // Screen 3: the wishlist / download tracker.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../data/tmdb_client.dart';
 import '../state/app_state.dart';
 import '../core/download_models.dart';
 import 'find_online_sheet.dart';
@@ -100,34 +103,142 @@ class WishlistScreen extends StatelessWidget {
     );
   }
 
-  // Dialog with a title field and an optional year.
+  // Dialog with live TMDB search. With nothing typed it shows what is trending (recommended).
   Future<void> _addDialog(BuildContext context) async {
     final app = context.read<AppState>();
     final title = TextEditingController();
     final year = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Add to wishlist'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: title, autofocus: true, decoration: const InputDecoration(labelText: 'Title')),
-            TextField(
-              controller: year,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Year (optional)'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Add')),
-        ],
-      ),
+      builder: (ctx) => _AddWishDialog(title: title, year: year, app: app),
     );
     if (ok == true && title.text.trim().isNotEmpty) {
       await app.addWish(title.text.trim(), int.tryParse(year.text.trim()));
     }
+  }
+}
+
+class _AddWishDialog extends StatefulWidget {
+  const _AddWishDialog({required this.title, required this.year, required this.app});
+  final TextEditingController title;
+  final TextEditingController year;
+  final AppState app;
+
+  @override
+  State<_AddWishDialog> createState() => _AddWishDialogState();
+}
+
+class _AddWishDialogState extends State<_AddWishDialog> {
+  List<TmdbSuggestion> _results = [];
+  bool _loading = false;
+  Timer? _debounce; // waits for a pause in typing so we do not call TMDB on every key
+
+  @override
+  void initState() {
+    super.initState();
+    _run(''); // show recommended (trending) right away
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  void _typed(String v) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 300), () => _run(v.trim()));
+  }
+
+  Future<void> _run(String q) async {
+    final app = widget.app;
+    if (!app.tmdbReady) return; // no key or offline: plain fields still work
+    setState(() => _loading = true);
+    try {
+      final key = app.settings.tmdbKey;
+      final r = q.length < 2 ? await app.tmdb.trending(key) : await app.tmdb.searchMulti(key, q);
+      if (!mounted || (widget.title.text.trim() != q && q.isNotEmpty)) return; // a newer search replaced this one
+      setState(() => _results = r.take(8).toList());
+    } catch (_) {
+      if (mounted) setState(() => _results = []);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final typing = widget.title.text.trim().length >= 2;
+    return AlertDialog(
+      title: const Text('Add to wishlist'),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: widget.title,
+              autofocus: true,
+              onChanged: _typed,
+              decoration: const InputDecoration(labelText: 'Title', prefixIcon: Icon(Icons.search)),
+            ),
+            TextField(
+              controller: widget.year,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Year (optional)'),
+            ),
+            if (_results.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Row(children: [
+                Text(typing ? 'Results' : 'Recommended',
+                    style: const TextStyle(fontWeight: FontWeight.w600, color: Palette.muted)),
+                if (_loading) ...[
+                  const SizedBox(width: 8),
+                  const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2)),
+                ],
+              ]),
+              const SizedBox(height: 4),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final s in _results)
+                      ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: s.posterPath == null
+                              ? Container(width: 32, height: 48, color: tintFor(s.title))
+                              : Image.network('https://image.tmdb.org/t/p/w92${s.posterPath}',
+                                  width: 32, height: 48, fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) => Container(width: 32, height: 48, color: tintFor(s.title))),
+                        ),
+                        title: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        subtitle: Text('${s.isTv ? 'Series' : 'Movie'}${s.year != null ? ' · ${s.year}' : ''}'),
+                        // Tapping a suggestion fills in the title and year.
+                        onTap: () => setState(() {
+                          widget.title.text = s.title;
+                          widget.year.text = s.year?.toString() ?? '';
+                        }),
+                      ),
+                  ],
+                ),
+              ),
+            ] else if (!widget.app.tmdbReady)
+              const Padding(
+                padding: EdgeInsets.only(top: 12),
+                child: Text('Add a TMDB key in Settings (and go online) for live suggestions.',
+                    style: TextStyle(fontSize: 12, color: Palette.muted)),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Add')),
+      ],
+    );
   }
 }
