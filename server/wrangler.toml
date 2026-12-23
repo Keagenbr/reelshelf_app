@@ -1,0 +1,20 @@
+# Cloudflare Worker config for the Reelshelf private server.
+name = "reelshelf-api"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# The mobile web app (public/) is served by this same Worker, so there is no CORS and one deploy.
+# Only the API paths run the Worker code first; every other path is answered from public/.
+[assets]
+directory = "./public"
+run_worker_first = ["/auth/*", "/me", "/sync", "/library", "/admin/*", "/users/*", "/health"]
+
+# D1 database. Create it with: npx wrangler d1 create reelshelf
+# then paste the printed database_id below.
+[[d1_databases]]
+binding = "DB"
+database_name = "reelshelf"
+database_id = "f412de82-6f06-43b5-831a-081a0b853696"
+
+# Secrets (set with `npx wrangler secret put NAME`, never written in this file):
+#   BOOTSTRAP_CODE   one-time code that lets the FIRST account sign up as admin

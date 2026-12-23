@@ -1,0 +1,271 @@
+// End-to-end tests for the Worker. A tiny D1 look-alike on top of Node's built-in SQLite
+// lets us call worker.fetch() exactly as Cloudflare would. Run with: node test/run-tests.mjs
+
+import assert from 'node:assert/strict';
+import worker from '../src/index.js';
+
+import { makeD1 } from './d1shim.mjs';
+
+const env = { DB: makeD1(), BOOTSTRAP_CODE: 'FIRST-RUN-CODE-1234', PWNED_CHECK: 'off' }; // breach check is tested separately
+
+async function call(method, path, { body, token, ip = '1.1.1.1' } = {}) {
+  const headers = { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await worker.fetch(
+    new Request(`https://api.test${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined }),
+    env,
+  );
+  return { status: res.status, data: await res.json() };
+}
+
+let passed = 0;
+async function test(name, fn) {
+  await fn();
+  passed++;
+  console.log(`ok - ${name}`);
+}
+
+const PW = 'correct horse battery';
+let adminToken;
+let friendToken;
+
+await test('health check needs no login', async () => {
+  const r = await call('GET', '/health');
+  assert.equal(r.status, 200);
+});
+
+await test('first sign-up needs the bootstrap code', async () => {
+  const bad = await call('POST', '/auth/signup', { body: { username: 'owner', password: PW, inviteCode: 'WRONG-CODE' } });
+  assert.equal(bad.status, 403);
+  const ok = await call('POST', '/auth/signup', { body: { username: 'owner', password: PW, inviteCode: 'first-run-code-1234' } });
+  assert.equal(ok.status, 201);
+  assert.equal(ok.data.user.isAdmin, true);
+  adminToken = ok.data.token;
+});
+
+await test('bootstrap code stops working once a user exists', async () => {
+  const r = await call('POST', '/auth/signup', { body: { username: 'sneaky', password: PW, inviteCode: 'FIRST-RUN-CODE-1234' } });
+  assert.equal(r.status, 403);
+});
+
+await test('short passwords and bad usernames are rejected', async () => {
+  assert.equal((await call('POST', '/auth/signup', { body: { username: 'ab', password: PW, inviteCode: 'x' } })).status, 400);
+  assert.equal((await call('POST', '/auth/signup', { body: { username: 'valid_name', password: 'short', inviteCode: 'x' } })).status, 400);
+});
+
+let invite;
+await test('only an admin can create invites', async () => {
+  assert.equal((await call('POST', '/admin/invites', { body: {} })).status, 401);
+  const r = await call('POST', '/admin/invites', { token: adminToken, body: { days: 3 } });
+  assert.equal(r.status, 201);
+  assert.match(r.data.code, /^[A-Z0-9]{4}(-[A-Z0-9]{4}){3}$/);
+  invite = r.data.code;
+});
+
+await test('an invite signs one person up, once', async () => {
+  const r = await call('POST', '/auth/signup', { body: { username: 'friend', password: PW, inviteCode: invite.toLowerCase() } });
+  assert.equal(r.status, 201);
+  assert.equal(r.data.user.isAdmin, false);
+  friendToken = r.data.token;
+  const again = await call('POST', '/auth/signup', { body: { username: 'other', password: PW, inviteCode: invite } });
+  assert.equal(again.status, 403);
+  assert.equal((await call('POST', '/admin/invites', { token: friendToken, body: {} })).status, 403);
+});
+
+await test('a taken username does not burn the invite', async () => {
+  const code = (await call('POST', '/admin/invites', { token: adminToken, body: {} })).data.code;
+  const clash = await call('POST', '/auth/signup', { body: { username: 'FRIEND', password: PW, inviteCode: code } });
+  assert.equal(clash.status, 409);
+  const ok = await call('POST', '/auth/signup', { body: { username: 'third', password: PW, inviteCode: code } });
+  assert.equal(ok.status, 201);
+});
+
+await test('an expired invite is refused', async () => {
+  const code = (await call('POST', '/admin/invites', { token: adminToken, body: {} })).data.code;
+  await env.DB.prepare('UPDATE invites SET expires_at = 1').run();
+  const r = await call('POST', '/auth/signup', { body: { username: 'late', password: PW, inviteCode: code } });
+  assert.equal(r.status, 403);
+});
+
+await test('login works, and a wrong password does not', async () => {
+  const ok = await call('POST', '/auth/login', { body: { username: 'Owner', password: PW } });
+  assert.equal(ok.status, 200);
+  const bad = await call('POST', '/auth/login', { body: { username: 'owner', password: 'wrong password!' }, ip: '2.2.2.2' });
+  assert.equal(bad.status, 401);
+  const unknown = await call('POST', '/auth/login', { body: { username: 'nobody', password: PW }, ip: '2.2.2.2' });
+  assert.equal(unknown.status, 401);
+  assert.equal(bad.data.error, unknown.data.error); // same message, so names cannot be probed
+});
+
+await test('five wrong passwords lock the account', async () => {
+  for (let i = 0; i < 5; i++) {
+    await call('POST', '/auth/login', { body: { username: 'third', password: 'nope nope nope' }, ip: `9.9.9.${i}` });
+  }
+  const locked = await call('POST', '/auth/login', { body: { username: 'third', password: PW }, ip: '9.9.9.99' });
+  assert.equal(locked.status, 429);
+});
+
+await test('sync needs a login', async () => {
+  assert.equal((await call('POST', '/sync', { body: {} })).status, 401);
+  assert.equal((await call('POST', '/sync', { body: {}, token: 'not-a-token' })).status, 401);
+});
+
+await test('sync stores and returns wishlist, watched flags and profile', async () => {
+  const r = await call('POST', '/sync', {
+    token: friendToken,
+    body: {
+      wishlist: [{ uid: 'w-1', title: 'Arrival', year: 2016, status: 'wanted', updatedAt: 1000, deleted: false }],
+      watched: [{ key: 'movie:heat:1995', watched: true, updatedAt: 1000 }],
+      profile: {
+        updatedAt: 1000,
+        shareSources: false,
+        data: {
+          displayName: 'Fri', region: 'za',
+          sources: [
+            { id: 'a', name: 'Archive', url: 'https://archive.org/search?query={title}' },
+            { id: 'b', name: 'Evil', url: 'javascript:alert({title})' },
+            { id: 'c', name: 'No placeholder', url: 'https://example.com/' },
+            { id: 'd', name: 'Plus and region', url: 'https://example.com/{region}/s?q={title_plus}&y={year}' },
+          ],
+        },
+      },
+    },
+  });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.wishlist.length, 1);
+  assert.equal(r.data.watched[0].watched, true);
+  assert.equal(r.data.profile.data.region, 'ZA');
+  assert.deepEqual(r.data.profile.data.sources.map((s) => s.id), ['a', 'd']); // unsafe and invalid links dropped
+});
+
+await test('the newest change wins, and deletes are kept as tombstones', async () => {
+  await call('POST', '/sync', { token: friendToken, body: { wishlist: [{ uid: 'w-1', title: 'Arrival', year: 2016, status: 'downloaded', updatedAt: 2000 }] } });
+  const stale = await call('POST', '/sync', { token: friendToken, body: { wishlist: [{ uid: 'w-1', title: 'Arrival', year: 2016, status: 'wanted', updatedAt: 1500 }] } });
+  assert.equal(stale.data.wishlist[0].status, 'downloaded'); // the older write lost
+  const del = await call('POST', '/sync', { token: friendToken, body: { wishlist: [{ uid: 'w-1', title: 'Arrival', year: 2016, status: 'downloaded', updatedAt: 3000, deleted: true }] } });
+  assert.equal(del.data.wishlist[0].deleted, true);
+});
+
+await test('users cannot see each other\'s data', async () => {
+  const r = await call('POST', '/sync', { token: adminToken, body: {} });
+  assert.equal(r.data.wishlist.length, 0);
+  assert.equal(r.data.watched.length, 0);
+});
+
+await test('bad sync payloads are rejected', async () => {
+  const badStatus = await call('POST', '/sync', { token: friendToken, body: { wishlist: [{ uid: 'x', title: 'T', status: 'hacked', updatedAt: 1 }] } });
+  assert.equal(badStatus.status, 400);
+  const many = Array.from({ length: 101 }, (_, i) => ({ uid: `u${i}`, title: 'T', status: 'wanted', updatedAt: 1 }));
+  assert.equal((await call('POST', '/sync', { token: friendToken, body: { wishlist: many } })).status, 413);
+  const full = Array.from({ length: 100 }, (_, i) => ({ uid: `u${i}`, title: 'T', status: 'wanted', updatedAt: 5 }));
+  assert.equal((await call('POST', '/sync', { token: friendToken, body: { wishlist: full } })).status, 200);
+});
+
+await test('friend sources are private until shared', async () => {
+  assert.equal((await call('GET', '/users/friend/sources', { token: adminToken })).status, 404);
+  assert.equal((await call('GET', '/users/friend/sources')).status, 401);
+  await call('POST', '/sync', { token: friendToken, body: { profile: { updatedAt: 5000, shareSources: true, data: { sources: [{ id: 'a', name: 'Archive', url: 'https://archive.org/search?query={title}' }] } } } });
+  const r = await call('GET', '/users/friend/sources', { token: adminToken });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.sources[0].name, 'Archive');
+  assert.equal((await call('GET', '/users/ghost/sources', { token: adminToken })).status, 404);
+});
+
+await test('logout ends the session', async () => {
+  assert.equal((await call('GET', '/me', { token: friendToken })).status, 200);
+  await call('POST', '/auth/logout', { token: friendToken });
+  assert.equal((await call('GET', '/me', { token: friendToken })).status, 401);
+});
+
+await test('unknown routes and bad JSON are handled', async () => {
+  assert.equal((await call('GET', '/nope')).status, 404);
+  const res = await worker.fetch(new Request('https://api.test/auth/login', { method: 'POST', body: '{not json' }), env);
+  assert.equal(res.status, 400);
+});
+
+
+// ---------- Library snapshot ----------
+await test('desktop publishes its library and the web app reads it back', async () => {
+  const items = [
+    { title: 'Dune', year: 2021, quality: '1080p', watchKey: 'movie:dune:2021', file: 'Dune (2021).mkv' },
+    { title: 'The Bear', season: 2, episode: 5, watchKey: 'tv:the bear:2:5', file: 'The Bear - S02E05.mp4' },
+    { title: '', year: 2000 }, // no title: dropped
+  ];
+  assert.equal((await call('PUT', '/library', { token: adminToken, body: { deviceId: 'desktop-abc123', deviceName: 'Office PC', items } })).data.count, 2);
+  const r = await call('GET', '/library', { token: adminToken });
+  assert.equal(r.data.devices.length, 1);
+  assert.equal(r.data.devices[0].deviceName, 'Office PC');
+  assert.equal(r.data.devices[0].items[1].episode, 5);
+  // a second publish replaces the first
+  await call('PUT', '/library', { token: adminToken, body: { deviceId: 'desktop-abc123', deviceName: 'Office PC', items: [items[0]] } });
+  assert.equal((await call('GET', '/library', { token: adminToken })).data.devices[0].items.length, 1);
+});
+
+await test('library endpoints need a login, a valid device id, and are private per user', async () => {
+  assert.equal((await call('GET', '/library')).status, 401);
+  assert.equal((await call('PUT', '/library', { token: adminToken, body: { deviceId: 'x', items: [] } })).status, 400);
+  const inv = (await call('POST', '/admin/invites', { token: adminToken, body: {} })).data.code;
+  const other = await call('POST', '/auth/signup', { body: { username: 'reader', password: PW, inviteCode: inv } });
+  assert.equal((await call('GET', '/library', { token: other.data.token })).data.devices.length, 0);
+});
+
+// ---------- Passwords ----------
+let pwToken;
+let PW_NOW = PW; // the password the test user currently has
+await test('password policy: length, username, repetition, common passwords', async () => {
+  const inv = (await call('POST', '/admin/invites', { token: adminToken, body: {} })).data.code;
+  const r = await call('POST', '/auth/signup', { body: { username: 'pwuser', password: PW, inviteCode: inv } });
+  pwToken = r.data.token;
+  const change = (newPassword, currentPassword = PW) => call('POST', '/auth/password', { token: pwToken, body: { currentPassword, newPassword } });
+  assert.equal((await change('short12345')).status, 400);                 // under 12 characters
+  assert.equal((await change('my-PWUSER-password')).status, 400);         // contains the username
+  assert.equal((await change('aaaaaaaaaaaaaaaa')).status, 400);           // repetitive
+  assert.equal((await change('Password-1234')).status, 400);              // common
+  assert.equal((await change(PW)).status, 400);                           // same as the current one
+});
+
+await test('a password found in a breach is refused (k-anonymity lookup)', async () => {
+  const bad = 'unluckily-leaked-passphrase';
+  const sha1 = [...new Uint8Array(await crypto.subtle.digest('SHA-1', new TextEncoder().encode(bad)))].map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+  const realFetch = globalThis.fetch;
+  let askedUrl = '';
+  globalThis.fetch = async (url) => { askedUrl = String(url); return new Response(`0018A45C4D1DEF81644B54AB7F969B88D65:0\r\n${sha1.slice(5)}:42\r\n`); };
+  env.PWNED_CHECK = 'on';
+  try {
+    const r = await call('POST', '/auth/password', { token: pwToken, body: { currentPassword: PW, newPassword: bad } });
+    assert.equal(r.status, 400);
+    assert.match(r.data.error, /breach/);
+    assert.equal(askedUrl, `https://api.pwnedpasswords.com/range/${sha1.slice(0, 5)}`); // only 5 characters were sent
+    globalThis.fetch = async () => { throw new Error('offline'); }; // service down: fail open
+    assert.equal((await call('POST', '/auth/password', { token: pwToken, body: { currentPassword: PW, newPassword: bad } })).status, 200);
+    PW_NOW = bad;
+  } finally {
+    globalThis.fetch = realFetch;
+    env.PWNED_CHECK = 'off';
+  }
+});
+
+await test('changing the password ends other sessions and returns a new token', async () => {
+  // (the previous test already changed it when the lookup service was down)
+  const old = pwToken;
+  assert.equal((await call('GET', '/me', { token: old })).status, 401);
+  assert.equal((await call('POST', '/auth/login', { body: { username: 'pwuser', password: PW } })).status, 401);
+  const login = await call('POST', '/auth/login', { body: { username: 'pwuser', password: PW_NOW } });
+  assert.equal(login.status, 200);
+  pwToken = login.data.token;
+});
+
+await test('a wrong current password is a 403 (no sign-out) and repeated guesses lock out', async () => {
+  const change = (currentPassword) => call('POST', '/auth/password', { token: pwToken, ip: '7.7.7.7', body: { currentPassword, newPassword: 'another-long-passphrase-9' } });
+  const first = await change('not the password');
+  assert.equal(first.status, 403);
+  assert.equal((await call('GET', '/me', { token: pwToken })).status, 200); // still signed in
+  for (let i = 0; i < 4; i++) await change('still wrong');
+  assert.equal((await change(PW_NOW)).status, 429);
+});
+
+await test('changing the password needs a login', async () => {
+  assert.equal((await call('POST', '/auth/password', { body: { currentPassword: PW, newPassword: 'whatever-long-passphrase' } })).status, 401);
+});
+
+console.log(`\n${passed} tests passed`);

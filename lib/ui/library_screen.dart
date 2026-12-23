@@ -150,7 +150,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 childAspectRatio: 0.52,
               ),
               delegate: SliverChildBuilderDelegate(
-                (context, i) => PosterTile(group: shown[i], onTap: () => _open(shown[i])),
+                (context, i) => PosterTile(
+                  group: shown[i],
+                  onTap: () => _open(shown[i]),
+                  // Hover menu: mark the whole title (every episode of a series) watched or unwatched.
+                  onToggleWatched: () => app.setGroupWatched(shown[i], !shown[i].allWatched),
+                ),
                 childCount: shown.length,
               ),
             ),

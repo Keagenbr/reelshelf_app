@@ -168,7 +168,7 @@ class _WantBody extends StatelessWidget {
             onPressed: () => showAddDownloadSheet(context, wish: wish),
           )
         else
-          const Text('Downloading inside the app is not available on iOS.', style: TextStyle(color: Palette.muted)),
+          const Text('Downloading inside the app is only available in the desktop app (Windows and Linux).', style: TextStyle(color: Palette.muted)),
         const SizedBox(height: 10),
         OutlinedButton.icon(
           style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),

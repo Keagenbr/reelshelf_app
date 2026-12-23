@@ -12,11 +12,9 @@ include: package:flutter_lints/flutter.yaml
 analyzer:
   exclude:
     - build/**
-    - android/**
-    - ios/**
-    - web/**
+    - optional/**   # real torrent engine, only compiled after tool/enable_torrents
+    - server/**
     - windows/**
-    - macos/**
     - linux/**
 
 linter:

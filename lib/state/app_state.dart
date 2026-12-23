@@ -10,7 +10,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
-import 'package:permission_handler/permission_handler.dart';
 
 import '../core/download_models.dart';
 import '../core/filename_parser.dart';
@@ -54,7 +53,7 @@ class AppState extends ChangeNotifier {
   late final PosterService _posters = PosterService(db, tmdb);
   late final MetadataService _metadata = MetadataService(db, tmdb, _posters);
 
-  /// In-app downloads for this device (Android and desktop).
+  /// In-app downloads for this device (Windows and Linux).
   late final DownloadManager downloads =
       DownloadManager(db: db, settings: settings, onFinished: scan);
 
@@ -73,6 +72,12 @@ class AppState extends ChangeNotifier {
   int postersDone = 0;
   int postersTotal = 0;
 
+  // Progress of "Refresh cached data" for the settings screen.
+  bool cacheRefreshing = false;
+  int cacheDone = 0;
+  int cacheTotal = 0;
+  String? cacheRefreshMessage; // result of the last refresh, shown under the button
+
   bool ready = false;
   bool scanning = false;
   bool _rescanQueued = false; // a download finished while a scan was running
@@ -83,6 +88,7 @@ class AppState extends ChangeNotifier {
   ApiClient? _api;
   Timer? _syncTimer;
   bool syncing = false;
+  bool _syncQueued = false; // a change arrived while a sync was running
   String? syncError;
 
   /// Wishlist entries the user can see, newest first.
@@ -106,6 +112,7 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _syncTimer?.cancel();
+    downloads.removeListener(notifyListeners);
     downloads.dispose();
     super.dispose();
   }
@@ -113,16 +120,10 @@ class AppState extends ChangeNotifier {
   // On first run, point the scanner at sensible folders for each platform.
   Future<void> _seedDefaultFolders() async {
     if (settings.folders.isNotEmpty) return;
+    // Windows and Linux: start with the user's Downloads folder; more can be added in Settings.
     final defaults = <String>[];
-    if (Platform.isAndroid) {
-      defaults.addAll(['/storage/emulated/0/Movies', '/storage/emulated/0/Download']);
-    } else if (Platform.isIOS) {
-      // iOS apps can only read their own Documents folder (users copy videos in via Files).
-      defaults.add((await getApplicationDocumentsDirectory()).path);
-    } else {
-      final downloads = await getDownloadsDirectory();
-      if (downloads != null) defaults.add(downloads.path);
-    }
+    final downloads = await getDownloadsDirectory();
+    if (downloads != null) defaults.add(downloads.path);
     settings.folders = defaults;
   }
 
@@ -208,11 +209,8 @@ class AppState extends ChangeNotifier {
     filesProcessed = 0;
     notifyListeners();
     try {
-      // Android 11+ needs "all files access" before dart:io can list shared folders.
-      if (Platform.isAndroid) {
-        await Permission.manageExternalStorage.request();
-      }
-      final files = await _scanner.findVideos(settings.folders);
+      final hidden = settings.hiddenPaths.toSet();
+      final files = (await _scanner.findVideos(settings.folders)).where((f) => !hidden.contains(f)).toList();
       filesFound = files.length;
       notifyListeners();
 
@@ -227,8 +225,11 @@ class AppState extends ChangeNotifier {
       }
 
       for (final item in items) {
-        // Forget files that were deleted from disk.
+        // Forget files that were deleted from disk. If their whole scan folder is missing
+        // (an unplugged drive, a network share that is down) keep them: the renames and
+        // matches the user made would be lost for nothing.
         if (!await File(item.path).exists()) {
+          if (await _rootFolderMissing(item.path)) continue;
           if (item.id != null) await db.deleteItem(item.id!);
         } else if (allowNetwork && item.tmdbId == null && settings.tmdbKey.isNotEmpty) {
           // Files first seen offline (or before a key was entered) get their details now.
@@ -238,7 +239,10 @@ class AppState extends ChangeNotifier {
       }
       await _reload();
       await _reconcileWishlist();
+      _scheduleSync(); // also uploads the new library list
       settings.lastScan = DateTime.now().millisecondsSinceEpoch;
+    } catch (e) {
+      debugPrint('Scan failed: $e'); // callers do not await scan(), so never let it escape
     } finally {
       scanning = false;
       notifyListeners();
@@ -247,6 +251,14 @@ class AppState extends ChangeNotifier {
         unawaited(scan());
       }
     }
+  }
+
+  // True when the scan folder that holds [path] is not reachable right now.
+  Future<bool> _rootFolderMissing(String path) async {
+    for (final f in settings.folders) {
+      if (p.isWithin(f, path)) return !await Directory(f).exists();
+    }
+    return false; // not under any scanned folder: judge it by the file alone
   }
 
   // Parse the filename, save the item, then try to enrich it from TMDB.
@@ -310,27 +322,63 @@ class AppState extends ChangeNotifier {
 
   // ---- Match review ----
 
-  /// The user agrees with the guess.
+  /// The user agrees with the guess. The file on disk is renamed to the tidy name too.
   Future<void> acceptReview(LibraryItem item) async {
     item.needsReview = false;
     item.confidence = 1.0;
     await db.updateItem(item);
+    await _renameFileOnDisk(item);
     await _reload();
   }
 
-  /// The user typed a better title, so search TMDB again with it.
+  /// The user typed a better title, so search TMDB again with it, then rename the file on disk.
   Future<void> rematch(LibraryItem item, String query) async {
+    final oldKey = watchKey(item);
+    final wasWatched = item.watched;
     final allowNetwork = settings.useTmdb && !settings.offlineMode;
     if (allowNetwork) {
       await _metadata.enrich(item, apiKey: settings.tmdbKey, allowNetwork: true, overrideQuery: query);
-    } else {
-      // Offline: just trust the user's text.
+    }
+    if (!allowNetwork || item.needsReview) {
+      // Offline, or TMDB knows nothing by that name: trust what the user typed.
       item.title = query;
       item.needsReview = false;
       item.confidence = 1.0;
     }
     await db.updateItem(item);
+    // The watched flag belongs to the title, so move it across when the title changed.
+    final newKey = watchKey(item);
+    if (wasWatched && newKey != oldKey) {
+      final flag = WatchedFlag(newKey, true, DateTime.now().millisecondsSinceEpoch);
+      _watched[newKey] = flag;
+      await db.saveWatched([flag]);
+      _scheduleSync();
+    }
+    await _renameFileOnDisk(item);
     await _reload();
+  }
+
+  /// Renames the file to its tidy name: "Title (Year).ext" for movies, "Title - S01E02.ext" for episodes.
+  /// Never overwrites another file, and leaves the file alone if the rename fails (read-only folder, file in use).
+  Future<void> _renameFileOnDisk(LibraryItem item) async {
+    if (item.id == null) return;
+    final newName = renamedFileName(
+      title: item.title,
+      year: item.year,
+      kind: item.kind,
+      season: item.season,
+      episode: item.episode,
+      extension: p.extension(item.path),
+    );
+    if (newName == item.fileName) return;
+    final target = p.join(p.dirname(item.path), newName);
+    try {
+      if (await File(target).exists()) return; // never overwrite
+      await File(item.path).rename(target);
+      await db.updateItemPath(item.id!, target, newName);
+    } catch (e) {
+      debugPrint('Could not rename ${item.path}: $e');
+    }
   }
 
   // ---- Wishlist ----
@@ -397,7 +445,11 @@ class AppState extends ChangeNotifier {
   /// Send local changes since the last sync, then merge what the server holds.
   Future<void> syncNow() async {
     final api = _api;
-    if (api == null || syncing || !ready) return;
+    if (api == null || !ready) return;
+    if (syncing) {
+      _syncQueued = true; // run once more afterwards, so the change is not left until the next restart
+      return;
+    }
     syncing = true;
     syncError = null;
     notifyListeners();
@@ -423,6 +475,7 @@ class AppState extends ChangeNotifier {
 
       await _merge(last);
       settings.lastSync = started;
+      await _publishLibrary(api);
     } on ApiException catch (e) {
       syncError = e.message; // offline is fine: the next change or restart tries again
     } catch (_) {
@@ -430,6 +483,36 @@ class AppState extends ChangeNotifier {
     } finally {
       syncing = false;
       notifyListeners();
+      if (_syncQueued) {
+        _syncQueued = false;
+        _scheduleSync();
+      }
+    }
+  }
+
+  /// Upload the list of files on this computer so the web app on a phone can show it.
+  /// Skipped when nothing changed since the last upload. Failures are ignored: the next sync retries.
+  Future<void> _publishLibrary(ApiClient api) async {
+    try {
+      final rows = <Map<String, Object?>>[
+        for (final i in items.take(5000))
+          {
+            'title': i.title,
+            'year': i.year,
+            'season': i.season,
+            'episode': i.episode,
+            'quality': i.quality,
+            'watchKey': watchKey(i),
+            'file': i.fileName,
+          }
+      ];
+      final sig = '${rows.length}:${Object.hashAll(rows.map((r) => r.values.join('|')))}';
+      if (sig == settings.librarySig) return;
+      final name = Platform.localHostname.isEmpty ? '${Platform.operatingSystem} computer' : Platform.localHostname;
+      await api.putLibrary(deviceId: settings.deviceId, deviceName: name, items: rows);
+      settings.librarySig = sig;
+    } catch (e) {
+      debugPrint('Library upload skipped: $e');
     }
   }
 
@@ -504,6 +587,24 @@ class AppState extends ChangeNotifier {
   Future<DownloadRecord> startDownloadForTitle(String title, int? year, String magnet, {String? folder}) async {
     final w = await addWish(title, year);
     return startDownload(w, magnet, folder: folder);
+  }
+
+  /// Take one file out of the library. The file stays on disk, and scans skip it from now on.
+  Future<void> removeFromLibrary(LibraryItem item) async {
+    settings.hiddenPaths = {...settings.hiddenPaths, item.path}.toList();
+    if (item.id != null) await db.deleteItem(item.id!);
+    await _reload();
+    _scheduleSync(); // updates the list shown in the web app
+  }
+
+  /// Number of files removed from the library by the user.
+  int get hiddenCount => settings.hiddenPaths.length;
+
+  /// Let scans pick up every removed file again.
+  Future<void> restoreRemoved() async {
+    settings.hiddenPaths = [];
+    notifyListeners();
+    await scan();
   }
 
   /// Deletes a title's files from the device and clears its download records,
@@ -651,6 +752,49 @@ class AppState extends ChangeNotifier {
       if (renameFiles) '$renamed file${renamed == 1 ? '' : 's'} renamed${skipped > 0 ? ', $skipped skipped (name taken or no permission)' : ''}.',
     ];
     return RenameResult(newGroupKey, parts.join(' '));
+  }
+
+  // ---- Refresh cached data ----
+
+  /// Throws away every saved TMDB answer, looks up again every title that is unmatched or under review,
+  /// then re-downloads all posters. Matches the user confirmed or typed by hand are left alone,
+  /// and so are hand-picked posters. Progress is shown by [cacheRefreshing], [cacheDone], [cacheTotal].
+  Future<void> refreshCachedData() async {
+    if (cacheRefreshing) return;
+    if (!_canUseTmdb) {
+      cacheRefreshMessage = 'Turn on TMDB lookups, add your API key and go online first.';
+      notifyListeners();
+      return;
+    }
+    cacheRefreshing = true;
+    cacheRefreshMessage = null;
+    cacheDone = 0;
+    final todo = items.where((i) => i.tmdbId == null || i.needsReview).toList();
+    cacheTotal = todo.length;
+    notifyListeners();
+    var matched = 0, failed = 0;
+    try {
+      await db.clearTmdbCache();
+      for (final item in todo) {
+        try {
+          await _metadata.enrich(item, apiKey: settings.tmdbKey, allowNetwork: true);
+          await db.updateItem(item);
+          if (item.tmdbId != null && !item.needsReview) matched++;
+        } catch (_) {
+          failed++; // one title failing must not stop the rest
+        }
+        cacheDone++;
+        if (cacheDone % 5 == 0) notifyListeners();
+      }
+      await _reload();
+      await _reconcileWishlist();
+    } finally {
+      cacheRefreshing = false;
+    }
+    await refreshAllPosters(); // also reloads when it ends
+    cacheRefreshMessage = 'Cleared the saved TMDB answers. ${todo.length} title(s) looked up again, '
+        '$matched now matched${failed > 0 ? ', $failed failed (try again online)' : ''}. Posters updated.';
+    notifyListeners();
   }
 
   // ---- Posters (thumbnails) ----

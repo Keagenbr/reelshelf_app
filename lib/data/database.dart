@@ -216,9 +216,20 @@ class AppDatabase {
 
   // ---- TMDB cache ----
 
-  Future<String?> cacheGet(String key) async {
+  /// A saved answer, or null. An answer of "TMDB found nothing" (`{}`) is only trusted for
+  /// [negativeMaxAge], so a title TMDB adds later (or one that failed because of a bad key) is looked up again.
+  Future<String?> cacheGet(String key, {Duration negativeMaxAge = const Duration(days: 3)}) async {
     final rows = await _db.query('tmdb_cache', where: 'cache_key = ?', whereArgs: [key], limit: 1);
-    return rows.isEmpty ? null : rows.first['json'] as String;
+    if (rows.isEmpty) return null;
+    final json = rows.first['json'] as String;
+    final age = DateTime.now().millisecondsSinceEpoch - (rows.first['fetched_at'] as int);
+    if (json == '{}' && age > negativeMaxAge.inMilliseconds) return null;
+    return json;
+  }
+
+  /// Forgets every saved TMDB answer (the "Refresh cached data" button).
+  Future<void> clearTmdbCache() async {
+    await _db.delete('tmdb_cache');
   }
 
   Future<void> cachePut(String key, String json) async {

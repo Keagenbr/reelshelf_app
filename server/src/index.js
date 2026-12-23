@@ -1,0 +1,552 @@
+// Reelshelf private server: a Cloudflare Worker backed by a D1 (SQLite) database.
+// It handles invite-only sign-up, login, and per-user sync of profile, wishlist and watched flags.
+// No third-party packages are used, only what Workers provide (WebCrypto, fetch, D1).
+
+// ---------- Settings ----------
+const PBKDF2_ITERATIONS = 100000; // the most Workers allows; a long password matters more
+const SESSION_DAYS = 60;
+const MAX_BODY_CHARS = 262144;
+const LOCK_MINUTES = 15;
+const USER_FAIL_LIMIT = 5; // failed logins per username before a lock
+const IP_FAIL_LIMIT = 20; // failed attempts per address before a lock
+const MAX_WISHLIST_PER_SYNC = 100; // D1 allows few queries per request, so the app syncs in chunks
+const MAX_WATCHED_PER_SYNC = 400;
+const MAX_SOURCES = 50;
+const PASSWORD_MIN = 12; // length beats complexity rules; no "must contain a symbol" nonsense
+const PASSWORD_MAX = 200;
+const MAX_LIBRARY_ITEMS = 5000; // titles one device may publish for the web app's list
+const MAX_LIBRARY_DEVICES = 10;
+const MAX_LIBRARY_JSON = 900000; // stays well under D1's 2 MB row limit
+const STATUSES = ['wanted', 'downloading', 'downloaded'];
+// Invite codes skip look-alike characters (0/O, 1/I/L).
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+// ---------- Small helpers ----------
+const now = () => Date.now();
+const enc = new TextEncoder();
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  });
+}
+
+// Throwing an ApiError anywhere in a handler turns into a JSON error response.
+class ApiError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+const fail = (status, message) => {
+  throw new ApiError(status, message);
+};
+
+const toHex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+const fromHex = (hex) => new Uint8Array(hex.match(/../g).map((h) => parseInt(h, 16)));
+
+async function sha256Hex(text) {
+  return toHex(await crypto.subtle.digest('SHA-256', enc.encode(text)));
+}
+
+// Compare two strings without stopping at the first difference.
+function safeEqual(a, b) {
+  const x = enc.encode(String(a));
+  const y = enc.encode(String(b));
+  let diff = x.length ^ y.length;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) diff |= (x[i] ?? 0) ^ (y[i] ?? 0);
+  return diff === 0;
+}
+
+async function hashPassword(password, saltHex) {
+  const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', salt: fromHex(saltHex), iterations: PBKDF2_ITERATIONS },
+    key,
+    256,
+  );
+  return toHex(bits);
+}
+
+function randomHex(bytes) {
+  return toHex(crypto.getRandomValues(new Uint8Array(bytes)));
+}
+
+// Session tokens: 32 random bytes as URL-safe text.
+function newToken() {
+  const b = crypto.getRandomValues(new Uint8Array(32));
+  return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+// Invite code like "K7QM-2XPA-9TDW-HC4E".
+function newInviteCode() {
+  let out = '';
+  while (out.length < 16) {
+    const b = crypto.getRandomValues(new Uint8Array(32));
+    for (const v of b) {
+      if (v < 248 && out.length < 16) out += CODE_ALPHABET[v % 31]; // 248 = 31 * 8, so no modulo bias
+    }
+  }
+  return out.match(/.{4}/g).join('-');
+}
+const normalizeCode = (code) => String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+async function readJson(request) {
+  const text = await request.text();
+  if (text.length > MAX_BODY_CHARS) fail(413, 'Request is too large');
+  try {
+    const value = JSON.parse(text || '{}');
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) fail(400, 'Expected a JSON object');
+    return value;
+  } catch (e) {
+    if (e instanceof ApiError) throw e;
+    return fail(400, 'Body is not valid JSON');
+  }
+}
+
+const isInt = (v) => Number.isInteger(v);
+
+// ---------- Validation ----------
+function cleanUsername(v) {
+  const name = String(v ?? '').trim();
+  if (!/^[A-Za-z0-9_.-]{3,32}$/.test(name)) fail(400, 'Username must be 3 to 32 letters, digits, dot, dash or underscore');
+  return name;
+}
+
+// Passwords seen in almost every leaked list that are long enough to pass the length rule.
+const COMMON_PASSWORDS = new Set([
+  'passwordpassword', 'password1234', 'password12345', 'password123456', 'passw0rd1234', 'qwertyuiop12', 'qwertyuiopas',
+  'qwertyuiop123', 'qwertyuiopasdfghjkl', '123456789012', '1234567890123', '12345678901234', '123456789abc',
+  'abcdefghijkl', 'abcdefghijklmnop', 'iloveyou1234', 'iloveyouiloveyou', 'letmeinletmein', 'welcome12345', 'welcome123456',
+  'administrator', 'administrator1', 'changemechangeme', 'trustno1trustno1', 'footballfootball', 'monkeymonkey12',
+]);
+
+// Rules follow NIST SP 800-63B / OWASP: a minimum length, a generous maximum, no composition rules,
+// no common or username-based passwords. Breached passwords are checked separately (see isBreached).
+function cleanPassword(v, username = '') {
+  const pw = String(v ?? '');
+  if (pw.length < PASSWORD_MIN || pw.length > PASSWORD_MAX) fail(400, `Password must be ${PASSWORD_MIN} to ${PASSWORD_MAX} characters`);
+  const lower = pw.toLowerCase();
+  if (username.length >= 4 && lower.includes(username.toLowerCase())) fail(400, 'Password must not contain your username');
+  if (new Set(lower).size < 5) fail(400, 'Password is too repetitive');
+  if (COMMON_PASSWORDS.has(lower.replace(/[^a-z0-9]/g, ''))) fail(400, 'That password is too common. Choose another');
+  return pw;
+}
+
+// Asks Have I Been Pwned whether the password is in known breaches. Only the first 5 characters of the
+// password's SHA-1 leave the server (k-anonymity), never the password. If the service cannot be reached
+// the check is skipped rather than blocking sign-up. Set PWNED_CHECK = "off" to disable it.
+async function isBreached(env, password) {
+  if (String(env.PWNED_CHECK ?? '').toLowerCase() === 'off') return false;
+  try {
+    const sha1 = toHex(await crypto.subtle.digest('SHA-1', enc.encode(password))).toUpperCase();
+    const res = await fetch(`https://api.pwnedpasswords.com/range/${sha1.slice(0, 5)}`, {
+      headers: { 'Add-Padding': 'true' },
+      signal: AbortSignal.timeout(2500),
+    });
+    if (!res.ok) return false;
+    const suffix = sha1.slice(5);
+    for (const line of (await res.text()).split('\n')) {
+      const [hash, count] = line.trim().split(':');
+      if (hash === suffix && Number(count) > 0) return true; // padded decoys have a count of 0
+    }
+  } catch {
+    // network trouble: fail open
+  }
+  return false;
+}
+
+async function checkNewPassword(env, v, username) {
+  const pw = cleanPassword(v, username);
+  if (await isBreached(env, pw)) fail(400, 'That password has appeared in a data breach. Choose another');
+  return pw;
+}
+
+// A link source is a site search URL with {title} where the movie name goes.
+function cleanSource(s) {
+  if (!s || typeof s !== 'object') return null;
+  const name = String(s.name ?? '').trim().slice(0, 60);
+  const url = String(s.url ?? '').trim();
+  const id = String(s.id ?? '').slice(0, 64);
+  if (!name || !id || url.length > 500 || !(url.includes('{title}') || url.includes('{title_plus}'))) return null;
+  let parsed;
+  try {
+    parsed = new URL(
+      url.replaceAll('{title}', 'x').replaceAll('{title_plus}', 'x').replaceAll('{year}', '2000').replaceAll('{region}', 'us'),
+    );
+  } catch {
+    return null;
+  }
+  // Only web links: never javascript:, file:, magnet: and so on.
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+  return { id, name, url };
+}
+
+function cleanProfileData(d) {
+  const data = d && typeof d === 'object' ? d : {};
+  const sources = (Array.isArray(data.sources) ? data.sources : []).slice(0, MAX_SOURCES).map(cleanSource).filter(Boolean);
+  const region = /^[A-Za-z]{2}$/.test(String(data.region ?? '')) ? String(data.region).toUpperCase() : 'US';
+  return { displayName: String(data.displayName ?? '').trim().slice(0, 40), region, sources };
+}
+
+// ---------- Login throttle ----------
+async function isLocked(env, keys) {
+  for (const key of keys) {
+    const row = await env.DB.prepare('SELECT locked_until FROM login_attempts WHERE key = ?').bind(key).first();
+    if (row && row.locked_until > now()) return true;
+  }
+  return false;
+}
+
+async function recordFailure(env, key, limit) {
+  const t = now();
+  const stale = t - LOCK_MINUTES * 60000;
+  await env.DB.prepare(
+    `INSERT INTO login_attempts(key, fails, locked_until, updated_at) VALUES(?, 1, 0, ?)
+     ON CONFLICT(key) DO UPDATE SET
+       fails = CASE WHEN updated_at < ? THEN 1 ELSE fails + 1 END,
+       updated_at = ?`,
+  ).bind(key, t, stale, t).run();
+  const row = await env.DB.prepare('SELECT fails FROM login_attempts WHERE key = ?').bind(key).first();
+  if (row && row.fails >= limit) {
+    await env.DB.prepare('UPDATE login_attempts SET fails = 0, locked_until = ? WHERE key = ?')
+      .bind(t + LOCK_MINUTES * 60000, key).run();
+  }
+}
+
+const clearFailures = (env, key) => env.DB.prepare('DELETE FROM login_attempts WHERE key = ?').bind(key).run();
+
+// ---------- Sessions ----------
+async function createSession(env, userId, device) {
+  const token = newToken();
+  const t = now();
+  await env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(t).run(); // tidy old rows
+  await env.DB.prepare('INSERT INTO sessions(token_hash, user_id, created_at, expires_at, device) VALUES(?,?,?,?,?)')
+    .bind(await sha256Hex(token), userId, t, t + SESSION_DAYS * 86400000, String(device ?? '').slice(0, 60)).run();
+  return token;
+}
+
+async function authenticate(request, env) {
+  const header = request.headers.get('Authorization') || '';
+  if (!header.startsWith('Bearer ')) fail(401, 'Please sign in');
+  const tokenHash = await sha256Hex(header.slice(7).trim());
+  const row = await env.DB.prepare(
+    `SELECT u.id, u.username, u.is_admin FROM sessions s JOIN users u ON u.id = s.user_id
+     WHERE s.token_hash = ? AND s.expires_at > ?`,
+  ).bind(tokenHash, now()).first();
+  if (!row) fail(401, 'Please sign in');
+  return { id: row.id, username: row.username, isAdmin: !!row.is_admin, tokenHash };
+}
+
+// ---------- Handlers ----------
+async function signup(request, env) {
+  const body = await readJson(request);
+  const username = cleanUsername(body.username);
+  const password = await checkNewPassword(env, body.password, username);
+  const code = normalizeCode(body.inviteCode);
+  const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+  const ipKey = `signup-ip:${ip}`;
+
+  if (await isLocked(env, [ipKey])) fail(429, 'Too many attempts. Try again later.');
+
+  const userCount = (await env.DB.prepare('SELECT COUNT(*) AS n FROM users').first()).n;
+  let makeAdmin = 0;
+  let codeHash = null;
+
+  if (userCount === 0) {
+    // Nobody exists yet: the secret BOOTSTRAP_CODE creates the first (admin) account.
+    const bootstrap = normalizeCode(env.BOOTSTRAP_CODE);
+    if (!bootstrap || !safeEqual(code, bootstrap)) {
+      await recordFailure(env, ipKey, IP_FAIL_LIMIT);
+      fail(403, 'Invalid or expired invite code');
+    }
+    makeAdmin = 1;
+  } else {
+    codeHash = await sha256Hex(code);
+    const invite = await env.DB.prepare('SELECT make_admin FROM invites WHERE code_hash = ? AND used_by IS NULL AND expires_at > ?')
+      .bind(codeHash, now()).first();
+    if (!invite) {
+      await recordFailure(env, ipKey, IP_FAIL_LIMIT);
+      fail(403, 'Invalid or expired invite code');
+    }
+    makeAdmin = invite.make_admin;
+  }
+
+  if (await env.DB.prepare('SELECT 1 AS x FROM users WHERE username = ?').bind(username).first()) {
+    fail(409, 'That username is not available');
+  }
+
+  const id = crypto.randomUUID();
+  const t = now();
+
+  // Claim the invite first. If two people race for one code, only one UPDATE changes a row.
+  if (codeHash) {
+    const claim = await env.DB.prepare('UPDATE invites SET used_by = ?, used_at = ? WHERE code_hash = ? AND used_by IS NULL AND expires_at > ?')
+      .bind(id, t, codeHash, t).run();
+    if (claim.meta.changes !== 1) fail(403, 'Invalid or expired invite code');
+  }
+
+  const salt = randomHex(16);
+  try {
+    await env.DB.batch([
+      env.DB.prepare('INSERT INTO users(id, username, pw_hash, pw_salt, is_admin, created_at) VALUES(?,?,?,?,?,?)')
+        .bind(id, username, await hashPassword(password, salt), salt, makeAdmin, t),
+      env.DB.prepare('INSERT INTO profiles(user_id, data, share_sources, updated_at) VALUES(?, ?, 0, 0)').bind(id, '{}'),
+    ]);
+  } catch (e) {
+    // Release the invite so the code is not wasted, then report the clash.
+    if (codeHash) await env.DB.prepare('UPDATE invites SET used_by = NULL, used_at = NULL WHERE code_hash = ?').bind(codeHash).run();
+    fail(409, 'That username is not available');
+  }
+
+  const token = await createSession(env, id, body.device);
+  return json({ token, user: { id, username, isAdmin: !!makeAdmin } }, 201);
+}
+
+async function login(request, env) {
+  const body = await readJson(request);
+  const username = String(body.username ?? '').trim();
+  const password = String(body.password ?? '');
+  const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+  const userKey = `user:${username.toLowerCase()}`;
+  const ipKey = `login-ip:${ip}`;
+
+  if (await isLocked(env, [userKey, ipKey])) fail(429, 'Too many attempts. Try again in 15 minutes.');
+
+  const user = username.length <= 32
+    ? await env.DB.prepare('SELECT id, username, pw_hash, pw_salt, is_admin FROM users WHERE username = ?').bind(username).first()
+    : null;
+
+  // Always do one password hash, even for unknown names, so timing does not reveal who exists.
+  const candidate = await hashPassword(password.slice(0, 200), user ? user.pw_salt : '00'.repeat(16));
+  if (!user || !safeEqual(candidate, user.pw_hash)) {
+    await recordFailure(env, userKey, USER_FAIL_LIMIT);
+    await recordFailure(env, ipKey, IP_FAIL_LIMIT);
+    fail(401, 'Wrong username or password');
+  }
+
+  await clearFailures(env, userKey);
+  const token = await createSession(env, user.id, body.device);
+  return json({ token, user: { id: user.id, username: user.username, isAdmin: !!user.is_admin } });
+}
+
+async function logout(request, env) {
+  const me = await authenticate(request, env);
+  await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(me.tokenHash).run();
+  return json({ ok: true });
+}
+
+// Change the password. Needs the current password (so a stolen session alone cannot take over the account),
+// counts wrong guesses toward the same lockout as login, ends every session on every device, and
+// returns a fresh token for the device that made the change.
+async function changePassword(request, env) {
+  const me = await authenticate(request, env);
+  const body = await readJson(request);
+  const current = String(body.currentPassword ?? '').slice(0, PASSWORD_MAX);
+  const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+  const userKey = `user:${me.username.toLowerCase()}`;
+  const ipKey = `login-ip:${ip}`;
+  if (await isLocked(env, [userKey, ipKey])) fail(429, 'Too many attempts. Try again in 15 minutes.');
+
+  const user = await env.DB.prepare('SELECT pw_hash, pw_salt FROM users WHERE id = ?').bind(me.id).first();
+  const candidate = await hashPassword(current, user.pw_salt);
+  if (!safeEqual(candidate, user.pw_hash)) {
+    await recordFailure(env, userKey, USER_FAIL_LIMIT);
+    await recordFailure(env, ipKey, IP_FAIL_LIMIT);
+    fail(403, 'The current password is wrong'); // 403, not 401: the app must not sign the user out for a typo
+  }
+  const next = await checkNewPassword(env, body.newPassword, me.username);
+  if (next === current) fail(400, 'Choose a password different from the current one');
+
+  const salt = randomHex(16); // a new salt with every password
+  await env.DB.batch([
+    env.DB.prepare('UPDATE users SET pw_hash = ?, pw_salt = ? WHERE id = ?').bind(await hashPassword(next, salt), salt, me.id),
+    env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(me.id),
+  ]);
+  await clearFailures(env, userKey);
+  const token = await createSession(env, me.id, body.device);
+  return json({ token });
+}
+
+async function createInvite(request, env) {
+  const me = await authenticate(request, env);
+  if (!me.isAdmin) fail(403, 'Only an admin can create invites');
+  const body = await readJson(request);
+  const days = isInt(body.days) ? Math.min(Math.max(body.days, 1), 30) : 7;
+  const code = newInviteCode();
+  const expiresAt = now() + days * 86400000;
+  await env.DB.prepare('INSERT INTO invites(code_hash, created_by, created_at, expires_at, make_admin) VALUES(?,?,?,?,?)')
+    .bind(await sha256Hex(normalizeCode(code)), me.id, now(), expiresAt, body.makeAdmin === true ? 1 : 0).run();
+  return json({ code, expiresAt }, 201);
+}
+
+// Insert rows in multi-row statements: D1 allows only 100 bound values per statement.
+async function upsertRows(env, table, columns, rows, conflictCols, updatedCol) {
+  if (rows.length === 0) return;
+  const perStatement = Math.floor(100 / columns.length);
+  const setList = columns.filter((c) => !conflictCols.includes(c)).map((c) => `${c} = excluded.${c}`).join(', ');
+  const statements = [];
+  for (let i = 0; i < rows.length; i += perStatement) {
+    const chunk = rows.slice(i, i + perStatement);
+    const placeholders = chunk.map(() => `(${columns.map(() => '?').join(',')})`).join(',');
+    // The WHERE keeps the newest version: an older change from a slow device never wins.
+    const sql = `INSERT INTO ${table}(${columns.join(',')}) VALUES ${placeholders}
+                 ON CONFLICT(${conflictCols.join(',')}) DO UPDATE SET ${setList}
+                 WHERE excluded.${updatedCol} > ${table}.${updatedCol}`;
+    statements.push(env.DB.prepare(sql).bind(...chunk.flat()));
+  }
+  await env.DB.batch(statements);
+}
+
+async function sync(request, env) {
+  const me = await authenticate(request, env);
+  const body = await readJson(request);
+  const wishlistIn = Array.isArray(body.wishlist) ? body.wishlist : [];
+  const watchedIn = Array.isArray(body.watched) ? body.watched : [];
+  if (wishlistIn.length > MAX_WISHLIST_PER_SYNC || watchedIn.length > MAX_WATCHED_PER_SYNC) {
+    fail(413, 'Send fewer items per sync');
+  }
+
+  // Check every incoming item first, so one bad item rejects the whole request cleanly.
+  const wishRows = wishlistIn.map((w) => {
+    const ok = w && /^[A-Za-z0-9-]{1,64}$/.test(String(w.uid)) && typeof w.title === 'string' &&
+      w.title.trim().length > 0 && w.title.length <= 200 && STATUSES.includes(w.status) && isInt(w.updatedAt) &&
+      (w.year === null || w.year === undefined || (isInt(w.year) && w.year >= 1888 && w.year <= 2100));
+    if (!ok) fail(400, 'A wishlist item is not valid');
+    return [me.id, String(w.uid), w.title.trim(), w.year ?? null, w.status, w.updatedAt, w.deleted ? 1 : 0];
+  });
+  const watchedRows = watchedIn.map((x) => {
+    const ok = x && typeof x.key === 'string' && x.key.length > 0 && x.key.length <= 300 && isInt(x.updatedAt);
+    if (!ok) fail(400, 'A watched item is not valid');
+    return [me.id, x.key, x.watched ? 1 : 0, x.updatedAt];
+  });
+
+  await upsertRows(env, 'wishlist', ['user_id', 'uid', 'title', 'year', 'status', 'updated_at', 'deleted'],
+    wishRows, ['user_id', 'uid'], 'updated_at');
+  await upsertRows(env, 'watched', ['user_id', 'key', 'watched', 'updated_at'],
+    watchedRows, ['user_id', 'key'], 'updated_at');
+
+  if (body.profile && typeof body.profile === 'object' && isInt(body.profile.updatedAt)) {
+    const data = JSON.stringify(cleanProfileData(body.profile.data));
+    if (data.length > 20000) fail(413, 'Profile is too large');
+    await env.DB.prepare(
+      `UPDATE profiles SET data = ?, share_sources = ?, updated_at = ? WHERE user_id = ? AND updated_at < ?`,
+    ).bind(data, body.profile.shareSources === true ? 1 : 0, body.profile.updatedAt, me.id, body.profile.updatedAt).run();
+  }
+
+  // Reply with everything the server now holds, so the device can merge it.
+  const profile = await env.DB.prepare('SELECT data, share_sources, updated_at FROM profiles WHERE user_id = ?').bind(me.id).first();
+  const wishlist = await env.DB.prepare('SELECT uid, title, year, status, updated_at, deleted FROM wishlist WHERE user_id = ?').bind(me.id).all();
+  const watched = await env.DB.prepare('SELECT key, watched, updated_at FROM watched WHERE user_id = ?').bind(me.id).all();
+  return json({
+    profile: { data: JSON.parse(profile.data), shareSources: !!profile.share_sources, updatedAt: profile.updated_at },
+    wishlist: wishlist.results.map((r) => ({ uid: r.uid, title: r.title, year: r.year, status: r.status, updatedAt: r.updated_at, deleted: !!r.deleted })),
+    watched: watched.results.map((r) => ({ key: r.key, watched: !!r.watched, updatedAt: r.updated_at })),
+    serverTime: now(),
+  });
+}
+
+// A friend's link sources, only when that friend turned sharing on.
+async function friendSources(request, env, username) {
+  await authenticate(request, env);
+  const row = await env.DB.prepare(
+    `SELECT u.username, p.data FROM users u JOIN profiles p ON p.user_id = u.id
+     WHERE u.username = ? AND p.share_sources = 1`,
+  ).bind(username).first();
+  // Same answer for "no such user" and "not sharing", so names cannot be probed.
+  if (!row) fail(404, 'This user is not sharing their sources');
+  const data = JSON.parse(row.data);
+  return json({ username: row.username, displayName: data.displayName ?? '', sources: data.sources ?? [] });
+}
+
+// ---------- Library snapshot (so the web app can list what is on the desktop) ----------
+const toInt = (v) => (Number.isInteger(v) ? v : null);
+
+function cleanLibraryItem(i) {
+  if (!i || typeof i !== 'object') return null;
+  const title = String(i.title ?? '').trim().slice(0, 150);
+  if (!title) return null;
+  return {
+    title,
+    year: toInt(i.year),
+    season: toInt(i.season),
+    episode: toInt(i.episode),
+    quality: i.quality ? String(i.quality).slice(0, 12) : null,
+    watchKey: String(i.watchKey ?? '').slice(0, 200),
+    file: String(i.file ?? '').slice(0, 200),
+  };
+}
+
+// The desktop app replaces its whole list each time it changes.
+async function putLibrary(request, env) {
+  const me = await authenticate(request, env);
+  const body = await readJson(request);
+  const deviceId = String(body.deviceId ?? '');
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(deviceId)) fail(400, 'Bad device id');
+  const deviceName = String(body.deviceName ?? 'Computer').trim().slice(0, 60) || 'Computer';
+  if (!Array.isArray(body.items)) fail(400, 'Expected a list of items');
+  const items = body.items.slice(0, MAX_LIBRARY_ITEMS).map(cleanLibraryItem).filter(Boolean);
+  const data = JSON.stringify(items);
+  if (data.length > MAX_LIBRARY_JSON) fail(413, 'Library list is too large');
+
+  const existing = await env.DB.prepare('SELECT 1 AS x FROM library_snapshots WHERE user_id = ? AND device_id = ?').bind(me.id, deviceId).first();
+  if (!existing) {
+    const n = (await env.DB.prepare('SELECT COUNT(*) AS n FROM library_snapshots WHERE user_id = ?').bind(me.id).first()).n;
+    if (n >= MAX_LIBRARY_DEVICES) fail(400, 'Too many devices have published a library');
+  }
+  await env.DB.prepare(
+    `INSERT INTO library_snapshots(user_id, device_id, device_name, data, item_count, updated_at) VALUES(?,?,?,?,?,?)
+     ON CONFLICT(user_id, device_id) DO UPDATE SET device_name = excluded.device_name, data = excluded.data,
+       item_count = excluded.item_count, updated_at = excluded.updated_at`,
+  ).bind(me.id, deviceId, deviceName, data, items.length, now()).run();
+  return json({ ok: true, count: items.length });
+}
+
+async function getLibrary(request, env) {
+  const me = await authenticate(request, env);
+  const rows = await env.DB.prepare('SELECT device_id, device_name, data, updated_at FROM library_snapshots WHERE user_id = ? ORDER BY updated_at DESC')
+    .bind(me.id).all();
+  return json({
+    devices: (rows.results ?? []).map((r) => ({
+      deviceId: r.device_id, deviceName: r.device_name, updatedAt: r.updated_at, items: JSON.parse(r.data),
+    })),
+  });
+}
+
+// ---------- Routing ----------
+export default {
+  async fetch(request, env) {
+    try {
+      const url = new URL(request.url);
+      const path = url.pathname.replace(/\/+$/, '') || '/';
+      const method = request.method;
+
+      if (path === '/health' && method === 'GET') return json({ ok: true });
+      if (path === '/auth/signup' && method === 'POST') return await signup(request, env);
+      if (path === '/auth/login' && method === 'POST') return await login(request, env);
+      if (path === '/auth/logout' && method === 'POST') return await logout(request, env);
+      if (path === '/auth/password' && method === 'POST') return await changePassword(request, env);
+      if (path === '/library' && method === 'PUT') return await putLibrary(request, env);
+      if (path === '/library' && method === 'GET') return await getLibrary(request, env);
+      if (path === '/me' && method === 'GET') {
+        const me = await authenticate(request, env);
+        return json({ id: me.id, username: me.username, isAdmin: me.isAdmin });
+      }
+      if (path === '/sync' && method === 'POST') return await sync(request, env);
+      if (path === '/admin/invites' && method === 'POST') return await createInvite(request, env);
+      const friend = path.match(/^\/users\/([A-Za-z0-9_.-]{3,32})\/sources$/);
+      if (friend && method === 'GET') return await friendSources(request, env, friend[1]);
+
+      return json({ error: 'Not found' }, 404);
+    } catch (e) {
+      if (e instanceof ApiError) return json({ error: e.message }, e.status);
+      console.error(e); // visible in `wrangler tail`
+      return json({ error: 'Server error' }, 500);
+    }
+  },
+};

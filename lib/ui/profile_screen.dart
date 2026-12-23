@@ -39,52 +39,108 @@ class _ProfileScreenState extends State<ProfileScreen> {
   // ---- Link source dialogs ----
 
   // Add a new site (existing == null) or edit one.
+  // The person gives a name, the website, and how that site writes its search address.
   Future<void> _editSource(AppState app, {LinkSource? existing}) async {
     final name = TextEditingController(text: existing?.name ?? '');
-    final url = TextEditingController(text: existing?.url ?? '');
+    final site = TextEditingController();
+    final custom = TextEditingController();
+    // The last entry of the drop-down is "Custom".
+    var styleIndex = 0;
+    if (existing != null) {
+      final origin = LinkSource.siteOrigin(existing.url.replaceAll(RegExp(r'\{[a-z_]+\}'), 'x'));
+      final preset = LinkSource.styleOf(existing.url);
+      site.text = origin?.toString() ?? existing.url;
+      if (preset != null) {
+        styleIndex = searchStyles.indexOf(preset);
+      } else {
+        styleIndex = searchStyles.length;
+        custom.text = origin != null && existing.url.startsWith(origin.toString())
+            ? existing.url.substring(origin.toString().length)
+            : existing.url;
+      }
+    }
     String? error;
     final saved = await showDialog<LinkSource>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: Text(existing == null ? 'Add a site' : 'Edit site'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(controller: name, decoration: const InputDecoration(labelText: 'Name')),
-              TextField(
-                controller: url,
-                keyboardType: TextInputType.url,
-                autocorrect: false,
-                decoration: const InputDecoration(
-                  labelText: 'Search link',
-                  hintText: 'https://example.com/search?q={title}',
+        builder: (ctx, setLocal) {
+          final isCustom = styleIndex == searchStyles.length;
+          // Live example so the person can see the address that will be opened.
+          final built = LinkSource.compose(site.text, isCustom ? null : searchStyles[styleIndex], custom.text);
+          final example = built.template == null
+              ? null
+              : LinkSource(id: 'x', name: 'x', url: built.template!).build('The Matrix', 1999, 'za').toString();
+          return AlertDialog(
+            title: Text(existing == null ? 'Add a site' : 'Edit site'),
+            content: SizedBox(
+              width: 420,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(
+                      controller: name,
+                      decoration: const InputDecoration(labelText: 'Name', hintText: 'Any name you like'),
+                    ),
+                    TextField(
+                      controller: site,
+                      keyboardType: TextInputType.url,
+                      autocorrect: false,
+                      onChanged: (_) => setLocal(() => error = null),
+                      decoration: const InputDecoration(labelText: 'Website', hintText: 'example.com'),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<int>(
+                      value: styleIndex,
+                      decoration: const InputDecoration(labelText: 'How does the site search?'),
+                      items: [
+                        for (var i = 0; i < searchStyles.length; i++)
+                          DropdownMenuItem(value: i, child: Text(searchStyles[i].label)),
+                        DropdownMenuItem(value: searchStyles.length, child: const Text('Custom...')),
+                      ],
+                      onChanged: (v) => setLocal(() => styleIndex = v ?? 0),
+                    ),
+                    if (isCustom)
+                      TextField(
+                        controller: custom,
+                        autocorrect: false,
+                        onChanged: (_) => setLocal(() => error = null),
+                        decoration: const InputDecoration(
+                          labelText: 'Search path',
+                          hintText: '/search?q={title}',
+                          helperText: 'Use {title} where the name goes. Also: {title_plus}, {year}, {region}.',
+                          helperMaxLines: 2,
+                        ),
+                      ),
+                    const SizedBox(height: 8),
+                    Text(
+                      example == null ? 'Pick the site and how it searches to see an example.' : 'Example: $example',
+                      style: const TextStyle(fontSize: 12, color: Palette.muted),
+                    ),
+                    if (error != null)
+                      Padding(padding: const EdgeInsets.only(top: 8), child: Text(error!, style: const TextStyle(color: Colors.redAccent))),
+                  ],
                 ),
               ),
-              const SizedBox(height: 8),
-              const Text(
-                'Put {title} where the name goes. Also available: {title_plus}, {year}, {region}.',
-                style: TextStyle(fontSize: 12, color: Palette.muted),
-              ),
-              if (error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(error!, style: const TextStyle(color: Colors.redAccent))),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-            FilledButton(
-              onPressed: () {
-                final problem = LinkSource.validate(name.text, url.text.trim());
-                if (problem != null) {
-                  setLocal(() => error = problem);
-                  return;
-                }
-                Navigator.pop(ctx, LinkSource(id: existing?.id ?? newSourceId(), name: name.text.trim(), url: url.text.trim()));
-              },
-              child: const Text('Save'),
             ),
-          ],
-        ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+              FilledButton(
+                onPressed: () {
+                  final r = LinkSource.compose(site.text, isCustom ? null : searchStyles[styleIndex], custom.text);
+                  final problem = name.text.trim().isEmpty ? 'Give the site a name' : r.error;
+                  if (problem != null || r.template == null) {
+                    setLocal(() => error = problem ?? 'Check the website and search path');
+                    return;
+                  }
+                  Navigator.pop(ctx, LinkSource(id: existing?.id ?? newSourceId(), name: name.text.trim(), url: r.template!));
+                },
+                child: const Text('Save'),
+              ),
+            ],
+          );
+        },
       ),
     );
     if (saved == null) return;
@@ -168,6 +224,93 @@ class _ProfileScreenState extends State<ProfileScreen> {
     await app.updateProfile(app.profile.copyWith(sources: [...app.profile.sources, ...copies]));
   }
 
+  // Ask for the current and new password, then change it on the server.
+  Future<void> _changePassword(AuthState auth) async {
+    final cur = TextEditingController();
+    final next = TextEditingController();
+    final again = TextEditingController();
+    String? error;
+    var busy = false;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: const Text('Change password'),
+          content: SizedBox(
+            width: 380,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: cur,
+                  obscureText: true,
+                  decoration: const InputDecoration(labelText: 'Current password'),
+                ),
+                TextField(
+                  controller: next,
+                  obscureText: true,
+                  decoration: const InputDecoration(labelText: 'New password', helperText: 'At least 12 characters'),
+                ),
+                TextField(
+                  controller: again,
+                  obscureText: true,
+                  decoration: const InputDecoration(labelText: 'Repeat new password'),
+                ),
+                const SizedBox(height: 10),
+                const Text('Every other device will be signed out. This one stays signed in.',
+                    style: TextStyle(fontSize: 12, color: Palette.muted)),
+                if (error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(error!, style: const TextStyle(color: Palette.amber)),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: busy ? null : () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      // Check the obvious mistakes here; the server checks the rest.
+                      if (next.text != again.text) {
+                        setLocal(() => error = 'The new passwords do not match');
+                        return;
+                      }
+                      if (next.text.length < 12) {
+                        setLocal(() => error = 'Use at least 12 characters');
+                        return;
+                      }
+                      setLocal(() {
+                        busy = true;
+                        error = null;
+                      });
+                      try {
+                        await auth.changePassword(cur.text, next.text);
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context)
+                              .showSnackBar(const SnackBar(content: Text('Password changed. Other devices were signed out.')));
+                        }
+                      } on ApiException catch (e) {
+                        setLocal(() {
+                          busy = false;
+                          error = e.message;
+                        });
+                      }
+                    },
+              child: const Text('Change password'),
+            ),
+          ],
+        ),
+      ),
+    );
+    cur.dispose();
+    next.dispose();
+    again.dispose();
+  }
+
   // Admin only: make a single-use invite code and show it.
   Future<void> _invite(AuthState auth) async {
     try {
@@ -235,6 +378,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     children: [
                       OutlinedButton(onPressed: app.syncing ? null : app.syncNow, child: const Text('Sync now')),
                       if (auth.isAdmin) OutlinedButton(onPressed: () => _invite(auth), child: const Text('Invite a friend')),
+                      OutlinedButton(onPressed: () => _changePassword(auth), child: const Text('Change password')),
                       TextButton(onPressed: auth.signOut, child: const Text('Sign out')),
                     ],
                   ),

@@ -80,6 +80,20 @@ class AuthState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Change the password. The server signs out every other device and returns a new token,
+  /// so this device stays signed in. Throws ApiException with a readable message.
+  Future<void> changePassword(String current, String next) async {
+    final c = client;
+    if (c == null) return;
+    final fresh = await c.changePassword(current, next, _device);
+    _token = fresh;
+    client = _makeClient(serverUrl, _token); // the old client still holds the dead token
+    try {
+      await _storage.write(key: 'token', value: _token);
+    } catch (_) {}
+    notifyListeners();
+  }
+
   /// End the session on the server (best effort) and forget it on this device.
   Future<void> signOut() async {
     if (status == AuthStatus.signedOut) return; // already done, e.g. two 401s in a row

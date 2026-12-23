@@ -107,7 +107,7 @@ class _AuthScreenState extends State<AuthScreen> {
                       onSubmitted: (_) => _busy ? null : _submit(),
                       decoration: InputDecoration(
                         labelText: 'Password',
-                        helperText: _signUp ? 'At least 10 characters' : null,
+                        helperText: _signUp ? 'At least 12 characters' : null,
                         border: const OutlineInputBorder(),
                         suffixIcon: IconButton(
                           tooltip: _hidePassword ? 'Show password' : 'Hide password',

@@ -26,7 +26,7 @@ class DownloadManager extends ChangeNotifier {
   })  : _db = db,
         _settings = settings,
         _onFinished = onFinished,
-        _engine = engine ?? LibtorrentEngine();
+        _engine = engine ?? createTorrentEngine();
 
   final AppDatabase _db;
   final SettingsStore _settings;
@@ -34,8 +34,8 @@ class DownloadManager extends ChangeNotifier {
   // Called when a download completes, so the app can rescan and pick the new file up.
   final Future<void> Function() _onFinished;
 
-  /// Android and desktop can download. iOS limits background transfers, so it stays library-only.
-  static bool get supported => Platform.isAndroid || Platform.isWindows || Platform.isLinux;
+  /// Downloads run on the desktop app (Windows and Linux).
+  static bool get supported => Platform.isWindows || Platform.isLinux;
 
   List<DownloadRecord> records = [];
 
@@ -77,7 +77,7 @@ class DownloadManager extends ChangeNotifier {
         await _attach(r);
       }
     } catch (e) {
-      engineError = 'Downloads are unavailable: $e';
+      engineError = e is Exception ? '$e' : 'Downloads are unavailable: $e';
     }
     notifyListeners();
   }
@@ -101,7 +101,6 @@ class DownloadManager extends ChangeNotifier {
   /// The folder used when a download does not choose its own.
   Future<String> defaultFolder() async {
     if (_settings.dlFolder.isNotEmpty) return _settings.dlFolder;
-    if (Platform.isAndroid) return '/storage/emulated/0/Movies';
     final downloads = await getDownloadsDirectory();
     return p.join((downloads ?? await getApplicationDocumentsDirectory()).path, 'Reelshelf');
   }
@@ -274,7 +273,8 @@ class DownloadManager extends ChangeNotifier {
       }
       changed = true;
 
-      if (s.hasMetadata && s.totalWanted > 0 && s.progress >= 0.999) {
+      // Finished only when every wanted byte is done (a progress ratio of 0.999 can still be megabytes short).
+      if (s.hasMetadata && s.totalWanted > 0 && s.totalDone >= s.totalWanted) {
         _complete(r); // not awaited: it saves and rescans in the background
       } else {
         _saveThrottled(r);
@@ -294,7 +294,11 @@ class DownloadManager extends ChangeNotifier {
       r.engineId = null;
     }
     await _save(r);
-    await _onFinished(); // rescan so the new file appears in the library
+    try {
+      await _onFinished(); // rescan so the new file appears in the library
+    } catch (_) {
+      // _complete is not awaited, so a failing rescan must not become an unhandled error
+    }
   }
 
   // Saves progress to the database at most every 5 seconds per download.

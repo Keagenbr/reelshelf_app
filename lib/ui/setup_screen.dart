@@ -1,11 +1,8 @@
 // Setup checklist: everything the person has to do once, in order, with a button for each step.
 // Opened from the top of Settings. Each row shows a tick when it is done.
 
-import 'dart:io';
-
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -19,14 +16,12 @@ import 'theme.dart';
 
 /// What the checklist found. Computed again each time the screen opens or an action finishes.
 class SetupStatus {
-  SetupStatus({required this.vlc, required this.storage});
+  SetupStatus({required this.vlc});
   final bool vlc;
-  final bool storage; // always true off Android
 }
 
 Future<SetupStatus> checkSetup() async => SetupStatus(
       vlc: await PlayerLauncher.vlcDetected(),
-      storage: Platform.isAndroid ? await Permission.manageExternalStorage.isGranted : true,
     );
 
 class SetupScreen extends StatefulWidget {
@@ -111,17 +106,6 @@ class _SetupScreenState extends State<SetupScreen> {
                 if (path != null) app.addFolder(path);
               },
             ),
-            if (Platform.isAndroid)
-              _Step(
-                done: st.storage,
-                title: 'Storage access (Android)',
-                detail: 'Android needs "All files access" so the app can read your video folders and save downloads there.',
-                action: 'Allow access',
-                onAction: () async {
-                  await Permission.manageExternalStorage.request();
-                  _recheck();
-                },
-              ),
             _Step(
               done: st.vlc,
               title: 'VLC player',

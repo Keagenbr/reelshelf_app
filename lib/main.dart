@@ -22,7 +22,7 @@ Future<void> main(List<String> args) async {
     databaseFactory = databaseFactoryFfi;
   }
 
-  // Magnet links that open the app (command line on desktop, links on Android).
+  // Magnet links that open the app (command line or magnet: links on desktop).
   final intake = LinkIntake();
   await intake.start(args);
 

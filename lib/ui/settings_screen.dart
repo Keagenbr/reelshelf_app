@@ -78,7 +78,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
 
-        // Downloading inside the app is available on Android and desktop only.
+        // Downloading inside the app is available on Windows and Linux only.
         if (DownloadManager.supported) ...[
           _section('DOWNLOADS'),
           Card(
@@ -149,6 +149,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
                     : const Icon(Icons.refresh),
                 onTap: app.postersRefreshing ? null : app.refreshAllPosters,
+              ),
+              ListTile(
+                title: const Text('Refresh cached data'),
+                subtitle: Text(app.cacheRefreshing
+                    ? 'Looking up ${app.cacheDone} of ${app.cacheTotal}...'
+                    : app.cacheRefreshMessage ??
+                        'Forget all saved TMDB answers, look up unmatched titles again and update every poster. '
+                            'Matches you confirmed or typed stay.'),
+                trailing: app.cacheRefreshing
+                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.cleaning_services_outlined),
+                onTap: (app.cacheRefreshing || app.postersRefreshing) ? null : app.refreshCachedData,
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),

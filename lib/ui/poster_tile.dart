@@ -7,11 +7,21 @@ import 'package:flutter/material.dart';
 import '../core/models.dart';
 import 'theme.dart';
 
-class PosterTile extends StatelessWidget {
-  const PosterTile({super.key, required this.group, required this.onTap});
+class PosterTile extends StatefulWidget {
+  const PosterTile({super.key, required this.group, required this.onTap, required this.onToggleWatched});
 
   final TitleGroup group;
   final VoidCallback onTap;
+  final VoidCallback onToggleWatched; // flips watched for the whole title
+
+  @override
+  State<PosterTile> createState() => _PosterTileState();
+}
+
+class _PosterTileState extends State<PosterTile> {
+  bool _hover = false; // true while the mouse is over the poster
+
+  TitleGroup get group => widget.group;
 
   // Small badge in the top-right corner: "S2" for series, "1080p" for movies.
   String? get _badge {
@@ -31,8 +41,11 @@ class PosterTile extends StatelessWidget {
       child: Text(group.title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
     );
 
-    return InkWell(
-      onTap: onTap,
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: InkWell(
+      onTap: widget.onTap,
       borderRadius: BorderRadius.circular(12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -67,6 +80,24 @@ class PosterTile extends StatelessWidget {
                       right: 6,
                       child: Icon(Icons.check_circle, size: 20, color: Palette.teal),
                     ),
+                  // Hover popup: darkens the poster and offers one button. A tap on the button
+                  // does not open the title, because the button handles the tap itself.
+                  if (_hover)
+                    Positioned.fill(
+                      child: Container(
+                        color: Colors.black54,
+                        alignment: Alignment.center,
+                        child: FilledButton.icon(
+                          onPressed: widget.onToggleWatched,
+                          icon: Icon(group.allWatched ? Icons.visibility_off_outlined : Icons.check, size: 18),
+                          label: Text(group.allWatched ? 'Mark unwatched' : 'Mark as watched'),
+                          style: FilledButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -80,6 +111,7 @@ class PosterTile extends StatelessWidget {
           ),
         ],
       ),
+    ),
     );
   }
 }

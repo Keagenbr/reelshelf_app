@@ -4,26 +4,22 @@ publish_to: 'none'
 version: 4.0.0+1
 
 environment:
-  sdk: '>=3.3.0 <4.0.0'
+  sdk: '>=3.9.0 <4.0.0'
 
 dependencies:
   flutter:
     sdk: flutter
   provider: ^6.1.2               # simple state management (ChangeNotifier)
-  sqflite: ^2.3.3                # SQLite on Android and iOS
+  sqflite: ^2.3.3                # SQLite API (sqflite_common_ffi supplies the engine on Windows and Linux)
   sqflite_common_ffi: ^2.3.3     # SQLite on Windows and Linux
   sqlite3_flutter_libs: ^0.5.24  # bundles the SQLite library for Windows and Linux
   path: ^1.9.0                   # join file paths safely on every OS
   path_provider: ^2.1.3          # app data and downloads folders
   http: ^1.2.1                   # TMDB requests and poster downloads
   file_picker: ^8.0.0            # folder picker and "choose player" picker
-  open_filex: ^4.4.0             # open a file with the system chooser (fallback player)
-  android_intent_plus: ^5.0.0    # ask Android to open a file in VLC
   shared_preferences: ^2.2.3     # small settings (folders, API key, toggles)
-  permission_handler: ^11.3.1    # Android storage permission
   flutter_secure_storage: ^9.2.2 # keeps the login token in the system keychain
   url_launcher: ^6.3.0           # opens link sources in the browser
-  libtorrent_flutter: ^2.0.0     # torrent engine (native libtorrent, GPL v3 licence)
   connectivity_plus: ^6.0.3      # tells Wi-Fi from mobile data for the Wi-Fi-only rule
   app_links: ^6.3.0              # receives magnet links opened from other apps
   crypto: ^3.0.3                 # SHA-1 for the .torrent -> magnet conversion

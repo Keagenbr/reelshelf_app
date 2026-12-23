@@ -1,7 +1,6 @@
 // Collects magnet links (and .torrent paths) that reach the app from outside:
-//   - Android: the user taps a magnet link in a browser and picks Reelshelf.
 //   - Desktop: the app is started with the link as a command-line argument
-//     (what a registered "magnet:" handler does).
+//     (what a registered "magnet:" handler does), or a link arrives while it runs.
 // HomeShell watches this object and opens the "Add download" sheet for each link.
 
 import 'dart:async';
@@ -17,7 +16,7 @@ class LinkIntake extends ChangeNotifier {
   final List<String> pending = [];
   StreamSubscription<Uri>? _sub;
 
-  /// Starts listening. [launchArgs] are the command-line arguments (empty on phones).
+  /// Starts listening. [launchArgs] are the command-line arguments (empty when started normally).
   Future<void> start(List<String> launchArgs) async {
     // 1. Command-line arguments on desktop.
     for (final arg in launchArgs) {
@@ -32,11 +31,15 @@ class LinkIntake extends ChangeNotifier {
       }
     }
     // 2. Links opened while the app is closed (initial link) or running (stream).
+    final links = AppLinks();
     try {
-      final links = AppLinks();
       final initial = await links.getInitialLink();
       if (initial != null) _add(initial.toString());
-      _sub = links.uriLinkStream.listen((uri) => _add(uri.toString()));
+    } catch (_) {
+      // Platforms without an initial link simply have none.
+    }
+    try {
+      _sub = links.uriLinkStream.listen((uri) => _add(uri.toString()), onError: (_) {});
     } catch (_) {
       // Platforms without link support simply never deliver links.
     }

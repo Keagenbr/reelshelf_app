@@ -4,9 +4,6 @@
 
 import 'dart:io';
 
-import 'package:android_intent_plus/android_intent.dart';
-import 'package:open_filex/open_filex.dart';
-
 class PlayerLauncher {
   // Places VLC is normally installed on desktop.
   static const _windowsVlc = [
@@ -15,7 +12,7 @@ class PlayerLauncher {
   ];
   static const _linuxVlc = ['/usr/bin/vlc', '/usr/local/bin/vlc', '/snap/bin/vlc'];
 
-  /// Is VLC installed? Only desktop can tell for sure; on phones we just try it.
+  /// Is VLC installed? Checks the usual install folders (Windows) or the PATH (Linux).
   static Future<bool> vlcDetected() async {
     if (Platform.isWindows) return _windowsVlc.any((f) => File(f).existsSync());
     if (Platform.isLinux) {
@@ -23,7 +20,7 @@ class PlayerLauncher {
       final r = await Process.run('which', ['vlc']);
       return r.exitCode == 0;
     }
-    return true;
+    return false;
   }
 
   /// Plays [path] with the player named by [choice]:
@@ -60,36 +57,20 @@ class PlayerLauncher {
       }
       return 'VLC was not found on this computer.';
     }
-    if (Platform.isAndroid) {
-      try {
-        // Ask Android to open the file in VLC specifically.
-        await AndroidIntent(
-          action: 'action_view',
-          package: 'org.videolan.vlc',
-          data: Uri.file(path).toString(),
-          type: 'video/*',
-        ).launch();
-        return null;
-      } catch (_) {
-        // VLC missing, or Android blocked the file:// link. Use the system chooser instead.
-        return _system(path);
-      }
-    }
-    // iOS cannot hand local files to VLC, so use the system "Open in" sheet.
-    return _system(path);
+    return 'VLC is not supported on this platform.';
   }
 
   static Future<String?> _system(String path) async {
     if (Platform.isWindows) {
-      await Process.start('cmd', ['/c', 'start', '', path], mode: ProcessStartMode.detached);
+      // explorer opens the file with its default program. Unlike "cmd /c start" it is safe
+      // for file names that contain characters such as & or ^.
+      await Process.start('explorer', [path], mode: ProcessStartMode.detached);
       return null;
     }
     if (Platform.isLinux) {
       await Process.start('xdg-open', [path], mode: ProcessStartMode.detached);
       return null;
     }
-    // Android and iOS: open_filex shows the system chooser.
-    final result = await OpenFilex.open(path);
-    return result.type == ResultType.done ? null : result.message;
+    return 'Opening files is not supported on this platform.';
   }
 }

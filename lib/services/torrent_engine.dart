@@ -1,15 +1,12 @@
-// The only file that talks to the torrent library.
+// The torrent engine interface used by the rest of the app, plus a stand-in engine.
 //
-// The rest of the app uses the small [TorrentEngine] interface below. If the library changes
-// or is replaced (for example by a pure-Dart one), only [LibtorrentEngine] needs rewriting.
-//
-// Library: libtorrent_flutter (native libtorrent, the engine behind qBittorrent).
-// It is licensed GPL v3. That is fine for a private app, but check it before you distribute
-// builds to other people.
+// The default build ships [UnavailableEngine]: the app builds and runs everywhere, and the
+// Download buttons explain that torrents are switched off. The real engine lives in
+// optional/torrent/ because its native library (libtorrent_flutter, GPL v3) can fail to build
+// on some machines. tool/enable_torrents.* copies it into place. Check the GPL v3 licence
+// before you distribute builds to other people.
 
 import 'dart:async';
-
-import 'package:libtorrent_flutter/libtorrent_flutter.dart';
 
 /// A snapshot of one torrent, copied out of the library so the app never depends on its types.
 class TorrentSnapshot {
@@ -59,64 +56,37 @@ abstract class TorrentEngine {
   Future<void> dispose();
 }
 
-/// [TorrentEngine] backed by the libtorrent_flutter package.
-class LibtorrentEngine implements TorrentEngine {
-  LibtorrentFlutter? _engine;
-
-  LibtorrentFlutter get _e {
-    final e = _engine;
-    if (e == null) throw StateError('The torrent engine has not been started.');
-    return e;
-  }
+/// Stand-in used when the real engine is not installed. Starting it fails with a readable message,
+/// which DownloadManager shows in the app, so nothing else needs to special-case it.
+class UnavailableEngine implements TorrentEngine {
+  static const message = 'The torrent engine is not included in this build. See "Turn on downloads" in the README.';
 
   @override
-  Future<void> start(String defaultSavePath) async {
-    // The library must be initialised once, before anything else.
-    await LibtorrentFlutter.init(defaultSavePath: defaultSavePath);
-    _engine = LibtorrentFlutter.instance;
-  }
-
+  Future<void> start(String defaultSavePath) async => throw const _EngineMissing();
   @override
-  Stream<List<TorrentSnapshot>> get updates => _e.torrentUpdates.map((all) {
-        // The library sends a map of id -> info. Copy the fields we need.
-        return [
-          for (final entry in all.entries)
-            TorrentSnapshot(
-              id: entry.key,
-              stateLabel: entry.value.state.label,
-              progress: entry.value.progress.toDouble(),
-              downRate: entry.value.downloadRate.toInt(),
-              upRate: entry.value.uploadRate.toInt(),
-              peers: entry.value.numPeers.toInt(),
-              hasMetadata: entry.value.hasMetadata,
-              totalDone: entry.value.totalDone.toInt(),
-              totalWanted: entry.value.totalWanted.toInt(),
-            ),
-        ];
-      });
-
-  // Future<int>.value accepts either an int or a Future<int>, so this works whichever the library returns.
+  Stream<List<TorrentSnapshot>> get updates => const Stream.empty();
   @override
-  Future<int> addMagnet(String magnet, String savePath) => Future<int>.value(_e.addMagnet(magnet, savePath));
-
+  Future<int> addMagnet(String magnet, String savePath) async => throw const _EngineMissing();
   @override
-  void pause(int id) => _e.pauseTorrent(id);
-
+  void pause(int id) {}
   @override
-  void resume(int id) => _e.resumeTorrent(id);
-
+  void resume(int id) {}
   @override
-  void remove(int id, {required bool deleteFiles}) => _e.removeTorrent(id, deleteFiles: deleteFiles);
-
+  void remove(int id, {required bool deleteFiles}) {}
   @override
-  void setDownloadLimit(int bytesPerSecond) => _e.setDownloadLimit(bytesPerSecond);
-
+  void setDownloadLimit(int bytesPerSecond) {}
   @override
-  void setUploadLimit(int bytesPerSecond) => _e.setUploadLimit(bytesPerSecond);
-
+  void setUploadLimit(int bytesPerSecond) {}
   @override
-  Future<void> dispose() async {
-    await _engine?.dispose();
-    _engine = null;
-  }
+  Future<void> dispose() async {}
 }
+
+// An exception whose text is just the readable message (no "Bad state:" prefix).
+class _EngineMissing implements Exception {
+  const _EngineMissing();
+  @override
+  String toString() => UnavailableEngine.message;
+}
+
+/// Default factory: no real engine. tool/enable_torrents.* replaces this function with the real one.
+TorrentEngine createTorrentEngine() => UnavailableEngine();

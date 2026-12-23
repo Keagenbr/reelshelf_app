@@ -1,0 +1,68 @@
+// Minimal TMDB client for the browser: match a title, get a poster, find where it streams.
+// The API key is stored on this device only (fine for a private app). Results are cached for offline use.
+import { normalizeTitle } from './parser.js';
+
+const BASE = 'https://api.themoviedb.org/3';
+export const IMG = 'https://image.tmdb.org/t/p/w342';
+
+export function makeTmdb(db, getKey, fetchImpl = (...a) => fetch(...a)) {
+  async function get(path, params) {
+    const key = getKey();
+    if (!key) throw new Error('Add your TMDB key in Settings');
+    const qs = new URLSearchParams({ api_key: key, ...params });
+    const res = await fetchImpl(`${BASE}${path}?${qs}`);
+    if (res.status === 401) throw new Error('TMDB rejected the API key');
+    if (!res.ok) throw new Error(`TMDB error ${res.status}`);
+    return res.json();
+  }
+
+  // Pick the first search hit, scored by how well the title/year agree. Below 0.75 means "needs review".
+  function pick(json, titleKey, dateKey, wantTitle, wantYear) {
+    const r = (json.results ?? [])[0];
+    if (!r) return null;
+    let conf = normalizeTitle(r[titleKey] ?? '') === normalizeTitle(wantTitle) ? 1.0 : 0.6;
+    const y = parseInt((r[dateKey] ?? '').slice(0, 4), 10);
+    if (wantYear && y && Math.abs(y - wantYear) > 1) conf *= 0.7;
+    return { id: r.id, title: r[titleKey], year: y || null, posterPath: r.poster_path ?? null, confidence: conf, needsReview: conf < 0.75 };
+  }
+
+  // Match a library/wishlist title. Cached by type:title:year so repeat views work offline.
+  async function match(title, year, isTv) {
+    const ck = `${isTv ? 'tv' : 'movie'}:${normalizeTitle(title)}:${year ?? ''}`;
+    const cached = await db.get('tmdb', ck);
+    if (cached) return cached.value;
+    const json = isTv
+      ? await get('/search/tv', { query: title })
+      : await get('/search/movie', { query: title, ...(year ? { year } : {}) });
+    const value = isTv ? pick(json, 'name', 'first_air_date', title, year) : pick(json, 'title', 'release_date', title, year);
+    await db.put('tmdb', ck, { value, at: Date.now() });
+    return value;
+  }
+
+  // Where can it be streamed/rented/bought in [region]? Movies first, then series.
+  async function availability(title, year, region) {
+    for (const isTv of [false, true]) {
+      const m = await match(title, year, isTv);
+      if (!m) continue;
+      const json = await get(`/${isTv ? 'tv' : 'movie'}/${m.id}/watch/providers`, {});
+      const r = (json.results ?? {})[String(region).toUpperCase()] ?? {};
+      const names = (k) => (r[k] ?? []).map((p) => p.provider_name);
+      return { matchedTitle: m.title, stream: names('flatrate'), rent: names('rent'), buy: names('buy'), link: r.link ?? null };
+    }
+    return null;
+  }
+
+  // Download a poster once and keep the image blob, so posters show offline.
+  async function posterBlob(groupKey, posterPath) {
+    if (!posterPath) return null;
+    const have = await db.get('posters', groupKey);
+    if (have && have.path === posterPath) return have.blob;
+    const res = await fetchImpl(IMG + posterPath);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    await db.put('posters', groupKey, { path: posterPath, blob });
+    return blob;
+  }
+
+  return { match, availability, posterBlob };
+}

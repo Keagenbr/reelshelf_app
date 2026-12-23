@@ -39,7 +39,7 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   Future<void> _drainLinks() async {
-    // iOS cannot download in the app, so links are dropped there.
+    // Platforms that cannot download in the app drop the links.
     if (!DownloadManager.supported) {
       _intake.pending.clear();
       return;

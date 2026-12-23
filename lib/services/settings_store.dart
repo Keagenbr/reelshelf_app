@@ -1,5 +1,6 @@
 // Saves the user's settings on the device using shared_preferences.
 
+import 'dart:math';
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
@@ -42,6 +43,27 @@ class SettingsStore {
   // When the last successful sync with the server started (0 = never synced).
   int get lastSync => _p.getInt('lastSync') ?? 0;
   set lastSync(int v) => _p.setInt('lastSync', v);
+
+  // A random id that names this computer on the server (for the library list shown in the web app).
+  // Created once and kept; it carries no personal information.
+  String get deviceId {
+    var id = _p.getString('deviceId');
+    if (id == null || id.length < 8) {
+      final r = Random.secure();
+      id = List.generate(24, (_) => 'abcdefghijklmnopqrstuvwxyz0123456789'[r.nextInt(36)]).join();
+      _p.setString('deviceId', id);
+    }
+    return id;
+  }
+
+  // Files the user removed from the library. Scans skip them so they do not come back.
+  // The files themselves are never touched.
+  List<String> get hiddenPaths => _p.getStringList('hiddenPaths') ?? [];
+  set hiddenPaths(List<String> v) => _p.setStringList('hiddenPaths', v);
+
+  // Fingerprint of the library list last uploaded, so an unchanged library is not sent again.
+  String get librarySig => _p.getString('librarySig') ?? '';
+  set librarySig(String v) => _p.setString('librarySig', v);
 
   // ---- Downloads (this device only) ----
 

@@ -57,9 +57,54 @@ class ScanScreen extends StatelessWidget {
         if (review.isEmpty)
           const Text('Everything looks matched.', style: TextStyle(color: Palette.muted)),
         for (final item in review) _ReviewCard(item: item),
+        const SizedBox(height: 12),
+        // Every file in the library, so any one of them can be removed.
+        ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          title: Text('All files (${app.items.length})', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+          children: [
+            for (final item in app.items)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: Text(item.fileName, maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: Text('${item.title}${item.year != null ? ' (${item.year})' : ''}',
+                    style: const TextStyle(color: Palette.muted)),
+                trailing: IconButton(
+                  tooltip: 'Remove from library',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () => confirmRemove(context, app, item),
+                ),
+              ),
+            if (app.hiddenCount > 0)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: app.scanning ? null : app.restoreRemoved,
+                  child: Text('Restore ${app.hiddenCount} removed files'),
+                ),
+              ),
+          ],
+        ),
       ],
     );
   }
+}
+
+// Ask, then take the file out of the library. The file itself stays on the disk.
+Future<void> confirmRemove(BuildContext context, AppState app, LibraryItem item) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Remove from library?'),
+      content: Text('${item.fileName}\n\nThe file stays on your disk. Scans will skip it from now on.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Remove')),
+      ],
+    ),
+  );
+  if (ok == true) await app.removeFromLibrary(item);
 }
 
 class _Stat extends StatelessWidget {
@@ -113,9 +158,11 @@ class _ReviewCard extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
+                TextButton(onPressed: () => confirmRemove(context, app, item), child: const Text('Remove')),
+                const SizedBox(width: 8),
                 OutlinedButton(onPressed: () => _pick(context, app), child: const Text('Pick')),
                 const SizedBox(width: 8),
-                FilledButton(onPressed: () => app.acceptReview(item), child: const Text('Accept')),
+                FilledButton(onPressed: () => app.acceptReview(item), child: const Text('Accept and rename file')),
               ],
             ),
           ],
@@ -134,7 +181,7 @@ class _ReviewCard extends StatelessWidget {
         content: TextField(controller: controller, autofocus: true),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, controller.text.trim()), child: const Text('Search')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, controller.text.trim()), child: const Text('Search and rename file')),
         ],
       ),
     );

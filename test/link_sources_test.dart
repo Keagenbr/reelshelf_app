@@ -44,4 +44,39 @@ void main() {
         path: '/c', fileName: 'f', title: 'The Bear', kind: MediaKind.episode, season: 2, episode: 5, addedAt: 0);
     expect(watchKey(ep), 'tv:the bear:2:5');
   });
+
+  group('Add site: website + search style', () {
+    test('a bare domain or a pasted page address becomes the site origin', () {
+      expect(LinkSource.siteOrigin('anikototv.bz').toString(), 'https://anikototv.bz');
+      expect(LinkSource.siteOrigin('https://anikototv.bz/home').toString(), 'https://anikototv.bz');
+      expect(LinkSource.siteOrigin('  Example.com/some/page?x=1 ').toString(), 'https://example.com');
+      expect(LinkSource.siteOrigin('nodots'), isNull);
+      expect(LinkSource.siteOrigin('javascript:alert(1)'), isNull);
+      expect(LinkSource.siteOrigin('ftp://example.com'), isNull);
+    });
+
+    test('compose joins the site and the chosen style', () {
+      final r = LinkSource.compose('https://anikototv.bz/home', searchStyles[0], '');
+      expect(r.error, isNull);
+      expect(r.template, 'https://anikototv.bz/search?q={title}');
+      expect(LinkSource.compose('example.com', searchStyles[3], '').template, 'https://example.com/?s={title_plus}');
+    });
+
+    test('custom patterns: a path, a bare path, or a full link', () {
+      expect(LinkSource.compose('example.com', null, '/find?name={title}').template, 'https://example.com/find?name={title}');
+      expect(LinkSource.compose('example.com', null, 'find/{title}').template, 'https://example.com/find/{title}');
+      expect(LinkSource.compose('example.com', null, 'https://other.org/s?q={title}').template, 'https://other.org/s?q={title}');
+      expect(LinkSource.compose('example.com', null, '/find').error, isNotNull); // no {title}
+      expect(LinkSource.compose('example.com', null, '').error, isNotNull);
+    });
+
+    test('a complete template pasted into the website box is still accepted', () {
+      expect(LinkSource.compose('https://a.com/s?q={title}', searchStyles[0], '').template, 'https://a.com/s?q={title}');
+    });
+
+    test('styleOf recognises presets for editing', () {
+      expect(LinkSource.styleOf('https://anikototv.bz/search?q={title}'), searchStyles[0]);
+      expect(LinkSource.styleOf('https://a.com/find?name={title}'), isNull);
+    });
+  });
 }

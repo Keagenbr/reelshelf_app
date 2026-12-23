@@ -88,6 +88,18 @@ class ApiClient {
   Future<Map<String, dynamic>> login(String username, String password, String device) =>
       _send('POST', '/auth/login', auth: false, body: {'username': username, 'password': password, 'device': device});
 
+  /// Change the password. Needs the current one. The server ends every other session and
+  /// returns a fresh token for this device, which the caller must store.
+  Future<String> changePassword(String current, String next, String device) async {
+    final data = await _send('POST', '/auth/password',
+        body: {'currentPassword': current, 'newPassword': next, 'device': device});
+    return data['token'] as String;
+  }
+
+  /// Upload this computer's library list (replaces the previous upload from the same device).
+  Future<void> putLibrary({required String deviceId, required String deviceName, required List<Map<String, Object?>> items}) =>
+      _send('PUT', '/library', body: {'deviceId': deviceId, 'deviceName': deviceName, 'items': items});
+
   Future<void> logout() async {
     try {
       await _send('POST', '/auth/logout');

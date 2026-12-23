@@ -1,0 +1,10 @@
+{
+  "name": "reelshelf-api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "test": "node --no-warnings test/run-tests.mjs && node --no-warnings test/web-tests.mjs"
+  },
+  "devDependencies": { "wrangler": "^4.0.0" }
+}
