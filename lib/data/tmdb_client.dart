@@ -38,13 +38,21 @@ class TmdbMatch {
 
 /// One line of the live wishlist search.
 class TmdbSuggestion {
-  const TmdbSuggestion({required this.id, required this.title, this.year, this.posterPath, required this.isTv, this.overview});
+  const TmdbSuggestion({required this.id, required this.title, this.year, this.posterPath, required this.isTv, this.overview, this.releaseDate});
+  final String? releaseDate; // "2007-06-28", used to sort a movie series in release order
   final int id;
   final String title;
   final int? year;
   final String? posterPath;
   final bool isTv;
   final String? overview;
+}
+
+/// A movie series on TMDB (for example "Transformers Collection").
+class MovieCollection {
+  const MovieCollection(this.id, this.name);
+  final int id;
+  final String name;
 }
 
 /// One episode of a season, as TMDB lists it.
@@ -216,6 +224,37 @@ class TmdbClient {
       ));
     }
     return out.take(8).toList();
+  }
+
+  /// The movie series a film belongs to, or null when it stands alone.
+  Future<MovieCollection?> collectionOfMovie(String apiKey, int movieId) async {
+    final json = await _get('/movie/$movieId', {'api_key': apiKey});
+    final c = json['belongs_to_collection'];
+    if (c is! Map) return null;
+    return MovieCollection(c['id'] as int, (c['name'] as String?) ?? '');
+  }
+
+  /// Every film of a movie series, oldest release first (films without a date go last).
+  Future<List<TmdbSuggestion>> collectionParts(String apiKey, int collectionId) async {
+    final json = await _get('/collection/$collectionId', {'api_key': apiKey});
+    final out = <TmdbSuggestion>[];
+    for (final r in (json['parts'] as List?) ?? const []) {
+      final m = r as Map<String, dynamic>;
+      final date = (m['release_date'] as String?) ?? '';
+      final title = (m['title'] as String?) ?? '';
+      if (title.isEmpty) continue;
+      out.add(TmdbSuggestion(
+        id: m['id'] as int,
+        title: title,
+        year: date.length >= 4 ? int.tryParse(date.substring(0, 4)) : null,
+        posterPath: m['poster_path'] as String?,
+        isTv: false,
+        overview: m['overview'] as String?,
+        releaseDate: date.isEmpty ? null : date,
+      ));
+    }
+    out.sort((a, b) => (a.releaseDate ?? '9999').compareTo(b.releaseDate ?? '9999'));
+    return out;
   }
 
   /// Episode names, thumbnails and air dates for one season of a series.

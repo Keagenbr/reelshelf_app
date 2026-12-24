@@ -10,6 +10,7 @@ class AppIcons {
   static const IconData scan = LucideIcons.scan;
   static const IconData settings = LucideIcons.slidersHorizontal;
   static const IconData film = LucideIcons.film;
+  static const IconData layers = LucideIcons.layers;
   static const IconData search = LucideIcons.search;
   static const IconData plus = LucideIcons.plus;
   static const IconData trash = LucideIcons.trash2;

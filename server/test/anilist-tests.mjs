@@ -151,6 +151,7 @@ await test('TMDB proxy: needs login, needs the server key, adds the key itself, 
   assert.equal((await call('GET', '/tmdb/account', { token: tok })).status, 404);
   assert.equal((await call('GET', '/tmdb/tv/5/season/2', { token: tok })).status, 200);
   assert.equal((await call('GET', '/tmdb/movie/5/videos', { token: tok })).status, 200); // trailers for the info popup
+  assert.equal((await call('GET', '/tmdb/collection/10', { token: tok })).status, 200); // movie series in release order
   globalThis.fetch = realFetch; delete env.TMDB_KEY;
 });
 

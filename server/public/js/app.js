@@ -119,23 +119,81 @@ async function vLogin() {
 const kebab = (actions, inline = false) => `<details class="kebab${inline ? ' inline' : ''}"><summary aria-label="More">${icon("more", 18)}</summary><div class="pop">${
   actions.map((a) => `<button ${a.attrs}>${a.label}</button>`).join('')}</div></details>`;
 
+// Films of one movie series (a TMDB "collection") shown as ONE tile when two or more are in the library.
+// Only cached lookups are used here so drawing stays fast; missing ones are fetched in the background.
+const seriesData = new Map(); // "L:<id>" / "D:<id>" -> { name, id, groups } for the popup
+async function tilesWithSeries(gs, side, buildTile) {
+  const colOf = new Map(), count = new Map();
+  for (const g of gs) {
+    if (g.isTv) continue;
+    const m = await tmdb.cachedMatch(g.title, g.year, false);
+    const c = m ? await tmdb.cachedCollection(m.id) : null;
+    if (c) { colOf.set(g, c); count.set(c.id, (count.get(c.id) ?? 0) + 1); }
+  }
+  const out = [], done = new Set();
+  for (const g of gs) {
+    const c = colOf.get(g);
+    if (!c || count.get(c.id) < 2) { out.push(await buildTile(g)); continue; }
+    if (done.has(c.id)) continue;
+    done.add(c.id);
+    const members = gs.filter((x) => colOf.get(x)?.id === c.id);
+    const ref = `${side}:${c.id}`;
+    seriesData.set(ref, { id: c.id, name: c.name, groups: members });
+    const url = await posterFor(members[0]);
+    out.push(`<div class="tile"><div class="tl" data-series="${ref}" role="button" tabindex="0">${posterBox(url, c.name)}
+      <div class="t">${esc(c.name)}<small>${members.length} films</small></div></div><span class="badge">${icon('layers', 12)} ${members.length}</span></div>`);
+  }
+  return out;
+}
+
+// Popup for a movie series: every film in release order, marking which ones are in the library.
+async function openSeries(ref) {
+  const sd = seriesData.get(ref);
+  if (!sd) return;
+  const dlg = document.createElement('dialog');
+  dlg.className = 'info';
+  dlg.innerHTML = `<div class="ihead"><div class="sp"><h2 style="margin:0">${esc(sd.name)}</h2><span class="mut">Release order</span></div><button class="iconbtn" id="ix" aria-label="Close">${icon('x', 18)}</button></div><div id="sl"><p class="mut">Loading...</p></div>`;
+  document.body.appendChild(dlg);
+  const close = () => { dlg.close(); dlg.remove(); };
+  dlg.querySelector('#ix').onclick = close;
+  dlg.addEventListener('cancel', () => setTimeout(() => dlg.remove(), 0));
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });
+  dlg.showModal();
+  const owned = new Map(); // tmdb id -> group
+  for (const g of sd.groups) { const m = await tmdb.cachedMatch(g.title, g.year, false); if (m) owned.set(m.id, g); }
+  let parts = null;
+  try { parts = (await tmdb.collectionParts(sd.id)).parts; } catch { /* offline: show what we own */ }
+  const rows = parts ?? sd.groups.slice().sort((a, b) => (a.year ?? 9999) - (b.year ?? 9999)).map((g) => ({ title: g.title, year: g.year, g }));
+  const box = dlg.querySelector('#sl');
+  box.innerHTML = rows.map((r, i) => {
+    const g = r.g ?? owned.get(r.id);
+    return `<div class="row"><div class="sp"><b>${esc(r.title)}</b><small>${r.year ?? ''}${g ? ' · In your library' : ''}</small></div>
+      ${g ? `<button class="sm" data-o="${i}">Open</button>` : `<button class="sm sec" data-w="${i}">${icon('bookmark', 14)} Wishlist</button>`}</div>`;
+  }).join('');
+  box.onclick = async (ev) => {
+    const b = ev.target.closest('button'); if (!b) return;
+    if (b.dataset.o != null) { const r = rows[+b.dataset.o]; const g = r.g ?? owned.get(r.id); close(); openInfo(`${ref[0]}:${ref[0] === 'L' ? g.key : g.gk}`); }
+    if (b.dataset.w != null) { const r = rows[+b.dataset.w]; await sync.addWish(db, r.title, r.year); scheduleSync(); b.textContent = 'Added'; b.disabled = true; }
+  };
+}
+
 async function vLibrary() {
   const recs = await db.all('library');
   const groups = lib.groupLibrary(recs);
   const w = await watchedMap();
   animeOv = (await db.get('meta', 'animeOv')) ?? {};
   const tiles = [];
-  for (const g of groups) {
+  const mine = groups.filter((g) => tabOf(g.isTv, animeOv[g.key] === true) === libTab);
+  tiles.push(...await tilesWithSeries(mine, 'L', async (g) => {
     const isAnime = animeOv[g.key] === true; // files on this phone have no anime flag, only the manual one
-    if (tabOf(g.isTv, isAnime) !== libTab) continue;
     const url = await posterFor(g);
     const st = groupStatus(g.items.map((i) => w.get(i.wkey) ?? 0));
-    tiles.push(`<div class="tile"><div class="tl" data-info="L:${esc(g.key)}" role="button" tabindex="0">${posterBox(url, g.title)}
+    return `<div class="tile"><div class="tl" data-info="L:${esc(g.key)}" role="button" tabindex="0">${posterBox(url, g.title)}
       <div class="t">${esc(g.title)}<small>${g.year ?? (g.isTv ? 'Series' : '')}</small></div></div>
       <span class="badge">${g.isTv ? `${g.items.length} ep` : ''}</span>
       ${statusChip(st)}
-      ${kebab(statusActions(st, `data-gw="${esc(g.key)}"`).concat(animeAction(isAnime, `data-ga="${esc(g.key)}"`)))}</div>`);
-  }
+      ${kebab(statusActions(st, `data-gw="${esc(g.key)}"`).concat(animeAction(isAnime, `data-ga="${esc(g.key)}"`)))}</div>`;
+  }));
 
   // Everything the desktop apps published, as ONE grid like the app: a series is a single tile.
   const devices = (await db.get('meta', 'desktopLibrary')) ?? [];
@@ -143,19 +201,19 @@ async function vLibrary() {
   const dtiles = [];
   const counts = { movies: 0, series: 0, anime: 0 };
   for (const g of dg) counts[tabOf(g.isTv, g.anime = animeOv[g.gk] ?? g.items.some((i) => i.anime === true))]++;
-  for (const g of dg) {
-    if (tabOf(g.isTv, g.anime) !== libTab) continue;
+  const dmine = dg.filter((g) => tabOf(g.isTv, g.anime) === libTab);
+  dtiles.push(...await tilesWithSeries(dmine, 'D', async (g) => {
     const url = await posterFor(g);
     const st = groupStatus(g.items.map((i) => w.get(i.watchKey) ?? 0));
     const seasons = g.isTv ? new Set(g.items.map((i) => i.season ?? 0)).size : 0;
     const quality = !g.isTv ? (g.items.find((i) => i.quality)?.quality ?? '') : '';
     const cap = g.isTv ? `${g.items.length} episode${g.items.length === 1 ? '' : 's'}` : (g.year ?? '');
-    dtiles.push(`<div class="tile" data-t="${esc(g.title.toLowerCase())}"><div class="tl" data-info="D:${esc(g.gk)}" role="button" tabindex="0">${posterBox(url, g.title)}
+    return `<div class="tile" data-t="${esc(g.title.toLowerCase())}"><div class="tl" data-info="D:${esc(g.gk)}" role="button" tabindex="0">${posterBox(url, g.title)}
       <div class="t">${esc(g.title)}<small>${esc(cap)}</small></div></div>
       <span class="badge">${g.isTv ? `S${seasons}` : esc(quality)}</span>
       ${statusChip(st)}
-      ${kebab(statusActions(st, `data-dg="${esc(g.gk)}"`).concat(animeAction(g.anime, `data-da="${esc(g.gk)}"`)))}</div>`);
-  }
+      ${kebab(statusActions(st, `data-dg="${esc(g.gk)}"`).concat(animeAction(g.anime, `data-da="${esc(g.gk)}"`)))}</div>`;
+  }));
   const tabs = `<div class="tabs">${[['movies', 'Movies'], ['series', 'Series'], ['anime', 'Anime']]
     .map(([k, l]) => `<button class="${libTab === k ? 'on' : ''}" data-tab="${k}">${l}${devices.length ? ` <small>${counts[k]}</small>` : ''}</button>`).join('')}</div>`;
   const desk = devices.length
@@ -221,7 +279,6 @@ async function vWishlist() {
   ${rows || '<p class="mut">Nothing on your wishlist yet. Tap "Add title" to start tracking something.</p>'}
   <dialog id="wd"><form method="dialog" id="wf"><h2 style="margin-top:0">Add to wishlist</h2>
   <div class="searchbox">${icon('search', 18)}<input name="t" id="wt" placeholder="Title" autocomplete="off" required></div>
-  <input name="y" id="wy" placeholder="Year (optional)" inputmode="numeric">
   <div id="wsug"></div><div class="sw end"><button type="button" class="sec" id="wc">Cancel</button><button>Add</button></div></form></dialog></main>`;
 }
 
@@ -248,9 +305,18 @@ async function vProfile() {
   <button class="bad" id="so">Sign out</button></main>`;
 }
 
+// Where the desktop and Android apps are published (GitHub Releases).
+const RELEASES = 'https://github.com/Keagenbr/reelshelf_app/releases';
+
 async function vSettings() {
   return `<header><h1>Settings</h1></header><main>
   <a class="row nav-row" href="#/profile">${icon('user', 22)}<div class="sp"><b>Profile and link sources</b><small>Account, region, your sites, AniList, password</small></div>${icon('chevron', 20)}</a>
+  <div class="card"><h2 style="margin-top:0">Get the apps</h2><p class="mut">Same library and wishlist, with downloads on the desktop.</p>
+  <div class="dl">
+    <a class="btn" href="${RELEASES}/latest/download/Reelshelf-windows.zip" rel="noopener">${icon('download', 16)} Windows</a>
+    <a class="btn" href="${RELEASES}/latest/download/Reelshelf-linux.tar.gz" rel="noopener">${icon('download', 16)} Linux</a>
+    <a class="btn" href="${RELEASES}/latest/download/Reelshelf-android.apk" rel="noopener">${icon('download', 16)} Android</a>
+  </div><p class="mut"><a href="${RELEASES}" rel="noopener">All versions</a></p></div>
   <div class="card"><h2 style="margin-top:0">Add videos</h2><p class="mut">${(await db.all('library')).length} video(s) on this device. Pick files or a folder and they are matched to posters automatically.</p>
   ${lib.hasFolderPicker() ? '<button id="pf">Pick a folder</button> ' : ''}<button class="sec" id="pv">Pick files</button>
   <p class="mut">${lib.hasFolderPicker() ? 'This browser can remember files between visits (you re-confirm access once per visit).' : 'This browser cannot remember files after you close the page; you will be asked to re-select them. Use Chrome or Edge to avoid that.'}</p>
@@ -359,6 +425,11 @@ function bindLibraryList() {
     el.onclick = open;
     el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
   });
+  document.querySelectorAll('[data-series]').forEach((el) => {
+    const open = () => openSeries(el.dataset.series);
+    el.onclick = open;
+    el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
+  });
   // Tabs.
   document.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { libTab = b.dataset.tab; render(); });
   // Move a title in or out of Anime (kept on this phone; the desktop app has its own switch).
@@ -383,6 +454,14 @@ function bindLibraryList() {
       posterTried.add(g.key);
       await fetchPoster(g);
       if (await posterFor(g)) got++;
+    }
+    // Find which movie series each film belongs to (one small lookup each, remembered), so series can be grouped.
+    for (const g of all) {
+      if (g.isTv) continue;
+      try {
+        const m = await tmdb.cachedMatch(g.title, g.year, false);
+        if (m && (await tmdb.cachedCollection(m.id)) === undefined) { await tmdb.collectionOf(m.id); got++; }
+      } catch { /* offline: try again next time */ }
     }
     if (got && location.hash.startsWith('#/library')) render();
   })();
@@ -424,29 +503,58 @@ function bindWishlist() {
   const dlg = document.getElementById('wd');
   const sug = document.getElementById('wsug');
   let timer = null, seq = 0;
-  // Suggestions: trending when empty (Recommended), live search results while typing.
+  let picked = null; // the suggestion the person tapped (keeps its year without a year box)
+  const wt = document.getElementById('wt');
+  const row = (r, i, cls = '') => `<button type="button" class="sug ${cls}" data-i="${i}">
+    ${r.posterPath ? `<img src="https://image.tmdb.org/t/p/w92${r.posterPath}" alt="" loading="lazy">` : `<span class="ph" style="background:${tintOf(r.title)}">${icon('film', 16)}</span>`}
+    <span><b>${esc(r.title)}</b><small>${r.isTv ? 'Series' : 'Movie'}${r.year ? ` · ${r.year}` : ''}</small></span></button>`;
+  // Draws the result list. [fr] is the movie series (release order) found for the search, if any.
+  function draw(q, list, fr) {
+    const shown = []; // every clickable row, in order, so a tap can find its item
+    const add = (r, cls) => { shown.push(r); return row(r, shown.length - 1, cls); };
+    let html = '';
+    if (fr && fr.parts.length > 1) {
+      html += `<p class="mut">${esc(fr.name)} · release order <button type="button" class="sm" id="wall">Add all ${fr.parts.length}</button></p>`
+        + fr.parts.map((r) => add(r)).join('');
+      const ids = new Set(fr.parts.map((r) => r.id));
+      list = list.filter((r) => r.isTv || !ids.has(r.id));
+      if (list.length) html += '<p class="mut">More results</p>';
+    } else if (list.length) html += `<p class="mut">${q.length < 2 ? 'Recommended' : 'Results'}</p>`;
+    html += list.map((r) => add(r)).join('');
+    sug.innerHTML = html || (q.length >= 2 ? '<p class="mut">No matches.</p>' : '');
+    sug.onclick = (ev) => {
+      if (ev.target.closest('#wall')) { // one tap adds the whole series
+        (async () => { for (const r of fr.parts) await sync.addWish(db, r.title, r.year); scheduleSync(); render(); })();
+        return;
+      }
+      const b = ev.target.closest('.sug'); if (!b) return;
+      picked = shown[+b.dataset.i]; wt.value = picked.title;
+    };
+  }
+  // Suggestions: trending when empty, live results while typing. Only the newest search may draw.
   async function suggest(q) {
     const my = ++seq;
+    sug.setAttribute('aria-busy', 'true');
     try {
       const list = q.length < 2 ? await tmdb.trending() : await tmdb.searchMulti(q);
       if (my !== seq) return; // a newer search replaced this one
-      sug.innerHTML = list.length ? `<p class="mut">${q.length < 2 ? 'Recommended' : 'Results'}</p>` + list.map((r, i) => `<button type="button" class="sug" data-i="${i}">
-        ${r.posterPath ? `<img src="https://image.tmdb.org/t/p/w92${r.posterPath}" alt="" loading="lazy">` : `<span class="ph" style="background:${tintOf(r.title)}">${icon('film', 16)}</span>`}
-        <span><b>${esc(r.title)}</b><small>${r.isTv ? 'Series' : 'Movie'}${r.year ? ` · ${r.year}` : ''}</small></span></button>`).join('') : '';
-      sug.onclick = (ev) => {
-        const b = ev.target.closest('.sug'); if (!b) return;
-        const r = list[+b.dataset.i];
-        document.getElementById('wt').value = r.title; document.getElementById('wy').value = r.year ?? '';
-      };
-    } catch { sug.innerHTML = ''; } // no key and not signed in, or offline: plain fields still work
+      draw(q, list, null);
+      if (q.length >= 2) { // sequels come in a moment later, so the first results are not delayed
+        const fr = await tmdb.franchise(list);
+        if (my === seq && fr) draw(q, list, fr);
+      }
+    } catch (e) {
+      if (my === seq) sug.innerHTML = `<p class="mut">Search unavailable (${esc(e.message)}). You can still type a title and press Add.</p>`;
+    } finally { if (my === seq) sug.removeAttribute('aria-busy'); }
   }
-  document.getElementById('wadd').onclick = () => { dlg.showModal(); document.getElementById('wt').focus(); suggest(''); };
+  document.getElementById('wadd').onclick = () => { picked = null; dlg.showModal(); wt.focus(); suggest(''); };
   document.getElementById('wc').onclick = () => dlg.close();
-  document.getElementById('wt').oninput = (e) => { clearTimeout(timer); timer = setTimeout(() => suggest(e.target.value.trim()), 300); };
+  wt.oninput = (e) => { picked = null; clearTimeout(timer); timer = setTimeout(() => suggest(e.target.value.trim()), 200); };
   document.getElementById('wf').onsubmit = async (ev) => {
     const f = new FormData(ev.target);
-    const y = parseInt(f.get('y'), 10);
-    await sync.addWish(db, f.get('t'), Number.isFinite(y) ? y : null); scheduleSync(); render();
+    const t = String(f.get('t')).trim();
+    // The year comes from the tapped suggestion when the title is still the same.
+    await sync.addWish(db, t, picked && picked.title === t ? picked.year : null); scheduleSync(); render();
   };
   // Thumbnails for the rows, filled in one by one (cached for offline).
   (async () => {

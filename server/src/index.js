@@ -579,6 +579,7 @@ const TMDB_ALLOWED = [
   /^(movie|tv)\/\d{1,9}$/,
   /^(movie|tv)\/\d{1,9}\/(images|videos|watch\/providers)$/,
   /^tv\/\d{1,9}\/season\/\d{1,3}$/,
+  /^collection\/\d{1,9}$/, // a movie series (all its films), for sequels in release order
 ];
 async function tmdbProxy(request, env, url) {
   await authenticate(request, env);

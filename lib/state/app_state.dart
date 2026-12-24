@@ -147,6 +147,99 @@ class AppState extends ChangeNotifier {
       if (custom != null) i.posterLocal = custom;
     }
     groups = _buildGroups(items);
+    unawaited(_loadCollections()); // movie-series grouping fills in as lookups finish
+  }
+
+  // ---- Movie series (TMDB collections) ----
+  // Films that belong to the same series are shown as ONE tile in the library.
+  final Map<int, MovieCollection> _colByMovie = {}; // film's TMDB id -> its series (only films that have one)
+  final Set<int> _colChecked = {}; // films already looked up this session
+  bool _colBusy = false;
+
+  /// The series this movie group belongs to, or null (also null until the lookup has finished).
+  MovieCollection? collectionOfGroup(TitleGroup g) {
+    if (g.kind != MediaKind.movie) return null;
+    final id = g.items.first.tmdbId;
+    return id == null ? null : _colByMovie[id];
+  }
+
+  Future<void> _loadCollections() async {
+    if (_colBusy) return;
+    _colBusy = true;
+    var changed = false;
+    try {
+      for (final g in List<TitleGroup>.of(groups)) {
+        if (g.kind != MediaKind.movie) continue;
+        final id = g.items.first.tmdbId;
+        if (id == null || _colChecked.contains(id)) continue;
+        final cached = await db.cacheGet('col:$id');
+        MovieCollection? c;
+        if (cached != null) {
+          final d = jsonDecode(cached) as Map<String, dynamic>;
+          if (d['id'] != null) c = MovieCollection(d['id'] as int, (d['name'] as String?) ?? '');
+        } else if (_canUseTmdb) {
+          try {
+            c = await tmdb.collectionOfMovie(settings.tmdbKey, id);
+            // "none" is stored too, so a standalone film is not asked about again.
+            await db.cachePut('col:$id', jsonEncode(c == null ? {'none': 1} : {'id': c.id, 'name': c.name}));
+          } catch (_) {
+            continue; // offline: try again next time
+          }
+        } else {
+          continue;
+        }
+        _colChecked.add(id);
+        if (c != null) { _colByMovie[id] = c; changed = true; }
+      }
+    } finally {
+      _colBusy = false;
+    }
+    if (changed) notifyListeners();
+  }
+
+  /// The films of a series in release order (cached).
+  Future<List<TmdbSuggestion>> collectionPartsOf(int collectionId) async {
+    final key = 'colp:$collectionId';
+    final cached = await db.cacheGet(key);
+    if (cached != null) return [for (final e in jsonDecode(cached) as List) _sugFromJson(e as Map<String, dynamic>)];
+    if (!_canUseTmdb) return const [];
+    try {
+      final parts = await tmdb.collectionParts(settings.tmdbKey, collectionId);
+      if (parts.isNotEmpty) await db.cachePut(key, jsonEncode([for (final p in parts) _sugToJson(p)]));
+      return parts;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Map<String, Object?> _sugToJson(TmdbSuggestion s) =>
+      {'id': s.id, 'title': s.title, 'year': s.year, 'poster': s.posterPath, 'date': s.releaseDate};
+  TmdbSuggestion _sugFromJson(Map<String, dynamic> j) => TmdbSuggestion(
+      id: j['id'] as int, title: j['title'] as String, year: j['year'] as int?, posterPath: j['poster'] as String?,
+      isTv: false, releaseDate: j['date'] as String?);
+
+  /// For live search: if one of the top movie hits belongs to a series, that series in release order.
+  Future<({String name, List<TmdbSuggestion> parts})?> franchiseFor(List<TmdbSuggestion> hits) async {
+    if (!_canUseTmdb) return null;
+    for (final h in hits.where((x) => !x.isTv).take(3)) {
+      try {
+        final cached = await db.cacheGet('col:${h.id}');
+        MovieCollection? c;
+        if (cached != null) {
+          final d = jsonDecode(cached) as Map<String, dynamic>;
+          if (d['id'] != null) c = MovieCollection(d['id'] as int, (d['name'] as String?) ?? '');
+        } else {
+          c = await tmdb.collectionOfMovie(settings.tmdbKey, h.id);
+          await db.cachePut('col:${h.id}', jsonEncode(c == null ? {'none': 1} : {'id': c.id, 'name': c.name}));
+        }
+        if (c == null) continue;
+        final parts = await collectionPartsOf(c.id);
+        if (parts.length > 1) return (name: c.name, parts: parts);
+      } catch (_) {
+        // try the next hit
+      }
+    }
+    return null;
   }
 
   Future<void> _reload() async {

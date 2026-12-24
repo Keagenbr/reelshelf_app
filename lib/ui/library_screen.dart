@@ -7,6 +7,7 @@ import '../core/models.dart';
 import '../state/app_state.dart';
 import 'details_screen.dart';
 import 'poster_tile.dart';
+import 'series_tile.dart';
 import 'theme.dart';
 
 class LibraryScreen extends StatefulWidget {
@@ -43,6 +44,25 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
     final shown = app.groups.where(_matches).toList();
+
+    // Films of the same movie series become ONE entry (a SeriesEntry); everything else stays a TitleGroup.
+    final byCol = <int, List<TitleGroup>>{};
+    for (final g in shown) {
+      final c = app.collectionOfGroup(g);
+      if (c != null) byCol.putIfAbsent(c.id, () => []).add(g);
+    }
+    final entries = <Object>[];
+    final done = <int>{};
+    for (final g in shown) {
+      final c = app.collectionOfGroup(g);
+      if (c == null || byCol[c.id]!.length < 2) {
+        entries.add(g);
+      } else if (done.add(c.id)) {
+        // Oldest film first inside the series.
+        final members = byCol[c.id]!..sort((a, b) => (a.year ?? 9999).compareTo(b.year ?? 9999));
+        entries.add(SeriesEntry(c, members));
+      }
+    }
 
     return CustomScrollView(
       slivers: [
@@ -127,7 +147,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
         ],
         // Empty state or the poster grid.
-        if (app.ready && shown.isEmpty)
+        if (app.ready && entries.isEmpty)
           const SliverFillRemaining(
             hasScrollBody: false,
             child: Center(
@@ -153,13 +173,18 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 childAspectRatio: 0.52,
               ),
               delegate: SliverChildBuilderDelegate(
-                (context, i) => PosterTile(
-                  group: shown[i],
-                  onTap: () => _open(shown[i]),
-                  // Hover menu: mark the whole title (every episode of a series) watched or unwatched.
-                  onSetStatus: (s) => app.setGroupStatus(shown[i], s),
-                ),
-                childCount: shown.length,
+                (context, i) {
+                  final e = entries[i];
+                  if (e is SeriesEntry) return SeriesTile(entry: e);
+                  final g = e as TitleGroup;
+                  return PosterTile(
+                    group: g,
+                    onTap: () => _open(g),
+                    // Hover menu: mark the whole title (every episode of a series) watched or unwatched.
+                    onSetStatus: (s) => app.setGroupStatus(g, s),
+                  );
+                },
+                childCount: entries.length,
               ),
             ),
           ),

@@ -28,9 +28,52 @@ export function makeTmdb(db, getKey, fetchImpl = (...a) => fetch(...a), proxyGet
     return { id: r.id, title: r[titleKey], year: y || null, posterPath: r.poster_path ?? null, confidence: conf, needsReview: conf < 0.75 };
   }
 
+  const matchKey = (title, year, isTv) => `${isTv ? 'tv' : 'movie'}:${normalizeTitle(title)}:${year ?? ''}`;
+  // Cached answers only (no network), so the library can group quickly while drawing.
+  const cachedMatch = async (title, year, isTv) => (await db.get('tmdb', matchKey(title, year, isTv)))?.value;
+  const cachedCollection = async (movieId) => (await db.get('tmdb', `col:${movieId}`))?.value; // undefined = not looked up yet
+
+  // Which movie series (TMDB "collection") does a film belong to? null when it stands alone.
+  async function collectionOf(movieId) {
+    const ck = `col:${movieId}`;
+    const cached = await db.get('tmdb', ck);
+    if (cached) return cached.value;
+    const d = await get(`/movie/${movieId}`, {});
+    const c = d.belongs_to_collection;
+    const value = c ? { id: c.id, name: c.name } : null;
+    await db.put('tmdb', ck, { value, at: Date.now() });
+    return value;
+  }
+
+  // Every film of a series, oldest release first (films without a date go last).
+  async function collectionParts(collectionId) {
+    const ck = `colp:${collectionId}`;
+    const cached = await db.get('tmdb', ck);
+    if (cached) return cached.value;
+    const d = await get(`/collection/${collectionId}`, {});
+    const parts = (d.parts ?? []).map((r) => ({
+      id: r.id, isTv: false, title: r.title ?? '', date: r.release_date ?? '',
+      year: parseInt((r.release_date ?? '').slice(0, 4), 10) || null, posterPath: r.poster_path ?? null,
+    })).filter((x) => x.title).sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
+    const value = { name: d.name ?? '', parts };
+    await db.put('tmdb', ck, { value, at: Date.now() });
+    return value;
+  }
+
+  // For search results: if one of the top movie hits belongs to a series, return that series in release order.
+  async function franchise(list) {
+    for (const r of list.filter((x) => !x.isTv).slice(0, 3)) {
+      try {
+        const c = await collectionOf(r.id);
+        if (c) return { ...(await collectionParts(c.id)), id: c.id };
+      } catch { /* try the next hit */ }
+    }
+    return null;
+  }
+
   // Match a library/wishlist title. Cached by type:title:year so repeat views work offline.
   async function match(title, year, isTv) {
-    const ck = `${isTv ? 'tv' : 'movie'}:${normalizeTitle(title)}:${year ?? ''}`;
+    const ck = matchKey(title, year, isTv);
     const cached = await db.get('tmdb', ck);
     if (cached) return cached.value;
     const json = isTv
@@ -95,5 +138,5 @@ export function makeTmdb(db, getKey, fetchImpl = (...a) => fetch(...a), proxyGet
     return value;
   }
 
-  return { match, availability, posterBlob, searchMulti, trending, info };
+  return { match, cachedMatch, cachedCollection, collectionOf, collectionParts, franchise, availability, posterBlob, searchMulti, trending, info };
 }

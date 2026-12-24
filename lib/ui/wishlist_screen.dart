@@ -114,10 +114,17 @@ class WishlistScreen extends StatelessWidget {
     final app = context.read<AppState>();
     final title = TextEditingController();
     final year = TextEditingController();
-    final ok = await showDialog<bool>(
+    final all = <TmdbSuggestion>[]; // filled when the person taps "Add all" on a movie series
+    final ok = await showDialog<Object>(
       context: context,
-      builder: (ctx) => _AddWishDialog(title: title, year: year, app: app),
+      builder: (ctx) => _AddWishDialog(title: title, year: year, app: app, addAll: all),
     );
+    if (ok == 'all') {
+      for (final f in all) {
+        await app.addWish(f.title, f.year);
+      }
+      return;
+    }
     if (ok == true && title.text.trim().isNotEmpty) {
       await app.addWish(title.text.trim(), int.tryParse(year.text.trim()));
     }
@@ -125,7 +132,8 @@ class WishlistScreen extends StatelessWidget {
 }
 
 class _AddWishDialog extends StatefulWidget {
-  const _AddWishDialog({required this.title, required this.year, required this.app});
+  const _AddWishDialog({required this.title, required this.year, required this.app, required this.addAll});
+  final List<TmdbSuggestion> addAll; // out: the series to add when "Add all" is tapped
   final TextEditingController title;
   final TextEditingController year;
   final AppState app;
@@ -136,6 +144,9 @@ class _AddWishDialog extends StatefulWidget {
 
 class _AddWishDialogState extends State<_AddWishDialog> {
   List<TmdbSuggestion> _results = [];
+  String? _seriesName; // set when the search found a movie series
+  List<TmdbSuggestion> _series = []; // that series in release order
+  int _seq = 0; // numbers each search so only the newest may show its results
   bool _loading = false;
   Timer? _debounce; // waits for a pause in typing so we do not call TMDB on every key
 
@@ -152,6 +163,7 @@ class _AddWishDialogState extends State<_AddWishDialog> {
   }
 
   void _typed(String v) {
+    widget.year.clear(); // typing again means the tapped suggestion no longer applies
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 300), () => _run(v.trim()));
   }
@@ -159,18 +171,49 @@ class _AddWishDialogState extends State<_AddWishDialog> {
   Future<void> _run(String q) async {
     final app = widget.app;
     if (!app.tmdbReady) return; // no key or offline: plain fields still work
+    final my = ++_seq;
     setState(() => _loading = true);
     try {
       final key = app.settings.tmdbKey;
       final r = q.length < 2 ? await app.tmdb.trending(key) : await app.tmdb.searchMulti(key, q);
-      if (!mounted || (widget.title.text.trim() != q && q.isNotEmpty)) return; // a newer search replaced this one
-      setState(() => _results = r.take(8).toList());
+      if (!mounted || my != _seq) return; // a newer search replaced this one
+      setState(() {
+        _results = r.take(8).toList();
+        _seriesName = null;
+        _series = [];
+      });
+      // Sequels arrive a moment later so the first results are not delayed.
+      if (q.length >= 2) {
+        final fr = await app.franchiseFor(r);
+        if (!mounted || my != _seq) return;
+        if (fr != null) setState(() { _seriesName = fr.name; _series = fr.parts; });
+      }
     } catch (_) {
-      if (mounted) setState(() => _results = []);
+      if (mounted && my == _seq) setState(() => _results = []);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && my == _seq) setState(() => _loading = false);
     }
   }
+
+  // One tappable result row: poster, title, type and year. Tapping fills in the title (and its year).
+  Widget _row(TmdbSuggestion s) => ListTile(
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+        leading: ClipRRect(
+          borderRadius: BorderRadius.circular(4),
+          child: s.posterPath == null
+              ? Container(width: 32, height: 48, color: tintFor(s.title))
+              : Image.network('https://image.tmdb.org/t/p/w92${s.posterPath}',
+                  width: 32, height: 48, fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => Container(width: 32, height: 48, color: tintFor(s.title))),
+        ),
+        title: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: Text('${s.isTv ? 'Series' : 'Movie'}${s.year != null ? ' · ${s.year}' : ''}'),
+        onTap: () => setState(() {
+          widget.title.text = s.title;
+          widget.year.text = s.year?.toString() ?? ''; // kept without a visible year box
+        }),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -189,11 +232,6 @@ class _AddWishDialogState extends State<_AddWishDialog> {
               onChanged: _typed,
               decoration: const InputDecoration(labelText: 'Title', prefixIcon: Icon(AppIcons.search)),
             ),
-            TextField(
-              controller: widget.year,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Year (optional)'),
-            ),
             if (_results.isNotEmpty) ...[
               const SizedBox(height: 12),
               Row(children: [
@@ -209,26 +247,29 @@ class _AddWishDialogState extends State<_AddWishDialog> {
                 child: ListView(
                   shrinkWrap: true,
                   children: [
-                    for (final s in _results)
-                      ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: ClipRRect(
-                          borderRadius: BorderRadius.circular(4),
-                          child: s.posterPath == null
-                              ? Container(width: 32, height: 48, color: tintFor(s.title))
-                              : Image.network('https://image.tmdb.org/t/p/w92${s.posterPath}',
-                                  width: 32, height: 48, fit: BoxFit.cover,
-                                  errorBuilder: (_, __, ___) => Container(width: 32, height: 48, color: tintFor(s.title))),
-                        ),
-                        title: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                        subtitle: Text('${s.isTv ? 'Series' : 'Movie'}${s.year != null ? ' · ${s.year}' : ''}'),
-                        // Tapping a suggestion fills in the title and year.
-                        onTap: () => setState(() {
-                          widget.title.text = s.title;
-                          widget.year.text = s.year?.toString() ?? '';
-                        }),
+                    if (_series.length > 1) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4, bottom: 2),
+                        child: Row(children: [
+                          Expanded(child: Text('$_seriesName · release order', style: const TextStyle(color: Palette.muted))),
+                          TextButton(
+                            onPressed: () {
+                              widget.addAll.addAll(_series);
+                              Navigator.pop(context, 'all');
+                            },
+                            child: Text('Add all ${_series.length}'),
+                          ),
+                        ]),
                       ),
+                      for (final s in _series) _row(s),
+                      if (_results.any((r) => r.isTv || !_series.any((p) => p.id == r.id)))
+                        const Padding(
+                          padding: EdgeInsets.only(top: 8),
+                          child: Text('More results', style: TextStyle(color: Palette.muted)),
+                        ),
+                    ],
+                    for (final s in _results)
+                      if (_series.isEmpty || s.isTv || !_series.any((p) => p.id == s.id)) _row(s),
                   ],
                 ),
               ),
