@@ -20,6 +20,7 @@ import '../core/user_profile.dart';
 import '../data/api_client.dart';
 import '../data/database.dart';
 import '../data/tmdb_client.dart';
+import '../services/anilist_service.dart';
 import '../services/android_access.dart';
 import '../services/metadata_service.dart';
 import '../services/poster_service.dart';
@@ -148,6 +149,38 @@ class AppState extends ChangeNotifier {
     }
     groups = _buildGroups(items);
     unawaited(_loadCollections()); // movie-series grouping fills in as lookups finish
+  }
+
+  // ---- AniList (runs on this device) ----
+
+  /// Two-way sync of anime watch status with AniList, using the token saved on this device.
+  Future<AniSyncResult> syncAniList(String token, int aniUserId) async {
+    final files = [
+      for (final g in groups)
+        if (g.isAnime)
+          for (final i in g.items)
+            AniLocalFile(
+              title: i.title,
+              year: i.year,
+              season: i.kind == MediaKind.episode ? (i.season ?? 1) : null,
+              episode: i.episode,
+              watchKey: watchKey(i),
+            ),
+    ];
+    final units = buildAniUnits(files);
+    return runAniListSync(
+      token: token,
+      aniUserId: aniUserId,
+      units: units,
+      watched: {for (final f in _watched.values) f.key: AniStatus(f.status, f.updatedAt)},
+      writeWatched: (list) async {
+        final flags = [for (final w in list) WatchedFlag(w.key, false, w.updatedAt, status: w.status)];
+        for (final f in flags) { _watched[f.key] = f; }
+        await db.saveWatched(flags);
+        _scheduleSync(); // share the pulled statuses with the server and other devices
+        await _reload();
+      },
+    );
   }
 
   // ---- Movie series (TMDB collections) ----

@@ -1,7 +1,7 @@
 // Landing page for AniList's login. AniList redirects here with #access_token=... in the address.
-// We hand that token to our own server (using the session saved by the web app) and leave.
+// The token is checked with AniList straight from this browser and kept on this device only.
 import { IdbStore } from './db.js';
-import { makeApi } from './api.js';
+import { gql, VIEWER_QUERY } from './anilist.js';
 
 const msg = document.getElementById('m');
 try {
@@ -9,13 +9,16 @@ try {
   const aniToken = params.get('access_token');
   if (!aniToken) throw new Error('AniList did not send a token. Try connecting again from Profile.');
   history.replaceState(null, '', location.pathname); // do not leave the token in the address bar
+  const viewer = (await gql(aniToken, VIEWER_QUERY)).Viewer;
   const db = new IdbStore();
-  const session = await db.get('meta', 'token');
-  if (!session) throw new Error('Sign in to Reelshelf first, then connect AniList from Profile.');
-  const api = makeApi({ getToken: () => session });
-  const r = await api.anilistConnect(aniToken);
-  msg.textContent = `Linked as ${r.name}. Opening your profile...`;
-  setTimeout(() => { location.href = '/#/profile'; }, 1200);
+  await db.put('meta', 'anilist', { token: aniToken, id: viewer.id, name: viewer.name, connectedAt: Date.now() });
+  msg.textContent = `Linked as ${viewer.name} on this device.`;
+  // Offer the token for the desktop / Android app (the page stays open so there is time to copy it).
+  const box = document.getElementById('t');
+  box.hidden = false;
+  document.getElementById('c').onclick = async () => {
+    try { await navigator.clipboard.writeText(aniToken); document.getElementById('c').textContent = 'Copied'; } catch { document.getElementById('c').textContent = 'Copy failed'; }
+  };
 } catch (e) {
   msg.textContent = e.message;
 }

@@ -2,6 +2,7 @@
 import { IdbStore } from './db.js';
 import { makeApi, ApiError } from './api.js';
 import { makeTmdb } from './tmdb.js';
+import { buildUnits, runSync as runAniListSync } from './anilist.js';
 import { icon } from './icons.js';
 import { buildLink, validateSource, SEARCH_STYLES, composeSource } from './links.js';
 import { normalizeTitle } from './parser.js';
@@ -599,28 +600,39 @@ function bindWishlist() {
 async function bindAniList() {
   const box = document.getElementById('al');
   if (!box) return;
-  let st = { connected: false };
-  try { st = await api.anilist(); } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  // The AniList link lives on this device only: AniList is called from the browser, never from the server.
+  const link = await db.get('meta', 'anilist');
   const clientId = (await db.get('meta', 'anilistClientId')) ?? '';
   const redirect = `${location.origin}/anilist-link`;
-  box.innerHTML = st.connected
-    ? `<p>Linked as <b>${esc(st.name)}</b>. Anime watch history syncs both ways.</p><p class="ok" id="am"></p>
+  box.innerHTML = link
+    ? `<p>Linked as <b>${esc(link.name)}</b> on this device. Anime watch history syncs both ways.</p><p class="ok" id="am"></p>
        <button id="as">Sync now</button> <button class="sec" id="ad">Disconnect</button>`
-    : `<p class="mut">1. On anilist.co go to Settings → Developer → Create new client. Set its Redirect URL to:</p>
+    : `<p class="mut">1. On anilist.co go to Settings → Developer → Create new client. Set its Redirect URL to exactly this (copy it from here):</p>
        <input readonly value="${esc(redirect)}" onclick="this.select()">
        <p class="mut">2. Paste the Client ID it gives you, then connect.</p>
        <input id="ac" inputmode="numeric" placeholder="Client ID" value="${esc(clientId)}"><button id="ab">Connect AniList</button><p class="err" id="ae"></p>`;
   const $$ = (id) => document.getElementById(id);
-  if (st.connected) {
+  if (link) {
     $$('as').onclick = async () => {
       $$('am').textContent = 'Syncing...';
       try {
-        const r = await api.anilistSync();
-        $$('am').textContent = r.note ?? `Pulled ${r.pulled}, pushed ${r.pushed}${r.unmatchedCount ? `, ${r.unmatchedCount} not matched on AniList` : ''}.`;
+        // Anime from the desktop library lists, and the watch statuses this device already holds.
+        const devices = (await db.get('meta', 'desktopLibrary')) ?? [];
+        const units = buildUnits(devices.map((d) => d.items));
+        if (units.length === 0) { $$('am').textContent = 'No anime in your computer library list yet. Sync the desktop app first.'; return; }
+        const watched = new Map((await db.all('watched')).map((f) => [f.key, { status: f.status ?? (f.watched ? 1 : 0), updatedAt: f.updatedAt }]));
+        const r = await runAniListSync({
+          token: link.token, aniUserId: link.id, units, watched,
+          writeWatched: async (list) => { for (const w of list) await db.put('watched', w.key, { key: w.key, watched: w.status === 1, status: w.status, updatedAt: w.updatedAt }); },
+        });
+        $$('am').textContent = `Pulled ${r.pulled}, pushed ${r.pushed}${r.unmatchedCount ? `, ${r.unmatchedCount} not matched on AniList` : ''}.`;
         scheduleSync(0);
-      } catch (e) { $$('am').textContent = e.message; }
+      } catch (e) {
+        if (/connect AniList again/i.test(e.message)) await db.del('meta', 'anilist'); // the saved login expired
+        $$('am').textContent = e.message;
+      }
     };
-    $$('ad').onclick = async () => { await api.anilistDisconnect(); bindAniList(); };
+    $$('ad').onclick = async () => { await db.del('meta', 'anilist'); bindAniList(); };
   } else {
     $$('ab').onclick = async () => {
       const id = $$('ac').value.trim();

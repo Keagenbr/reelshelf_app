@@ -147,7 +147,7 @@ npx wrangler d1 execute reelshelf --remote --file=schema.sql
 npx wrangler deploy
 ```
 
-The first adds the tables (your computer's library list, the AniList link). The second publishes the new server and web app.
+The first adds the tables (your computer's library list). The second publishes the new server and web app.
 
 ## Android app and web app
 
@@ -178,7 +178,7 @@ A device can still use its own key (Settings), which is used instead of the serv
 ## Anime tab and AniList
 
 - The **Anime** tab holds titles TMDB lists as Animation with Japanese original language. Any title can be moved in or out: the "Count as anime" switch on its page (desktop) or its ⋮ menu (phone). Press Settings > Refresh cached data once so the existing library gets flagged.
-- **AniList two-way sync.** On anilist.co open Settings > Developer > Create new client and set its Redirect URL to `https://YOUR-SERVER/anilist-link`. In the web app open Profile > AniList, paste the Client ID and tap Connect. After that, "Sync AniList now" (web or desktop Profile) pulls your AniList progress and pushes newer local progress. The newest change wins per title. Only titles marked anime take part, and the desktop app must have synced its library list first.
+- **AniList two-way sync (runs on your device, not the server).** AniList blocks the shared Cloudflare server addresses, so the apps talk to AniList directly and the token never reaches your server. On anilist.co open Settings > Developer > Create new client and set its Redirect URL to exactly the address the web app shows in Profile > AniList (it is your site's address plus `/anilist-link`, for example `https://movie.example.com/anilist-link`). Paste the Client ID in the web app and tap Connect. For the desktop or Android app, tap Copy token on the page you land on and paste it into Profile > AniList there. "Sync AniList now" pulls your AniList progress and pushes newer local progress; the newest change wins per title. Only titles marked anime take part, and the desktop app must have synced its library list first. If you linked AniList with an older version, run `npx wrangler d1 execute reelshelf --remote --file=schema.sql` once: it deletes the old server-side token table.
 
 ## Episode names and live wishlist search
 

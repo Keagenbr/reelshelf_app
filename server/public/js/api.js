@@ -33,10 +33,6 @@ export function makeApi({ getToken, onUnauthorized, fetchImpl = (...a) => fetch(
     changePassword: (currentPassword, newPassword) => call('POST', '/auth/password', { currentPassword, newPassword, device }),
     library: () => call('GET', '/library'),
     tmdbGet: (path, params = {}) => call('GET', `/tmdb${path}?${new URLSearchParams(params)}`),
-    anilist: () => call('GET', '/anilist'),
-    anilistConnect: (token) => call('PUT', '/anilist', { token }),
-    anilistDisconnect: () => call('DELETE', '/anilist'),
-    anilistSync: () => call('POST', '/anilist/sync', {}),
     friendSources: (username) => call('GET', `/users/${encodeURIComponent(username)}/sources`),
   };
 }

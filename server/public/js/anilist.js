@@ -1,5 +1,6 @@
 // Two-way sync between the Reelshelf watch list and the user's AniList anime list.
-// Runs on the server so the AniList token never leaves it and the apps stay simple.
+// Runs in YOUR browser (and, ported to Dart, in the desktop/Android app), never on the server:
+// AniList blocks the shared Cloudflare Workers addresses, and this way the token stays on your device.
 //
 // How titles are matched: AniList lists every season as its own entry ("Show", "Show Season 2").
 // Reelshelf has one title with seasons. Both sides are reduced to a base title (season words

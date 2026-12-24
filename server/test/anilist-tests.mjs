@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import worker from '../src/index.js';
-import { baseOf, buildUnits, runSync } from '../src/anilist.js';
+import { baseOf, buildUnits, runSync } from '../public/js/anilist.js';
 import { makeD1 } from './d1shim.mjs';
 
 let passed = 0;
@@ -106,35 +106,9 @@ async function call(method, path, { body, token } = {}) {
 const su = await call('POST', '/auth/signup', { body: { username: 'aniuser', password: 'correct horse battery', inviteCode: 'FIRST-RUN-CODE-1234' } });
 const tok = su.data.token;
 
-await test('the AniList endpoints need a login and start disconnected', async () => {
-  assert.equal((await call('GET', '/anilist')).status, 401);
-  assert.deepEqual((await call('GET', '/anilist', { token: tok })).data, { connected: false, name: null });
-  assert.equal((await call('POST', '/anilist/sync', { token: tok })).status, 409);
-});
-
-await test('connect validates the token with AniList, then sync pulls into the watched list', async () => {
-  fakeAniList(); saved = [];
-  assert.equal((await call('PUT', '/anilist', { token: tok, body: { token: 'short' } })).status, 400);
-  const c = await call('PUT', '/anilist', { token: tok, body: { token: 'x'.repeat(40) } });
-  assert.equal(c.data.name, 'ani_user');
-  // The desktop publishes its library (one anime series with two episodes).
-  const put = await call('PUT', '/library', { token: tok, body: { deviceId: 'device-one-1', deviceName: 'PC', items: [
-    { title: 'Show A', season: 1, episode: 1, watchKey: 'tv:show a:1:1', file: 'a1.mkv', anime: true },
-    { title: 'Show A', season: 1, episode: 2, watchKey: 'tv:show a:1:2', file: 'a2.mkv', anime: true },
-  ] } });
-  assert.equal(put.status, 200);
-  entries = [{ mediaId: 1, status: 'COMPLETED', progress: 2, updatedAt: 1000, media: media(1, 'Show A', { episodes: 2 }) }];
-  const s = await call('POST', '/anilist/sync', { token: tok });
-  assert.equal(s.status, 200); assert.equal(s.data.pulled, 2);
-  const sync = await call('POST', '/sync', { token: tok, body: { since: 0, wishlist: [], watched: [] } });
-  const keys = (sync.data.watched ?? []).filter((w) => w.status === 1 || w.watched === true).map((w) => w.key).sort();
-  assert.deepEqual(keys, ['tv:show a:1:1', 'tv:show a:1:2']);
-  globalThis.fetch = realFetch;
-});
-
-await test('disconnect removes the stored token', async () => {
-  assert.equal((await call('DELETE', '/anilist', { token: tok })).data.connected, false);
-  assert.equal((await call('GET', '/anilist', { token: tok })).data.connected, false);
+await test('the server no longer handles AniList (it runs on the device, so no token is stored here)', async () => {
+  assert.equal((await call('GET', '/anilist', { token: tok })).status, 404);
+  assert.equal((await call('POST', '/anilist/sync', { token: tok })).status, 404);
 });
 
 await test('TMDB proxy: needs login, needs the server key, adds the key itself, allows only known paths', async () => {
