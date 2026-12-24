@@ -506,7 +506,7 @@ function bindWishlist() {
   let picked = null; // the suggestion the person tapped (keeps its year without a year box)
   const wt = document.getElementById('wt');
   const row = (r, i, cls = '') => `<button type="button" class="sug ${cls}" data-i="${i}">
-    ${r.posterPath ? `<img src="https://image.tmdb.org/t/p/w92${r.posterPath}" alt="" loading="lazy">` : `<span class="ph" style="background:${tintOf(r.title)}">${icon('film', 16)}</span>`}
+    ${r.posterPath ? `<img src="https://image.tmdb.org/t/p/w92${esc(r.posterPath)}" alt="" loading="lazy">` : `<span class="ph" style="background:${tintOf(r.title)}">${icon('film', 16)}</span>`}
     <span><b>${esc(r.title)}</b><small>${r.isTv ? 'Series' : 'Movie'}${r.year ? ` · ${r.year}` : ''}</small></span></button>`;
   // Draws the result list. [fr] is the movie series (release order) found for the search, if any.
   function draw(q, list, fr) {

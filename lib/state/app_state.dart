@@ -408,8 +408,6 @@ class AppState extends ChangeNotifier {
 
   Future<void> setWatched(LibraryItem item, bool watched) => _setStatusMany([item], watched ? 1 : 0);
 
-  Future<void> setGroupWatched(TitleGroup g, bool watched) => _setStatusMany(g.items, watched ? 1 : 0);
-
   /// Set To watch (2), Watching (3), Watched (1) or clear it (0) for a whole title.
   Future<void> setGroupStatus(TitleGroup g, int status) => _setStatusMany(g.items, status);
 
@@ -736,13 +734,6 @@ class AppState extends ChangeNotifier {
     } catch (_) {
       return const [];
     }
-  }
-
-  /// Rename every episode file of [g] to "Title - S01E02 - Episode name.ext". Returns how many were renamed.
-  /// Never overwrites a file; a file that cannot be renamed is skipped.
-  Future<int> renameEpisodesWithNames(TitleGroup g) async {
-    final plan = await planEpisodeRenames(g);
-    return applyEpisodeRenames(plan.renames);
   }
 
   /// Works out which files would be renamed (and why others are skipped) WITHOUT touching anything,
