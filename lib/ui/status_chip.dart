@@ -1,6 +1,7 @@
 // The small pill that shows a title's state on this device: an icon plus a word, so colour is never the only clue.
 
 import 'package:flutter/material.dart';
+import 'app_icons.dart';
 
 import '../core/download_models.dart';
 import 'theme.dart';
@@ -13,9 +14,9 @@ class BadgeStyle {
   final String label;
 
   static BadgeStyle of(TitleBadge b) => switch (b) {
-        TitleBadge.want => const BadgeStyle(Icons.bookmark_border_rounded, Palette.amber, 'Want to download'),
-        TitleBadge.downloading => const BadgeStyle(Icons.downloading_rounded, Palette.teal, 'Downloading'),
-        TitleBadge.downloaded => const BadgeStyle(Icons.check_circle_outline_rounded, Color(0xFF7BD88F), 'Downloaded'),
+        TitleBadge.want => const BadgeStyle(AppIcons.bookmark, Palette.amber, 'Want to download'),
+        TitleBadge.downloading => const BadgeStyle(AppIcons.download, Palette.teal, 'Downloading'),
+        TitleBadge.downloaded => const BadgeStyle(AppIcons.watched, Color(0xFF7BD88F), 'Downloaded'),
       };
 }
 

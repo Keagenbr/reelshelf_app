@@ -16,7 +16,7 @@ Future<String?> showRenameDialog(BuildContext context, TitleGroup group) async {
   final name = TextEditingController(text: group.title);
   final year = TextEditingController(text: group.year?.toString() ?? '');
   var renameFiles = false;
-  var lookUp = app.settings.useTmdb && !app.settings.offlineMode && app.settings.tmdbKey.isNotEmpty;
+  var lookUp = app.tmdbReady;
   final canLookUp = lookUp;
 
   final ok = await showDialog<bool>(

@@ -23,6 +23,9 @@ dependencies:
   connectivity_plus: ^6.0.3      # tells Wi-Fi from mobile data for the Wi-Fi-only rule
   app_links: ^6.3.0              # receives magnet links opened from other apps
   crypto: ^3.0.3                 # SHA-1 for the .torrent -> magnet conversion
+  lucide_icons_flutter: '>=1.1.0'  # Lucide outline icons (same family as the web app); used only through lib/ui/app_icons.dart
+  permission_handler: ^11.3.1    # asks for access to the phone's videos (Android)
+  open_filex: ^4.5.0             # opens a video in the phone's player (Android)
 
 dev_dependencies:
   flutter_test:

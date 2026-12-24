@@ -2,6 +2,7 @@
 import { IdbStore } from './db.js';
 import { makeApi, ApiError } from './api.js';
 import { makeTmdb } from './tmdb.js';
+import { icon } from './icons.js';
 import { buildLink, validateSource, SEARCH_STYLES, composeSource } from './links.js';
 import { normalizeTitle } from './parser.js';
 import * as lib from './library.js';
@@ -19,7 +20,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const toast = (msg) => { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 2500); };
 
 const api = makeApi({ getToken: () => token, onUnauthorized: () => signOut(false) });
-const tmdb = makeTmdb(db, () => tmdbKey);
+const tmdb = makeTmdb(db, () => tmdbKey, undefined, (p, q) => api.tmdbGet(p, q)); // falls back to the server's key
 
 // ---- Sign in state ----
 async function loadSession() {
@@ -56,11 +57,11 @@ async function render() {
   const [, route = 'library', arg] = location.hash.split('/');
   if (!token && route !== 'login') { location.hash = '#/login'; return; }
   if (token && route === 'login') { location.hash = '#/library'; return; } // already signed in
-  const views = { login: vLogin, library: vLibrary, title: vTitle, wishlist: vWishlist, profile: vProfile, settings: vSettings };
+  const views = { login: vLogin, library: vLibrary, title: vTitle, wishlist: vWishlist, profile: vProfile, settings: vSettings, scan: vScan };
   const fn = views[route] ?? vLibrary;
   const body = await fn(decodeURIComponent(arg ?? ''));
-  const nav = token ? `<nav>${[['library', '🎬 Library'], ['wishlist', '⭐ Wishlist'], ['profile', '🔗 Profile'], ['settings', '⚙ Settings']]
-    .map(([r, l]) => `<a href="#/${r}" class="${route === r || (route === 'title' && r === 'library') ? 'on' : ''}">${l}</a>`).join('')}</nav>` : '';
+  const nav = token ? `<nav>${[['library', 'grid', 'Library'], ['wishlist', 'bookmark', 'Wishlist'], ['scan', 'scan', 'Scan'], ['settings', 'sliders', 'Settings']]
+    .map(([r, ic, l]) => `<a href="#/${r}" class="${route === r || (route === 'title' && r === 'library') || (route === 'profile' && r === 'settings') ? 'on' : ''}">${icon(ic, 22)}<span>${l}</span></a>`).join('')}</nav>` : '';
   $app.innerHTML = body + nav;
   bind(route, arg);
 }
@@ -79,6 +80,12 @@ async function fetchPoster(g) {
     if (m?.posterPath) { await tmdb.posterBlob(g.key, m.posterPath); posterUrls.delete(g.key); }
   } catch { /* offline or no key: tile just stays plain */ }
 }
+// Poster placeholder: a stable dark tint per title with a film icon (same idea as the Flutter app).
+const TINTS = ['#5a4a1f', '#1f4d4a', '#2b3a67', '#5b2a3a', '#3d2b5e', '#4a2f1f'];
+const tintOf = (t) => TINTS[Math.abs([...String(t)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 0)) % TINTS.length];
+const posterBox = (url, title) => (url
+  ? `<div class="po" style="background-image:url(${url})"></div>`
+  : `<div class="po ph" style="background:${tintOf(title)}">${icon('film', 34)}</div>`);
 // key -> status: 0 none, 1 watched, 2 to watch, 3 watching (older records only have the yes/no flag).
 const watchedMap = async () => new Map((await db.all('watched')).map((w) => [w.key, w.status ?? (w.watched ? 1 : 0)]));
 // One status for a whole title from the status of each file.
@@ -89,19 +96,19 @@ function groupStatus(list) {
   return 0;
 }
 const STATUS_LABEL = { 1: 'Watched', 2: 'To watch', 3: 'Watching' };
-const STATUS_ICON = { 1: '✓', 2: '🔖', 3: '▶' };
+const STATUS_ICON = { 1: icon('checkCircle', 16), 2: icon('bookmark', 16), 3: icon('playCircle', 16) };
 // Small round chip at the bottom-right of a tile, and the menu entries for changing the status.
 const statusChip = (st) => (st ? `<span class="chk s${st}" title="${STATUS_LABEL[st]}">${STATUS_ICON[st]}</span>` : '');
-const statusActions = (st, attr) => [3, 2, 1].map((n) => ({ label: `${STATUS_ICON[n]} ${STATUS_LABEL[n]}${st === n ? '  ●' : ''}`, attrs: `${attr} data-s="${n}"` }))
-  .concat(st ? [{ label: '✕ Clear', attrs: `${attr} data-s="0"` }] : []);
+const statusActions = (st, attr) => [3, 2, 1].map((n) => ({ label: `${STATUS_ICON[n]}<span>${STATUS_LABEL[n]}</span>${st === n ? icon('check', 14) : ''}`, attrs: `${attr} data-s="${n}"` }))
+  .concat(st ? [{ label: `${icon('x', 16)}<span>Clear</span>`, attrs: `${attr} data-s="0"` }] : []);
 
 // Menu entry to move a title in or out of the Anime tab.
-const animeAction = (isAnime, attr) => [{ label: isAnime ? '↩ Not anime' : '🌸 Move to Anime', attrs: `${attr} data-a="${isAnime ? 0 : 1}"` }];
+const animeAction = (isAnime, attr) => [{ label: `${icon('sparkles', 16)}<span>${isAnime ? 'Not anime' : 'Move to Anime'}</span>`, attrs: `${attr} data-a="${isAnime ? 0 : 1}"` }];
 const tabOf = (isTv, anime) => (anime ? 'anime' : isTv ? 'series' : 'movies');
 
 // ================= Screens =================
 async function vLogin() {
-  return `<div class="center"><h1>🎬 Reelshelf</h1><p class="mut">Private library, wishlist and watched list.</p>
+  return `<div class="center"><h1 class="brand">${icon('film', 26)} Reelshelf</h1><p class="mut">Private library, wishlist and watched list.</p>
   <form id="f"><label>Username</label><input name="u" autocomplete="username" required minlength="3">
   <label>Password</label><input name="p" type="password" autocomplete="current-password" required>
   <div id="inv" hidden><label>Invite code (or the bootstrap code for the very first account)</label><input name="c"></div>
@@ -109,8 +116,8 @@ async function vLogin() {
 }
 
 // The small three-dot menu used on tiles and rows. [actions] is a list of {label, attrs}.
-const kebab = (actions, inline = false) => `<details class="kebab${inline ? ' inline' : ''}"><summary aria-label="More">⋮</summary><div class="pop">${
-  actions.map((a) => `<button ${a.attrs}>${esc(a.label)}</button>`).join('')}</div></details>`;
+const kebab = (actions, inline = false) => `<details class="kebab${inline ? ' inline' : ''}"><summary aria-label="More">${icon("more", 18)}</summary><div class="pop">${
+  actions.map((a) => `<button ${a.attrs}>${a.label}</button>`).join('')}</div></details>`;
 
 async function vLibrary() {
   const recs = await db.all('library');
@@ -123,7 +130,7 @@ async function vLibrary() {
     if (tabOf(g.isTv, isAnime) !== libTab) continue;
     const url = await posterFor(g);
     const st = groupStatus(g.items.map((i) => w.get(i.wkey) ?? 0));
-    tiles.push(`<div class="tile"><a class="tl" href="#/title/${encodeURIComponent(g.key)}"><div class="po" style="${url ? `background-image:url(${url})` : ''}">${url ? '' : '🎞'}</div>
+    tiles.push(`<div class="tile"><a class="tl" href="#/title/${encodeURIComponent(g.key)}">${posterBox(url, g.title)}
       <div class="t">${esc(g.title)}<small>${g.year ?? (g.isTv ? 'Series' : '')}</small></div></a>
       <span class="badge">${g.isTv ? `${g.items.length} ep` : ''}</span>
       ${statusChip(st)}
@@ -143,7 +150,7 @@ async function vLibrary() {
     const seasons = g.isTv ? new Set(g.items.map((i) => i.season ?? 0)).size : 0;
     const quality = !g.isTv ? (g.items.find((i) => i.quality)?.quality ?? '') : '';
     const cap = g.isTv ? `${g.items.length} episode${g.items.length === 1 ? '' : 's'}` : (g.year ?? '');
-    dtiles.push(`<div class="tile" data-t="${esc(g.title.toLowerCase())}"><div class="tl"><div class="po" style="${url ? `background-image:url(${url})` : ''}">${url ? '' : '🎞'}</div>
+    dtiles.push(`<div class="tile" data-t="${esc(g.title.toLowerCase())}"><div class="tl">${posterBox(url, g.title)}
       <div class="t">${esc(g.title)}<small>${esc(cap)}</small></div></div>
       <span class="badge">${g.isTv ? `S${seasons}` : esc(quality)}</span>
       ${statusChip(st)}
@@ -198,17 +205,30 @@ async function vTitle(key) {
 async function vWishlist() {
   const wishes = (await db.all('wishlist')).filter((x) => !x.deleted).sort((a, b) => b.updatedAt - a.updatedAt);
   const have = new Set(lib.groupLibrary(await db.all('library')).map((g) => normalizeTitle(g.title)));
-  const rows = wishes.map((x) => `<div class="card"><div class="sw"><div style="flex:1"><b>${esc(x.title)}</b> <span class="mut">${x.year ?? ''}</span><br>
-    <span class="chip">${have.has(normalizeTitle(x.title)) ? '✅ Downloaded (on this device)' : '⬇ Want to download'}</span></div>
-    <button class="sm" data-find="${esc(x.uid)}">Find online</button><button class="sm sec" data-del="${esc(x.uid)}">✕</button></div>
-    <div id="r-${esc(x.uid)}"></div></div>`).join('');
-  return `<header><h1>Wishlist</h1></header><main><form id="wf" class="sw"><input name="t" placeholder="Title" required style="flex:1"><input name="y" placeholder="Year" inputmode="numeric" style="width:84px"><button>Add</button></form>${rows || '<p class="mut">Nothing on your wishlist yet.</p>'}</main>`;
+  const desk = new Set(((await db.get('meta', 'desktopLibrary')) ?? []).flatMap((d) => d.items.map((i) => normalizeTitle(i.title))));
+  const isHave = (x) => have.has(normalizeTitle(x.title)) || desk.has(normalizeTitle(x.title));
+  const nHave = wishes.filter(isHave).length;
+  // Same three counters as the desktop and Android apps (downloading only happens on the computer).
+  const counters = `<div class="counters">${[[wishes.length - nHave, 'Want to download'], [0, 'Downloading'], [nHave, 'Downloaded']]
+    .map(([n, l]) => `<div class="card"><b>${n}</b><small>${l}</small></div>`).join('')}</div>`;
+  const rows = wishes.map((x) => `<div class="card wrow"><div class="wp" data-wp="${esc(x.uid)}" style="background:${tintOf(x.title)}">${icon('film', 22)}</div>
+    <div class="sp"><b>${esc(x.title)}</b> <span class="mut">${x.year ?? ''}</span><br>
+    <span class="chip ${isHave(x) ? 'good' : ''}">${isHave(x) ? icon('checkCircle', 14) + ' Downloaded' : icon('bookmark', 14) + ' Want to download'}</span></div>
+    <button class="sm" data-find="${esc(x.uid)}">Find online</button><button class="iconbtn" data-del="${esc(x.uid)}" aria-label="Remove">${icon('x', 18)}</button>
+    <div id="r-${esc(x.uid)}" class="wres"></div></div>`).join('');
+  return `<header><h1>Wishlist</h1><span class="sp"></span><button class="sm" id="wadd">${icon('plus', 16)} Add title</button></header><main>
+  <p class="mut">Tap Find online for streaming options and your own sites.</p>${counters}
+  ${rows || '<p class="mut">Nothing on your wishlist yet. Tap "Add title" to start tracking something.</p>'}
+  <dialog id="wd"><form method="dialog" id="wf"><h2 style="margin-top:0">Add to wishlist</h2>
+  <div class="searchbox">${icon('search', 18)}<input name="t" id="wt" placeholder="Title" autocomplete="off" required></div>
+  <input name="y" id="wy" placeholder="Year (optional)" inputmode="numeric">
+  <div id="wsug"></div><div class="sw end"><button type="button" class="sec" id="wc">Cancel</button><button>Add</button></div></form></dialog></main>`;
 }
 
 async function vProfile() {
   const p = await sync.getProfile(db);
   const src = p.data.sources.map((s, i) => `<div class="row"><div class="sp"><b>${esc(s.name)}</b><small>${esc(s.url)}</small></div><button class="sm sec" data-rs="${i}">Remove</button></div>`).join('');
-  return `<header><h1>Profile</h1></header><main><div class="card"><p>Signed in as <b>${esc(user?.username)}</b>${user?.isAdmin ? ' (admin)' : ''}</p>
+  return `<header><a class="iconbtn" href="#/settings" aria-label="Back">${icon('back', 22)}</a><h1>Profile</h1></header><main><div class="card"><p>Signed in as <b>${esc(user?.username)}</b>${user?.isAdmin ? ' (admin)' : ''}</p>
   <label>Display name</label><input id="dn" value="${esc(p.data.displayName)}"><label>Region (2 letters, for streaming availability)</label><input id="rg" value="${esc(p.data.region)}" maxlength="2">
   <div class="sw"><input type="checkbox" id="sh" ${p.shareSources ? 'checked' : ''}><label for="sh">Let friends copy my link sources</label></div><br><button id="sp">Save</button></div>
   <h2>Link sources</h2><p class="mut">Use {title}, {title_plus}, {year}, {region} in the link.</p>${src}
@@ -228,13 +248,22 @@ async function vProfile() {
   <button class="bad" id="so">Sign out</button></main>`;
 }
 
-async function vSettings() {
-  return `<header><h1>Settings</h1></header><main>
-  <div class="card"><h2 style="margin-top:0">TMDB key</h2><p class="mut">Free at themoviedb.org → Settings → API. Used for posters and availability. Stored on this device only.</p>
-  <input id="tk" value="${esc(tmdbKey)}" placeholder="API key (v3)"><button id="tks">Save key</button> <button class="sec" id="rpa">Fetch all posters</button></div>
+// Scan = bring videos from this phone into the library (the app's equivalent of the desktop folder scan).
+async function vScan() {
+  const n = (await db.all('library')).length;
+  return `<header><h1>Scan</h1></header><main>
+  <p class="mut">${n} video${n === 1 ? '' : 's'} on this device. Pick files or a folder and they are matched to posters automatically.</p>
   <div class="card"><h2 style="margin-top:0">Add videos</h2>${lib.hasFolderPicker() ? '<button id="pf">Pick a folder</button> ' : ''}<button class="sec" id="pv">Pick files</button>
   <p class="mut">${lib.hasFolderPicker() ? 'This browser can remember files between visits (you re-confirm access once per visit).' : 'This browser cannot remember files after you close the page; you will be asked to re-select them. Use Chrome or Edge to avoid that.'}</p>
   <input type="file" id="files" accept="video/*" multiple hidden></div>
+</main>`;
+}
+
+async function vSettings() {
+  return `<header><h1>Settings</h1></header><main>
+  <a class="row nav-row" href="#/profile">${icon('user', 22)}<div class="sp"><b>Profile and link sources</b><small>Account, region, your sites, AniList, password</small></div>${icon('chevron', 20)}</a>
+  <div class="card"><h2 style="margin-top:0">TMDB key</h2><p class="mut">Optional. The server already provides posters and search. Add your own free key (themoviedb.org → Settings → API) only to use it instead. Stored on this device only.</p>
+  <input id="tk" value="${esc(tmdbKey)}" placeholder="API key (v3)"><button id="tks">Save key</button> <button class="sec" id="rpa">Fetch all posters</button></div>
   <div class="card"><h2 style="margin-top:0">Install</h2><p class="mut">iPhone: Share → Add to Home Screen. Android: menu → Install app. It then opens offline.</p></div>
   <div class="card"><h2 style="margin-top:0">Notes</h2><p class="mut">Streaming availability data is from JustWatch via TMDB. This app does not download anything; use the desktop app for downloads. Browsers play MP4/WebM; MKV and some HEVC files may not play.</p></div></main>`;
 }
@@ -265,7 +294,7 @@ function bind(route, arg) {
     };
   }
   if (route === 'library') bindLibraryList();
-  if (route === 'library' || route === 'settings') {
+  if (route === 'library' || route === 'scan') {
     const input = $('files');
     const addBtn = $('add') || $('pv');
     if (addBtn) addBtn.onclick = async () => {
@@ -309,9 +338,10 @@ function bindLibraryList() {
     scheduleSync(); render();
   });
   // Fetch missing posters for the computer's titles in the background (needs the TMDB key), then redraw once.
-  if (tmdbKey && navigator.onLine) (async () => {
+  if ((tmdbKey || token) && navigator.onLine) (async () => {
     let got = 0;
-    for (const g of groupDesktop((await db.get('meta', 'desktopLibrary')) ?? [])) {
+    const all = [...groupDesktop((await db.get('meta', 'desktopLibrary')) ?? []), ...lib.groupLibrary(await db.all('library'))];
+    for (const g of all) {
       if (posterTried.has(g.key) || await posterFor(g)) continue;
       posterTried.add(g.key);
       await fetchPoster(g);
@@ -354,12 +384,49 @@ async function bindTitle(key) {
 }
 
 function bindWishlist() {
+  const dlg = document.getElementById('wd');
+  const sug = document.getElementById('wsug');
+  let timer = null, seq = 0;
+  // Suggestions: trending when empty (Recommended), live search results while typing.
+  async function suggest(q) {
+    const my = ++seq;
+    try {
+      const list = q.length < 2 ? await tmdb.trending() : await tmdb.searchMulti(q);
+      if (my !== seq) return; // a newer search replaced this one
+      sug.innerHTML = list.length ? `<p class="mut">${q.length < 2 ? 'Recommended' : 'Results'}</p>` + list.map((r, i) => `<button type="button" class="sug" data-i="${i}">
+        ${r.posterPath ? `<img src="https://image.tmdb.org/t/p/w92${r.posterPath}" alt="" loading="lazy">` : `<span class="ph" style="background:${tintOf(r.title)}">${icon('film', 16)}</span>`}
+        <span><b>${esc(r.title)}</b><small>${r.isTv ? 'Series' : 'Movie'}${r.year ? ` · ${r.year}` : ''}</small></span></button>`).join('') : '';
+      sug.onclick = (ev) => {
+        const b = ev.target.closest('.sug'); if (!b) return;
+        const r = list[+b.dataset.i];
+        document.getElementById('wt').value = r.title; document.getElementById('wy').value = r.year ?? '';
+      };
+    } catch { sug.innerHTML = ''; } // no key and not signed in, or offline: plain fields still work
+  }
+  document.getElementById('wadd').onclick = () => { dlg.showModal(); document.getElementById('wt').focus(); suggest(''); };
+  document.getElementById('wc').onclick = () => dlg.close();
+  document.getElementById('wt').oninput = (e) => { clearTimeout(timer); timer = setTimeout(() => suggest(e.target.value.trim()), 300); };
   document.getElementById('wf').onsubmit = async (ev) => {
-    ev.preventDefault();
     const f = new FormData(ev.target);
     const y = parseInt(f.get('y'), 10);
     await sync.addWish(db, f.get('t'), Number.isFinite(y) ? y : null); scheduleSync(); render();
   };
+  // Thumbnails for the rows, filled in one by one (cached for offline).
+  (async () => {
+    for (const el of document.querySelectorAll('[data-wp]')) {
+      const w = await db.get('wishlist', el.dataset.wp);
+      if (!w) continue;
+      try {
+        const g = { key: `wish:${normalizeTitle(w.title)}:${w.year ?? ''}`, title: w.title, year: w.year, isTv: false };
+        let url = await posterFor(g);
+        if (!url) {
+          const m = (await tmdb.match(w.title, w.year, false)) ?? (await tmdb.match(w.title, w.year, true));
+          if (m?.posterPath) { await tmdb.posterBlob(g.key, m.posterPath); posterUrls.delete(g.key); url = await posterFor(g); }
+        }
+        if (url) { el.style.backgroundImage = `url(${url})`; el.innerHTML = ''; }
+      } catch { /* offline: keeps the tinted placeholder */ }
+    }
+  })();
   document.querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => { await sync.removeWish(db, b.dataset.del); scheduleSync(); render(); });
   document.querySelectorAll('[data-find]').forEach((b) => b.onclick = async () => {
     const w = await db.get('wishlist', b.dataset.find);

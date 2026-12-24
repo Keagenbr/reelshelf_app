@@ -59,3 +59,34 @@ video{width:100%;border-radius:10px;background:#000;max-height:60vh}
 .tabs button{flex:1;background:none;color:var(--mut,#9aa0ac);border-radius:99px;padding:8px 6px;font-size:14px}
 .tabs button.on{background:var(--acc,#2dd4bf);color:#06201c;font-weight:600}
 .tabs small{opacity:.7}
+
+/* ---- Modern look shared with the Flutter app: Lucide outline icons, soft cards, floating pill nav ---- */
+.ic{vertical-align:-0.2em;flex:none}
+.brand{display:flex;align-items:center;gap:10px;color:var(--acc)}
+nav a{display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 4px;font-size:11px;font-weight:500}
+nav a.on{background:rgba(229,169,60,.16)}
+header h1{font-size:28px;font-weight:700;letter-spacing:-.02em}
+.iconbtn{background:#2a2e38;color:var(--fg);border-radius:99px;width:38px;height:38px;padding:0;display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+.kebab summary{width:32px;height:32px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.pop button{display:flex;align-items:center;gap:10px}.pop button .ic{opacity:.85}
+.chk{display:flex}.chk .ic{width:15px;height:15px}
+.tile .po{display:flex;align-items:center;justify-content:center;color:#ffffff55}
+.tile .po.ph{background-image:linear-gradient(160deg,#ffffff14,#00000040)}
+.tile{border-radius:18px;transition:transform .15s}.tile:active{transform:scale(.98)}
+.nav-row{display:flex;align-items:center;gap:12px;border:1px solid rgba(255,255,255,.07);border-radius:16px;padding:14px}
+.chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--acc);background:none;color:var(--acc);padding:4px 10px}
+.chip.good{border-color:#7bd88f;color:#7bd88f}
+.counters{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:6px}
+.counters .card{margin:0;padding:12px;border:1px solid rgba(255,255,255,.07)}.counters b{font-size:22px;display:block}.counters small{color:var(--mut);font-size:12px}
+.wrow{display:flex;flex-wrap:wrap;align-items:center;gap:12px;border:1px solid rgba(255,255,255,.07);border-radius:18px}
+.wrow .sp{flex:1;min-width:0}.wres{flex-basis:100%}
+.wp{width:54px;height:80px;border-radius:10px;background-size:cover;background-position:center;display:flex;align-items:center;justify-content:center;color:#fff5;flex:none;overflow:hidden}
+dialog{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:22px;padding:18px;width:min(440px,calc(100vw - 24px));max-height:86vh}
+dialog::backdrop{background:#000a;backdrop-filter:blur(3px)}
+.searchbox{position:relative}.searchbox .ic{position:absolute;left:12px;top:15px;color:var(--mut)}.searchbox input{padding-left:38px}
+.sw.end{justify-content:flex-end;margin-top:10px}
+#wsug{max-height:42vh;overflow:auto}
+.sug{display:flex;align-items:center;gap:12px;width:100%;background:none;color:var(--fg);text-align:left;padding:6px;border-radius:12px;font-weight:400}
+.sug:hover,.sug:active{background:#2a2e38}
+.sug img,.sug .ph{width:36px;height:54px;border-radius:6px;object-fit:cover;flex:none;display:flex;align-items:center;justify-content:center}
+.sug small{display:block;color:var(--mut)}

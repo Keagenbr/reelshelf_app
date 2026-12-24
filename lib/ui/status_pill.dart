@@ -2,16 +2,17 @@
 // Used on library posters (shown on hover) and on the title screens.
 
 import 'package:flutter/material.dart';
+import 'app_icons.dart';
 
 import '../core/models.dart';
 import 'theme.dart';
 
 /// Icon for each status (rounded icons to match the rest of the app).
 IconData statusIcon(int status) => switch (status) {
-      1 => Icons.check_circle_rounded,
-      2 => Icons.bookmark_rounded,
-      3 => Icons.play_circle_rounded,
-      _ => Icons.add_circle_outline_rounded,
+      1 => AppIcons.watched,
+      2 => AppIcons.bookmark,
+      3 => AppIcons.watching,
+      _ => AppIcons.notSet,
     };
 
 /// Colour for each status.

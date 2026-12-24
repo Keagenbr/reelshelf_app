@@ -4,6 +4,8 @@
 
 import 'dart:io';
 
+import 'package:open_filex/open_filex.dart';
+
 class PlayerLauncher {
   // Places VLC is normally installed on desktop.
   static const _windowsVlc = [
@@ -35,7 +37,7 @@ class PlayerLauncher {
         await Process.start(choice.substring(7), [path], mode: ProcessStartMode.detached);
         return null;
       }
-      if (choice == 'system') return _system(path);
+      if (choice == 'system') return await _system(path);
       return await _vlc(path);
     } catch (e) {
       return 'Could not start the player: $e';
@@ -57,10 +59,17 @@ class PlayerLauncher {
       }
       return 'VLC was not found on this computer.';
     }
+    // On phones the system chooser lists VLC and other players.
+    if (Platform.isAndroid || Platform.isIOS) return _system(path);
     return 'VLC is not supported on this platform.';
   }
 
   static Future<String?> _system(String path) async {
+    if (Platform.isAndroid || Platform.isIOS) {
+      // Hands the file to the phone's own video player (or lets the person pick one).
+      final r = await OpenFilex.open(path, type: 'video/*');
+      return r.type == ResultType.done ? null : 'No video player could open this file (${r.message}).';
+    }
     if (Platform.isWindows) {
       // explorer opens the file with its default program. Unlike "cmd /c start" it is safe
       // for file names that contain characters such as & or ^.

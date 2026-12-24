@@ -20,6 +20,7 @@ import '../core/user_profile.dart';
 import '../data/api_client.dart';
 import '../data/database.dart';
 import '../data/tmdb_client.dart';
+import '../services/android_access.dart';
 import '../services/metadata_service.dart';
 import '../services/poster_service.dart';
 import '../services/scanner.dart';
@@ -123,8 +124,13 @@ class AppState extends ChangeNotifier {
     if (settings.folders.isNotEmpty) return;
     // Windows and Linux: start with the user's Downloads folder; more can be added in Settings.
     final defaults = <String>[];
-    final downloads = await getDownloadsDirectory();
-    if (downloads != null) defaults.add(downloads.path);
+    if (Platform.isAndroid) {
+      // The usual places videos live on a phone.
+      defaults.addAll(['/storage/emulated/0/Movies', '/storage/emulated/0/Download', '/storage/emulated/0/DCIM/Camera']);
+    } else {
+      final downloads = await getDownloadsDirectory();
+      if (downloads != null) defaults.add(downloads.path);
+    }
     settings.folders = defaults;
   }
 
@@ -207,6 +213,8 @@ class AppState extends ChangeNotifier {
       _rescanQueued = true; // run once more when this scan ends, so a fresh download is seen
       return;
     }
+    // Android asks for file access first; when refused the scan simply finds nothing.
+    if (!await AndroidAccess.ensureVideoAccess()) return;
     scanning = true;
     filesFound = 0;
     filesProcessed = 0;
@@ -234,7 +242,7 @@ class AppState extends ChangeNotifier {
         if (!await File(item.path).exists()) {
           if (await _rootFolderMissing(item.path)) continue;
           if (item.id != null) await db.deleteItem(item.id!);
-        } else if (allowNetwork && item.tmdbId == null && settings.tmdbKey.isNotEmpty) {
+        } else if (allowNetwork && item.tmdbId == null && _hasTmdbAccess) {
           // Files first seen offline (or before a key was entered) get their details now.
           await _metadata.enrich(item, apiKey: settings.tmdbKey, allowNetwork: true);
           await db.updateItem(item);
@@ -431,6 +439,9 @@ class AppState extends ChangeNotifier {
     if (identical(client, _api)) return;
     final wasSignedIn = _api != null;
     _api = client;
+    // Without a key of its own, this device asks the server (which holds one) for TMDB data.
+    tmdb.proxyBase = client?.baseUrl;
+    tmdb.proxyToken = client?.token;
     // This runs while widgets are building, so start the work after the frame.
     if (client != null) {
       Future.microtask(syncNow);
@@ -752,7 +763,7 @@ class AppState extends ChangeNotifier {
     final matchedWishes = wishlist.where((w) => groupForWish(w)?.key == oldKey).toList();
 
     // 1. Optional TMDB lookup for details and poster. Done on the first file, then shared.
-    if (lookUp && settings.useTmdb && !settings.offlineMode && settings.tmdbKey.isNotEmpty) {
+    if (lookUp && settings.useTmdb && !settings.offlineMode && _hasTmdbAccess) {
       final first = list.first;
       await _metadata.enrich(first, apiKey: settings.tmdbKey, allowNetwork: true, overrideQuery: title);
       for (final i in list.skip(1)) {
@@ -885,7 +896,10 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  bool get _canUseTmdb => settings.useTmdb && !settings.offlineMode && settings.tmdbKey.isNotEmpty;
+  /// A TMDB key on this device, or a signed-in server that can look things up for us.
+  bool get _hasTmdbAccess => settings.tmdbKey.isNotEmpty || _api != null;
+
+  bool get _canUseTmdb => settings.useTmdb && !settings.offlineMode && _hasTmdbAccess;
 
   /// Describes a library title for the poster tools.
   PosterTarget posterTargetFor(TitleGroup g) => PosterTarget(
@@ -921,7 +935,7 @@ class AppState extends ChangeNotifier {
 
   /// Update method 1: download TMDB's current poster again. Returns an error message, or null on success.
   Future<String?> refreshPoster(PosterTarget t) async {
-    if (!_canUseTmdb) return 'Turn on TMDB lookups, add your API key and go online to refresh.';
+    if (!_canUseTmdb) return 'Turn on TMDB lookups, sign in (or add your own API key) and go online to refresh.';
     try {
       final path = await _posters.refresh(settings.tmdbKey, t);
       if (path == null) return 'TMDB has no poster for this title.';

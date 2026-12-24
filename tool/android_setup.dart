@@ -1,0 +1,59 @@
+// One-time setup for the Android version of the app.
+// Run from the project folder:   dart run tool/android_setup.dart
+// It creates the android/ folder with "flutter create" (if missing) and adds what Reelshelf needs to
+// AndroidManifest.xml: internet access, access to videos, and opening magnet: links.
+// Running it again is safe; it does not add things twice.
+
+import 'dart:io';
+
+Future<void> main() async {
+  final manifest = File('android/app/src/main/AndroidManifest.xml');
+
+  // 1. Create the Android project when it does not exist yet.
+  if (!manifest.existsSync()) {
+    stdout.writeln('Creating the android/ folder...');
+    final r = await Process.run('flutter', ['create', '--platforms=android', '--project-name', 'reelshelf', '.'],
+        runInShell: true);
+    stdout.write(r.stdout);
+    stderr.write(r.stderr);
+    if (r.exitCode != 0 || !manifest.existsSync()) {
+      stderr.writeln('flutter create failed. Check that Flutter is installed and on your PATH.');
+      exit(1);
+    }
+  }
+
+  var xml = manifest.readAsStringSync();
+
+  // 2. Permissions (added before <application>).
+  const permissions = [
+    'android.permission.INTERNET',
+    'android.permission.ACCESS_NETWORK_STATE', // Wi-Fi versus mobile data
+    'android.permission.READ_MEDIA_VIDEO', // Android 13+
+    'android.permission.READ_EXTERNAL_STORAGE', // Android 12 and older
+    'android.permission.MANAGE_EXTERNAL_STORAGE', // read videos by path on Android 11+
+  ];
+  final missing = permissions.where((p) => !xml.contains('"$p"')).toList();
+  if (missing.isNotEmpty) {
+    final lines = missing.map((p) => '    <uses-permission android:name="$p"/>').join('\n');
+    xml = xml.replaceFirst('<application', '$lines\n    <application');
+  }
+
+  // 3. Open magnet: links (adds an intent filter to the main activity).
+  if (!xml.contains('android:scheme="magnet"')) {
+    const filter = '''
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="magnet"/>
+            </intent-filter>
+        </activity>''';
+    xml = xml.replaceFirst('</activity>', filter);
+  }
+
+  // 4. Let Android show the app name nicely.
+  xml = xml.replaceFirst(RegExp(r'android:label="[^"]*"'), 'android:label="Reelshelf"');
+
+  manifest.writeAsStringSync(xml);
+  stdout.writeln('Done. Next: flutter pub get, then  flutter run  (phone plugged in)  or  flutter build apk --release');
+}

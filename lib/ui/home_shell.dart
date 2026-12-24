@@ -1,7 +1,10 @@
 // The frame around the four main screens.
 // Narrow windows (phones) get a bottom bar, wide windows (desktop) get a side rail.
 
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
+import 'app_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../services/link_intake.dart';
@@ -10,6 +13,7 @@ import 'add_download_sheet.dart';
 import 'library_screen.dart';
 import 'scan_screen.dart';
 import 'settings_screen.dart';
+import 'theme.dart';
 import 'wishlist_screen.dart';
 
 class HomeShell extends StatefulWidget {
@@ -60,10 +64,10 @@ class _HomeShellState extends State<HomeShell> {
 
   static const _labels = ['Library', 'Wishlist', 'Scan', 'Settings'];
   static const _icons = [
-    Icons.grid_view_rounded,
-    Icons.bookmark_border_rounded,
-    Icons.document_scanner_rounded,
-    Icons.tune_rounded,
+    AppIcons.library,
+    AppIcons.bookmark,
+    AppIcons.scan,
+    AppIcons.settings,
   ];
 
   @override
@@ -92,15 +96,58 @@ class _HomeShellState extends State<HomeShell> {
           ),
         );
       }
+      // Phones: a floating glass pill over the content, the same bar the web app shows.
       return Scaffold(
-        body: SafeArea(child: body),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: _index,
-          onDestinationSelected: (i) => setState(() => _index = i),
-          destinations: [
-            for (var i = 0; i < _labels.length; i++)
-              NavigationDestination(icon: Icon(_icons[i]), label: _labels[i]),
-          ],
+        extendBody: false, // the pill sits below the content so nothing scrolls under it
+        body: SafeArea(bottom: false, child: Padding(padding: const EdgeInsets.only(bottom: 0), child: body)),
+        bottomNavigationBar: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                child: Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: const Color(0x8C1E222C),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: const Color(0x24FFFFFF)),
+                  ),
+                  child: Row(
+                    children: [
+                      for (var i = 0; i < _labels.length; i++)
+                        Expanded(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(999),
+                            onTap: () => setState(() => _index = i),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              decoration: BoxDecoration(
+                                color: _index == i ? const Color(0x29E5A93C) : Colors.transparent,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(_icons[i], size: 22, color: _index == i ? Palette.amber : Palette.muted),
+                                  const SizedBox(height: 3),
+                                  Text(_labels[i],
+                                      style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w500,
+                                          color: _index == i ? Palette.amber : Palette.muted)),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       );
     });

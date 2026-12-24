@@ -44,13 +44,13 @@ class MetadataService {
       match = decoded is Map<String, dynamic> && decoded.isNotEmpty ? TmdbMatch.fromJson(decoded) : null;
       haveAnswer = true;
       // Answers saved before the anime flag existed are looked up again when we are online.
-      if (decoded is Map && decoded.isNotEmpty && !decoded.containsKey('anime') && allowNetwork && apiKey.isNotEmpty) {
+      if (decoded is Map && decoded.isNotEmpty && !decoded.containsKey('anime') && allowNetwork) {
         haveAnswer = false;
       }
     }
 
     // 2. Ask TMDB when we are allowed to and the cache had nothing.
-    if (!haveAnswer && allowNetwork && apiKey.isNotEmpty) {
+    if (!haveAnswer && allowNetwork) {
       try {
         match = isTv
             ? await _tmdb.searchTv(apiKey, query)

@@ -569,6 +569,34 @@ async function anilistSync(request, env) {
   }
 }
 
+// ---------- TMDB proxy ----------
+// The server owner sets one TMDB key as a secret (wrangler secret put TMDB_KEY). Signed-in users
+// call GET /tmdb/<path> and the server adds the key, so no phone or friend needs a key of their own.
+// Only the few read-only paths the apps use are allowed, so this cannot be used as a general proxy.
+const TMDB_ALLOWED = [
+  /^search\/(movie|tv|multi)$/,
+  /^trending\/all\/week$/,
+  /^(movie|tv)\/\d{1,9}$/,
+  /^(movie|tv)\/\d{1,9}\/(images|watch\/providers)$/,
+  /^tv\/\d{1,9}\/season\/\d{1,3}$/,
+];
+async function tmdbProxy(request, env, url) {
+  await authenticate(request, env);
+  if (!env.TMDB_KEY) fail(503, 'The server has no TMDB key. Ask the owner to set TMDB_KEY.');
+  const path = url.pathname.replace(/^\/tmdb\//, '');
+  if (!TMDB_ALLOWED.some((re) => re.test(path))) fail(404, 'Not allowed');
+  const params = new URLSearchParams();
+  for (const [k, v] of url.searchParams) {
+    if (k === 'api_key' || v.length > 200) continue; // the key is never taken from the caller
+    params.set(k, v);
+  }
+  params.set('api_key', env.TMDB_KEY);
+  // cacheTtl lets Cloudflare keep answers for a day, which keeps TMDB traffic low.
+  const res = await fetch(`https://api.themoviedb.org/3/${path}?${params}`, { cf: { cacheTtl: 86400, cacheEverything: true } });
+  if (!res.ok) fail(res.status === 404 ? 404 : 502, `TMDB error ${res.status}`);
+  return new Response(res.body, { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, max-age=3600' } });
+}
+
 // ---------- Routing ----------
 export default {
   async fetch(request, env) {
@@ -584,6 +612,7 @@ export default {
       if (path === '/auth/password' && method === 'POST') return await changePassword(request, env);
       if (path === '/library' && method === 'PUT') return await putLibrary(request, env);
       if (path === '/library' && method === 'GET') return await getLibrary(request, env);
+      if (path.startsWith('/tmdb/') && method === 'GET') return await tmdbProxy(request, env, url);
       if (path === '/anilist' && method === 'GET') return await anilistStatus(request, env);
       if (path === '/anilist' && method === 'PUT') return await anilistConnect(request, env);
       if (path === '/anilist' && method === 'DELETE') return await anilistDisconnect(request, env);

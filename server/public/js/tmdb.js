@@ -5,9 +5,11 @@ import { normalizeTitle } from './parser.js';
 const BASE = 'https://api.themoviedb.org/3';
 export const IMG = 'https://image.tmdb.org/t/p/w342';
 
-export function makeTmdb(db, getKey, fetchImpl = (...a) => fetch(...a)) {
+// [proxyGet] asks our own server instead (it holds a TMDB key), used when this device has no key of its own.
+export function makeTmdb(db, getKey, fetchImpl = (...a) => fetch(...a), proxyGet = null) {
   async function get(path, params) {
     const key = getKey();
+    if (!key && proxyGet) return proxyGet(path, params);
     if (!key) throw new Error('Add your TMDB key in Settings');
     const qs = new URLSearchParams({ api_key: key, ...params });
     const res = await fetchImpl(`${BASE}${path}?${qs}`);
@@ -64,5 +66,16 @@ export function makeTmdb(db, getKey, fetchImpl = (...a) => fetch(...a)) {
     return blob;
   }
 
-  return { match, availability, posterBlob };
+  // Live wishlist search: movies and series matching what has been typed.
+  function suggestions(json) {
+    return (json.results ?? []).filter((r) => r.media_type !== 'person').slice(0, 8).map((r) => {
+      const isTv = r.media_type === 'tv' || (!r.media_type && !!r.name);
+      const date = (isTv ? r.first_air_date : r.release_date) ?? '';
+      return { id: r.id, isTv, title: (isTv ? r.name : r.title) ?? '', year: parseInt(date.slice(0, 4), 10) || null, posterPath: r.poster_path ?? null };
+    }).filter((x) => x.title);
+  }
+  const searchMulti = async (q) => suggestions(await get('/search/multi', { query: q }));
+  const trending = async () => suggestions(await get('/trending/all/week', {}));
+
+  return { match, availability, posterBlob, searchMulti, trending };
 }

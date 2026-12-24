@@ -119,7 +119,7 @@ class PosterService {
         if (saved != null) return saved;
       }
     }
-    if (!allowNetwork || apiKey.isEmpty) return null;
+    if (!allowNetwork) return null; // allowNetwork already means a key or the server proxy is available
     final r = await resolve(apiKey, t);
     if (r == null) return null;
     final posterPath = await _tmdb.posterPathFor(apiKey, r.id, r.isTv);

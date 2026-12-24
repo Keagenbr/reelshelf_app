@@ -125,6 +125,32 @@ npx wrangler deploy
 
 The first adds the tables (your computer's library list, the AniList link). The second publishes the new server and web app.
 
+## Android app and web app
+
+The Android app is the same Flutter app as the desktop one, with the same screens, icons and floating bottom bar. The web app (open the server address in a phone browser and use Add to Home Screen) looks and works the same, for phones where you do not want to install an APK.
+
+Set up Android once (Flutter and the Android SDK must be installed):
+
+```
+flutter pub get
+dart run tool/android_setup.dart      # creates android/ and adds the permissions and magnet: link support
+flutter run                           # phone plugged in with USB debugging, or: flutter build apk --release
+```
+
+On first scan Android asks for access to files; allow it so the app can read your videos. Tapping Play hands the file to the phone's video player. Downloading torrents is desktop only (Windows and Linux). On the phone, the Wishlist shows what is on your computer.
+
+## Posters and search without a key per device
+
+Put one TMDB key on the server and every signed-in device gets posters, episode names, wishlist suggestions and streaming availability with no setup:
+
+```
+cd server
+npx wrangler secret put TMDB_KEY      # paste your free TMDB v3 API key
+npx wrangler deploy
+```
+
+A device can still use its own key (Settings), which is used instead of the server's.
+
 ## Anime tab and AniList
 
 - The **Anime** tab holds titles TMDB lists as Animation with Japanese original language. Any title can be moved in or out: the "Count as anime" switch on its page (desktop) or its ⋮ menu (phone). Press Settings > Refresh cached data once so the existing library gets flagged.

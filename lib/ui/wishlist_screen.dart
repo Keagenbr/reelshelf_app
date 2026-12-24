@@ -2,12 +2,16 @@
 
 import 'dart:async';
 
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'app_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../data/tmdb_client.dart';
 import '../state/app_state.dart';
 import '../core/download_models.dart';
+import '../core/models.dart';
 import 'find_online_sheet.dart';
 import 'status_chip.dart';
 import 'theme.dart';
@@ -27,7 +31,7 @@ class WishlistScreen extends StatelessWidget {
       backgroundColor: Colors.transparent,
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _addDialog(context),
-        icon: const Icon(Icons.add),
+        icon: const Icon(AppIcons.plus),
         label: const Text('Add title'),
       ),
       body: ListView(
@@ -73,11 +77,13 @@ class WishlistScreen extends StatelessWidget {
                 color: Colors.red.shade900,
                 alignment: Alignment.centerRight,
                 padding: const EdgeInsets.only(right: 20),
-                child: const Icon(Icons.delete_outline),
+                child: const Icon(AppIcons.trash),
               ),
               onDismissed: (_) => app.deleteWish(w),
               child: Card(
                 child: ListTile(
+                  // Poster thumbnail (tinted film icon until it loads or when TMDB has none).
+                  leading: _WishThumb(entry: w),
                   title: Text('${w.title}${w.year != null ? ' (${w.year})' : ''}'),
                   subtitle: Padding(
                     padding: const EdgeInsets.only(top: 6),
@@ -88,10 +94,10 @@ class WishlistScreen extends StatelessWidget {
                       .push(MaterialPageRoute(builder: (_) => TitleInfoScreen(wishUid: w.uid))),
                   // Streaming options and the user's own sites, for titles not on the device yet.
                   trailing: app.badgeFor(w) == TitleBadge.downloaded
-                      ? const Icon(Icons.chevron_right)
+                      ? const Icon(AppIcons.chevronRight)
                       : IconButton(
                           tooltip: 'Find online',
-                          icon: const Icon(Icons.travel_explore),
+                          icon: const Icon(AppIcons.findOnline),
                           onPressed: () => showFindOnline(context, w),
                         ),
                 ),
@@ -181,7 +187,7 @@ class _AddWishDialogState extends State<_AddWishDialog> {
               controller: widget.title,
               autofocus: true,
               onChanged: _typed,
-              decoration: const InputDecoration(labelText: 'Title', prefixIcon: Icon(Icons.search)),
+              decoration: const InputDecoration(labelText: 'Title', prefixIcon: Icon(AppIcons.search)),
             ),
             TextField(
               controller: widget.year,
@@ -239,6 +245,39 @@ class _AddWishDialogState extends State<_AddWishDialog> {
         TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
         FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Add')),
       ],
+    );
+  }
+}
+
+
+// Poster for one wishlist row, looked up through the same poster service as the library.
+class _WishThumb extends StatelessWidget {
+  const _WishThumb({required this.entry});
+  final WishlistEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.read<AppState>();
+    final placeholder = Container(
+      width: 48,
+      height: 72,
+      color: tintFor(entry.title),
+      child: const Icon(AppIcons.film, size: 20, color: Colors.white24),
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(8),
+      child: SizedBox(
+        width: 48,
+        height: 72,
+        child: FutureBuilder<String?>(
+          future: app.posterForWish(entry),
+          builder: (context, snap) {
+            final path = snap.data;
+            if (path == null) return placeholder;
+            return Image.file(File(path), width: 48, height: 72, fit: BoxFit.cover, errorBuilder: (_, __, ___) => placeholder);
+          },
+        ),
+      ),
     );
   }
 }

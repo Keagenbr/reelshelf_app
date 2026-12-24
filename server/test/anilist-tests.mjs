@@ -137,4 +137,20 @@ await test('disconnect removes the stored token', async () => {
   assert.equal((await call('GET', '/anilist', { token: tok })).data.connected, false);
 });
 
+await test('TMDB proxy: needs login, needs the server key, adds the key itself, allows only known paths', async () => {
+  assert.equal((await call('GET', '/tmdb/search/movie?query=x')).status, 401);
+  assert.equal((await call('GET', '/tmdb/search/movie?query=x', { token: tok })).status, 503); // no TMDB_KEY yet
+  env.TMDB_KEY = 'server-secret';
+  let seen = null;
+  globalThis.fetch = async (url) => { seen = new URL(String(url)); return new Response(JSON.stringify({ results: [{ id: 1 }] }), { status: 200 }); };
+  const ok = await call('GET', '/tmdb/search/movie?query=Rango&api_key=stolen', { token: tok });
+  assert.equal(ok.status, 200); assert.equal(ok.data.results[0].id, 1);
+  assert.equal(seen.pathname, '/3/search/movie');
+  assert.equal(seen.searchParams.get('api_key'), 'server-secret'); // the caller's key is ignored
+  assert.equal(seen.searchParams.get('query'), 'Rango');
+  assert.equal((await call('GET', '/tmdb/account', { token: tok })).status, 404);
+  assert.equal((await call('GET', '/tmdb/tv/5/season/2', { token: tok })).status, 200);
+  globalThis.fetch = realFetch; delete env.TMDB_KEY;
+});
+
 console.log(`\n${passed} tests passed`);

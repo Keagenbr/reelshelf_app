@@ -3,6 +3,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'app_icons.dart';
 
 import '../core/models.dart';
 import 'status_pill.dart';
@@ -37,9 +38,8 @@ class _PosterTileState extends State<PosterTile> {
     // Tile shown when there is no poster, or the poster file is missing or unreadable.
     final fallback = Container(
       color: tintFor(group.title),
-      alignment: Alignment.bottomLeft,
-      padding: const EdgeInsets.all(10),
-      child: Text(group.title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+      alignment: Alignment.center,
+      child: const Icon(AppIcons.film, size: 34, color: Colors.white24),
     );
     final status = group.status;
     final showPill = _hover || _menuOpen;
