@@ -202,15 +202,53 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
     return name.isEmpty ? 'S${e.season} E${e.episode}' : 'S${e.season} E${e.episode} · $name';
   }
 
+  // Shows a preview of the new file names first, and renames only after the user agrees.
   Future<void> _rename(AppState app) async {
     setState(() => _renaming = true);
-    final n = await app.renameEpisodesWithNames(widget.group);
+    final plan = await app.planEpisodeRenames(widget.group);
     if (!mounted) return;
     setState(() => _renaming = false);
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(n > 0
-            ? 'Renamed $n file${n == 1 ? '' : 's'} with episode names'
-            : 'Nothing to rename. Needs TMDB lookups on and a matched title.')));
+    final skipped = [
+      if (plan.upToDate > 0) '${plan.upToDate} already named',
+      if (plan.noMatch > 0) '${plan.noMatch} without an episode name',
+      if (plan.clash > 0) '${plan.clash} would clash with an existing file',
+    ].join(', ');
+    final messenger = ScaffoldMessenger.of(context);
+    if (plan.renames.isEmpty) {
+      messenger.showSnackBar(SnackBar(
+          content: Text(skipped.isEmpty ? 'Nothing to rename.' : 'Nothing to rename ($skipped). Episode names need a matched title.')));
+      return;
+    }
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Rename ${plan.renames.length} file${plan.renames.length == 1 ? '' : 's'}?'),
+        content: SizedBox(
+          width: 520,
+          child: SingleChildScrollView(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              // Show every change as "old -> new" so nothing surprising happens.
+              for (final r in plan.renames) ...[
+                Text(r.item.fileName, style: const TextStyle(fontSize: 12, color: Colors.white54)),
+                Text(r.newName, style: const TextStyle(fontSize: 13)),
+                const SizedBox(height: 8),
+              ],
+              if (skipped.isNotEmpty) Text('Skipped: $skipped', style: const TextStyle(fontSize: 12, color: Colors.white54)),
+            ]),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Rename files')),
+        ],
+      ),
+    );
+    if (go != true || !mounted) return;
+    setState(() => _renaming = true);
+    final n = await app.applyEpisodeRenames(plan.renames);
+    if (!mounted) return;
+    setState(() => _renaming = false);
+    messenger.showSnackBar(SnackBar(content: Text('Renamed $n file${n == 1 ? '' : 's'} with episode names')));
   }
 
   @override

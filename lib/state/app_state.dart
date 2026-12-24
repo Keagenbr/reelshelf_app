@@ -648,12 +648,23 @@ class AppState extends ChangeNotifier {
   /// Rename every episode file of [g] to "Title - S01E02 - Episode name.ext". Returns how many were renamed.
   /// Never overwrites a file; a file that cannot be renamed is skipped.
   Future<int> renameEpisodesWithNames(TitleGroup g) async {
-    var renamed = 0;
+    final plan = await planEpisodeRenames(g);
+    return applyEpisodeRenames(plan.renames);
+  }
+
+  /// Works out which files would be renamed (and why others are skipped) WITHOUT touching anything,
+  /// so the screen can show a preview first.
+  Future<EpisodeRenamePlan> planEpisodeRenames(TitleGroup g) async {
+    final renames = <EpisodeRename>[];
+    var noMatch = 0; // no TMDB match or no episode name found
+    var upToDate = 0; // already named correctly
+    var clash = 0; // a file with the new name already exists
+    final taken = <String>{}; // new paths chosen in this plan, so two files never get the same name
     for (final item in g.items) {
-      if (item.id == null || item.tmdbId == null || item.season == null || item.episode == null) continue;
+      if (item.id == null || item.tmdbId == null || item.season == null || item.episode == null) { noMatch++; continue; }
       final eps = await episodesOf(item.tmdbId!, item.season!);
       final match = eps.where((e) => e.number == item.episode).toList();
-      if (match.isEmpty || match.first.name.isEmpty) continue;
+      if (match.isEmpty || match.first.name.isEmpty) { noMatch++; continue; }
       final newName = renamedFileName(
         title: item.title,
         kind: item.kind,
@@ -662,15 +673,24 @@ class AppState extends ChangeNotifier {
         extension: p.extension(item.path),
         episodeTitle: match.first.name,
       );
-      if (newName == item.fileName) continue;
+      if (newName == item.fileName) { upToDate++; continue; }
       final target = p.join(p.dirname(item.path), newName);
+      if (await File(target).exists() || !taken.add(target)) { clash++; continue; }
+      renames.add(EpisodeRename(item, newName, target));
+    }
+    return EpisodeRenamePlan(renames, noMatch: noMatch, upToDate: upToDate, clash: clash);
+  }
+
+  /// Renames the files in a plan. A file that cannot be renamed (in use, read-only folder) is skipped.
+  Future<int> applyEpisodeRenames(List<EpisodeRename> renames) async {
+    var renamed = 0;
+    for (final r in renames) {
       try {
-        if (await File(target).exists()) continue;
-        await File(item.path).rename(target);
-        await db.updateItemPath(item.id!, target, newName);
+        await File(r.item.path).rename(r.targetPath);
+        await db.updateItemPath(r.item.id!, r.targetPath, r.newName);
         renamed++;
       } catch (e) {
-        debugPrint('Could not rename ${item.path}: $e');
+        debugPrint('Could not rename ${r.item.path}: $e');
       }
     }
     await _reload();
@@ -1039,4 +1059,21 @@ class AppState extends ChangeNotifier {
     change(settings);
     notifyListeners();
   }
+}
+
+/// One planned file rename: the library item, its new file name and the full new path.
+class EpisodeRename {
+  const EpisodeRename(this.item, this.newName, this.targetPath);
+  final LibraryItem item;
+  final String newName;
+  final String targetPath;
+}
+
+/// The result of planning: what would be renamed, plus counts of what is skipped and why.
+class EpisodeRenamePlan {
+  const EpisodeRenamePlan(this.renames, {this.noMatch = 0, this.upToDate = 0, this.clash = 0});
+  final List<EpisodeRename> renames;
+  final int noMatch;
+  final int upToDate;
+  final int clash;
 }

@@ -1,0 +1,67 @@
+# Builds the desktop and Android apps and attaches them to a GitHub Release.
+# Start it by pushing a tag:  git tag v1.0.0 && git push origin v1.0.0
+# (or run it by hand from the Actions tab). The README download buttons point at the latest release.
+name: Release apps
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write # needed to create the release
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable }
+      - run: flutter pub get
+      - run: flutter build windows --release
+      # Zip the whole Release folder: the .exe needs the DLLs and data next to it.
+      - run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath Reelshelf-windows.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: Reelshelf-windows.zip }
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable }
+      - name: Linux build tools
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libjsoncpp-dev
+      - run: flutter pub get
+      - run: flutter build linux --release
+      - run: tar -czf Reelshelf-linux.tar.gz -C build/linux/x64/release/bundle .
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: Reelshelf-linux.tar.gz }
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable }
+      - run: flutter pub get
+      # Creates the android/ folder and adds the permissions the app needs.
+      - run: dart run tool/android_setup.dart
+      - run: flutter build apk --release
+      - run: cp build/app/outputs/flutter-apk/app-release.apk Reelshelf-android.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: android, path: Reelshelf-android.apk }
+
+  release:
+    needs: [windows, linux, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

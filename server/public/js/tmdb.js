@@ -77,5 +77,23 @@ export function makeTmdb(db, getKey, fetchImpl = (...a) => fetch(...a), proxyGet
   const searchMulti = async (q) => suggestions(await get('/search/multi', { query: q }));
   const trending = async () => suggestions(await get('/trending/all/week', {}));
 
-  return { match, availability, posterBlob, searchMulti, trending };
+  // Overview plus the best YouTube trailer for a matched title. Cached so the popup also opens offline.
+  async function info(id, isTv) {
+    const t = isTv ? 'tv' : 'movie';
+    const ck = `info:${t}:${id}`;
+    const cached = await db.get('tmdb', ck);
+    if (cached) return cached.value;
+    const [d, v] = await Promise.all([get(`/${t}/${id}`, {}), get(`/${t}/${id}/videos`, {})]);
+    const vids = (v.results ?? []).filter((x) => x.site === 'YouTube');
+    // Prefer an official Trailer, then any Trailer, then a Teaser.
+    const best = vids.find((x) => x.type === 'Trailer' && x.official) ?? vids.find((x) => x.type === 'Trailer') ?? vids.find((x) => x.type === 'Teaser') ?? null;
+    const value = {
+      overview: d.overview ?? '', tagline: d.tagline ?? '', rating: d.vote_average ? Math.round(d.vote_average * 10) / 10 : null,
+      genres: (d.genres ?? []).map((g) => g.name), trailerKey: best?.key ?? null,
+    };
+    await db.put('tmdb', ck, { value, at: Date.now() });
+    return value;
+  }
+
+  return { match, availability, posterBlob, searchMulti, trending, info };
 }

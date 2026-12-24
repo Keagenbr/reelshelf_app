@@ -113,13 +113,17 @@ class _PosterTileState extends State<PosterTile> {
                           left: 8,
                           right: 8,
                           bottom: 8,
+                          // FittedBox shrinks the pill instead of overflowing on narrow tiles.
                           child: Center(
-                            child: StatusPill(
-                              status: status,
-                              compact: true,
-                              onSelected: widget.onSetStatus,
-                              onOpened: () => setState(() => _menuOpen = true),
-                              onClosed: () => setState(() => _menuOpen = false),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: StatusPill(
+                                status: status,
+                                compact: true,
+                                onSelected: widget.onSetStatus,
+                                onOpened: () => setState(() => _menuOpen = true),
+                                onClosed: () => setState(() => _menuOpen = false),
+                              ),
                             ),
                           ),
                         ),

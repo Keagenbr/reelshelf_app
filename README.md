@@ -1,4 +1,28 @@
-# Reelshelf
+<h1 align="center">Reelshelf</h1>
+
+<p align="center">Your downloaded movies and series in one place: a library that finds posters and episode names, a wishlist, watched status, trailers, and sync between your devices.</p>
+
+<p align="center">
+  <a href="https://github.com/Keagenbr/reelshelf_app/releases/latest/download/Reelshelf-windows.zip"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white"></a>
+  <a href="https://github.com/Keagenbr/reelshelf_app/releases/latest/download/Reelshelf-linux.tar.gz"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux-FCC624?style=for-the-badge&logo=linux&logoColor=black"></a>
+  <a href="https://github.com/Keagenbr/reelshelf_app/releases/latest/download/Reelshelf-android.apk"><img alt="Download for Android" src="https://img.shields.io/badge/Download-Android-3DDC84?style=for-the-badge&logo=android&logoColor=white"></a>
+</p>
+
+<p align="center">All downloads and older versions: <a href="https://github.com/Keagenbr/reelshelf_app/releases">Releases</a>. On a phone you can also use the web app from your own server (see Setup below) and add it to your home screen.</p>
+
+## Info
+
+| | |
+| --- | --- |
+| **What it does** | Finds your videos, matches them on TMDB, shows posters, episode names and trailers, keeps a wishlist and watched status, groups movie series together |
+| **Apps** | Windows, Linux and Android (Flutter), plus an installable web app (PWA) |
+| **Same design everywhere** | One look and feel on every platform |
+| **Sync** | Private, invite-only server on Cloudflare (free tier) |
+| **Anime** | Own tab, two-way sync with AniList |
+| **Downloads (torrents)** | Desktop apps only. Android and web show your library and wishlist |
+| **Privacy** | Your library and watch history live on your own server and devices |
+
+---
 
 Library, wishlist and watched tracker for downloaded movies and series, in two apps that share one private server:
 
@@ -154,7 +178,7 @@ A device can still use its own key (Settings), which is used instead of the serv
 ## Anime tab and AniList
 
 - The **Anime** tab holds titles TMDB lists as Animation with Japanese original language. Any title can be moved in or out: the "Count as anime" switch on its page (desktop) or its ⋮ menu (phone). Press Settings > Refresh cached data once so the existing library gets flagged.
-- **AniList two-way sync.** On anilist.co open Settings > Developer > Create new client and set its Redirect URL to `https://YOUR-SERVER/anilist.html`. In the web app open Profile > AniList, paste the Client ID and tap Connect. After that, "Sync AniList now" (web or desktop Profile) pulls your AniList progress and pushes newer local progress. The newest change wins per title. Only titles marked anime take part, and the desktop app must have synced its library list first.
+- **AniList two-way sync.** On anilist.co open Settings > Developer > Create new client and set its Redirect URL to `https://YOUR-SERVER/anilist-link`. In the web app open Profile > AniList, paste the Client ID and tap Connect. After that, "Sync AniList now" (web or desktop Profile) pulls your AniList progress and pushes newer local progress. The newest change wins per title. Only titles marked anime take part, and the desktop app must have synced its library list first.
 
 ## Episode names and live wishlist search
 

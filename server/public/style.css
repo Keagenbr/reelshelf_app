@@ -90,3 +90,11 @@ dialog::backdrop{background:#000a;backdrop-filter:blur(3px)}
 .sug:hover,.sug:active{background:#2a2e38}
 .sug img,.sug .ph{width:36px;height:54px;border-radius:6px;object-fit:cover;flex:none;display:flex;align-items:center;justify-content:center}
 .sug small{display:block;color:var(--mut)}
+
+/* Info popup with trailer */
+dialog.info{width:min(560px,calc(100vw - 20px))}
+.ihead{display:flex;gap:12px;align-items:flex-start;margin-bottom:12px}
+.ipo{width:64px;aspect-ratio:2/3;border-radius:10px;background:#232733 center/cover;flex:none;display:flex;align-items:center;justify-content:center;color:var(--mut)}
+.trailer{aspect-ratio:16/9;background:#000;border-radius:14px;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.trailer iframe{width:100%;height:100%;border:0}
+.tile .tl{cursor:pointer}

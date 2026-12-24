@@ -57,10 +57,10 @@ async function render() {
   const [, route = 'library', arg] = location.hash.split('/');
   if (!token && route !== 'login') { location.hash = '#/login'; return; }
   if (token && route === 'login') { location.hash = '#/library'; return; } // already signed in
-  const views = { login: vLogin, library: vLibrary, title: vTitle, wishlist: vWishlist, profile: vProfile, settings: vSettings, scan: vScan };
+  const views = { login: vLogin, library: vLibrary, title: vTitle, wishlist: vWishlist, profile: vProfile, settings: vSettings };
   const fn = views[route] ?? vLibrary;
   const body = await fn(decodeURIComponent(arg ?? ''));
-  const nav = token ? `<nav>${[['library', 'grid', 'Library'], ['wishlist', 'bookmark', 'Wishlist'], ['scan', 'scan', 'Scan'], ['settings', 'sliders', 'Settings']]
+  const nav = token ? `<nav>${[['library', 'grid', 'Library'], ['wishlist', 'bookmark', 'Wishlist'], ['settings', 'sliders', 'Settings']]
     .map(([r, ic, l]) => `<a href="#/${r}" class="${route === r || (route === 'title' && r === 'library') || (route === 'profile' && r === 'settings') ? 'on' : ''}">${icon(ic, 22)}<span>${l}</span></a>`).join('')}</nav>` : '';
   $app.innerHTML = body + nav;
   bind(route, arg);
@@ -130,8 +130,8 @@ async function vLibrary() {
     if (tabOf(g.isTv, isAnime) !== libTab) continue;
     const url = await posterFor(g);
     const st = groupStatus(g.items.map((i) => w.get(i.wkey) ?? 0));
-    tiles.push(`<div class="tile"><a class="tl" href="#/title/${encodeURIComponent(g.key)}">${posterBox(url, g.title)}
-      <div class="t">${esc(g.title)}<small>${g.year ?? (g.isTv ? 'Series' : '')}</small></div></a>
+    tiles.push(`<div class="tile"><div class="tl" data-info="L:${esc(g.key)}" role="button" tabindex="0">${posterBox(url, g.title)}
+      <div class="t">${esc(g.title)}<small>${g.year ?? (g.isTv ? 'Series' : '')}</small></div></div>
       <span class="badge">${g.isTv ? `${g.items.length} ep` : ''}</span>
       ${statusChip(st)}
       ${kebab(statusActions(st, `data-gw="${esc(g.key)}"`).concat(animeAction(isAnime, `data-ga="${esc(g.key)}"`)))}</div>`);
@@ -150,7 +150,7 @@ async function vLibrary() {
     const seasons = g.isTv ? new Set(g.items.map((i) => i.season ?? 0)).size : 0;
     const quality = !g.isTv ? (g.items.find((i) => i.quality)?.quality ?? '') : '';
     const cap = g.isTv ? `${g.items.length} episode${g.items.length === 1 ? '' : 's'}` : (g.year ?? '');
-    dtiles.push(`<div class="tile" data-t="${esc(g.title.toLowerCase())}"><div class="tl">${posterBox(url, g.title)}
+    dtiles.push(`<div class="tile" data-t="${esc(g.title.toLowerCase())}"><div class="tl" data-info="D:${esc(g.gk)}" role="button" tabindex="0">${posterBox(url, g.title)}
       <div class="t">${esc(g.title)}<small>${esc(cap)}</small></div></div>
       <span class="badge">${g.isTv ? `S${seasons}` : esc(quality)}</span>
       ${statusChip(st)}
@@ -248,20 +248,13 @@ async function vProfile() {
   <button class="bad" id="so">Sign out</button></main>`;
 }
 
-// Scan = bring videos from this phone into the library (the app's equivalent of the desktop folder scan).
-async function vScan() {
-  const n = (await db.all('library')).length;
-  return `<header><h1>Scan</h1></header><main>
-  <p class="mut">${n} video${n === 1 ? '' : 's'} on this device. Pick files or a folder and they are matched to posters automatically.</p>
-  <div class="card"><h2 style="margin-top:0">Add videos</h2>${lib.hasFolderPicker() ? '<button id="pf">Pick a folder</button> ' : ''}<button class="sec" id="pv">Pick files</button>
-  <p class="mut">${lib.hasFolderPicker() ? 'This browser can remember files between visits (you re-confirm access once per visit).' : 'This browser cannot remember files after you close the page; you will be asked to re-select them. Use Chrome or Edge to avoid that.'}</p>
-  <input type="file" id="files" accept="video/*" multiple hidden></div>
-</main>`;
-}
-
 async function vSettings() {
   return `<header><h1>Settings</h1></header><main>
   <a class="row nav-row" href="#/profile">${icon('user', 22)}<div class="sp"><b>Profile and link sources</b><small>Account, region, your sites, AniList, password</small></div>${icon('chevron', 20)}</a>
+  <div class="card"><h2 style="margin-top:0">Add videos</h2><p class="mut">${(await db.all('library')).length} video(s) on this device. Pick files or a folder and they are matched to posters automatically.</p>
+  ${lib.hasFolderPicker() ? '<button id="pf">Pick a folder</button> ' : ''}<button class="sec" id="pv">Pick files</button>
+  <p class="mut">${lib.hasFolderPicker() ? 'This browser can remember files between visits (you re-confirm access once per visit).' : 'This browser cannot remember files after you close the page; you will be asked to re-select them. Use Chrome or Edge to avoid that.'}</p>
+  <input type="file" id="files" accept="video/*" multiple hidden></div>
   <div class="card"><h2 style="margin-top:0">TMDB key</h2><p class="mut">Optional. The server already provides posters and search. Add your own free key (themoviedb.org → Settings → API) only to use it instead. Stored on this device only.</p>
   <input id="tk" value="${esc(tmdbKey)}" placeholder="API key (v3)"><button id="tks">Save key</button> <button class="sec" id="rpa">Fetch all posters</button></div>
   <div class="card"><h2 style="margin-top:0">Install</h2><p class="mut">iPhone: Share → Add to Home Screen. Android: menu → Install app. It then opens offline.</p></div>
@@ -294,7 +287,7 @@ function bind(route, arg) {
     };
   }
   if (route === 'library') bindLibraryList();
-  if (route === 'library' || route === 'scan') {
+  if (route === 'library' || route === 'settings') {
     const input = $('files');
     const addBtn = $('add') || $('pv');
     if (addBtn) addBtn.onclick = async () => {
@@ -314,6 +307,44 @@ function bind(route, arg) {
   if (route === 'profile') bindProfile();
 }
 
+// Info popup for a library tile: poster, overview and an inlaid YouTube trailer.
+// [ref] is "L:<key>" for videos on this phone or "D:<key>" for titles the desktop app published.
+async function openInfo(ref) {
+  const [kind, key] = [ref.slice(0, 1), ref.slice(2)];
+  const g = kind === 'L'
+    ? lib.groupLibrary(await db.all('library')).find((x) => x.key === key)
+    : groupDesktop((await db.get('meta', 'desktopLibrary')) ?? []).find((x) => x.gk === key);
+  if (!g) return;
+  const url = await posterFor(g);
+  const dlg = document.createElement('dialog');
+  dlg.className = 'info';
+  dlg.innerHTML = `<div class="ihead">${url ? `<div class="ipo" style="background-image:url(${url})"></div>` : `<div class="ipo ph" style="background:${tintOf(g.title)}">${icon('film', 30)}</div>`}
+    <div class="sp"><h2 style="margin:0">${esc(g.title)}</h2><span class="mut">${g.year ?? ''}${g.isTv ? ' Series' : ''}</span><div id="imeta" class="mut"></div></div>
+    <button class="iconbtn" id="ix" aria-label="Close">${icon('x', 18)}</button></div>
+    <div id="itrailer" class="trailer"><p class="mut">Loading trailer...</p></div><p id="iover" class="mut"></p>
+    <div class="sw end">${kind === 'L' ? `<a class="btn" href="#/title/${encodeURIComponent(g.key)}">${icon('play', 16)} Play files</a>` : ''}</div>`;
+  document.body.appendChild(dlg);
+  const close = () => { dlg.close(); dlg.remove(); }; // removing the dialog also stops the video
+  dlg.querySelector('#ix').onclick = close;
+  dlg.addEventListener('cancel', () => setTimeout(() => dlg.remove(), 0));
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });
+  dlg.querySelector('.btn')?.addEventListener('click', close);
+  dlg.showModal();
+  const box = dlg.querySelector('#itrailer');
+  try {
+    const m = await tmdb.match(g.title, g.year, g.isTv);
+    if (!m) throw new Error('No match found on TMDB');
+    const inf = await tmdb.info(m.id, g.isTv);
+    dlg.querySelector('#imeta').textContent = [inf.rating ? `★ ${inf.rating}` : '', inf.genres.slice(0, 3).join(', ')].filter(Boolean).join(' · ');
+    dlg.querySelector('#iover').textContent = inf.overview || '';
+    box.innerHTML = inf.trailerKey
+      ? `<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(inf.trailerKey)}?rel=0" title="Trailer" allow="encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin"></iframe>`
+      : '<p class="mut">No trailer found for this title.</p>';
+  } catch (e) {
+    box.innerHTML = `<p class="mut">${esc(e.message)}</p>`;
+  }
+}
+
 const posterTried = new Set(); // titles already looked up this session, so a miss is not retried in a loop
 function bindLibraryList() {
   // Tile menu: set To watch / Watching / Watched for every file of a title.
@@ -321,6 +352,12 @@ function bindLibraryList() {
     const g = lib.groupLibrary(await db.all('library')).find((x) => x.key === b.dataset.gw);
     for (const it of g.items) await sync.setStatus(db, it.wkey, +b.dataset.s);
     scheduleSync(); render();
+  });
+  // Tap a tile: info popup with the trailer.
+  document.querySelectorAll('[data-info]').forEach((el) => {
+    const open = () => openInfo(el.dataset.info);
+    el.onclick = open;
+    el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
   });
   // Tabs.
   document.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { libTab = b.dataset.tab; render(); });
@@ -457,7 +494,7 @@ async function bindAniList() {
   let st = { connected: false };
   try { st = await api.anilist(); } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
   const clientId = (await db.get('meta', 'anilistClientId')) ?? '';
-  const redirect = `${location.origin}/anilist.html`;
+  const redirect = `${location.origin}/anilist-link`;
   box.innerHTML = st.connected
     ? `<p>Linked as <b>${esc(st.name)}</b>. Anime watch history syncs both ways.</p><p class="ok" id="am"></p>
        <button id="as">Sync now</button> <button class="sec" id="ad">Disconnect</button>`
@@ -541,6 +578,14 @@ function bindProfile() {
 // ---- Start ----
 (async () => {
   await loadSession();
+  // One-time repair: an older service worker cached TMDB searches wrongly, so many titles were matched to the
+  // same movie and its poster. Clear those matches once; they are looked up again correctly.
+  try {
+    if (((await db.get('meta', 'dataFix')) ?? 0) < 2) {
+      await db.clear('tmdb'); await db.clear('posters');
+      await db.put('meta', 'dataFix', 2);
+    }
+  } catch { /* storage unavailable: nothing to repair */ }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (!location.hash) location.hash = token ? '#/library' : '#/login';
   await render();

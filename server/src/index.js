@@ -577,7 +577,7 @@ const TMDB_ALLOWED = [
   /^search\/(movie|tv|multi)$/,
   /^trending\/all\/week$/,
   /^(movie|tv)\/\d{1,9}$/,
-  /^(movie|tv)\/\d{1,9}\/(images|watch\/providers)$/,
+  /^(movie|tv)\/\d{1,9}\/(images|videos|watch\/providers)$/,
   /^tv\/\d{1,9}\/season\/\d{1,3}$/,
 ];
 async function tmdbProxy(request, env, url) {

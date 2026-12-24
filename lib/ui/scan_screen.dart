@@ -155,13 +155,15 @@ class _ReviewCard extends StatelessWidget {
               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
+            // Wrap, so the three buttons drop to a second line on a phone instead of overflowing.
+            Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
               children: [
                 TextButton(onPressed: () => confirmRemove(context, app, item), child: const Text('Remove')),
-                const SizedBox(width: 8),
                 OutlinedButton(onPressed: () => _pick(context, app), child: const Text('Pick')),
-                const SizedBox(width: 8),
                 FilledButton(onPressed: () => app.acceptReview(item), child: const Text('Accept and rename file')),
               ],
             ),
