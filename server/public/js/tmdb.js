@@ -3,6 +3,8 @@
 import { normalizeTitle } from './parser.js';
 
 const BASE = 'https://api.themoviedb.org/3';
+// TMDB poster paths look like "/abc123.jpg". Anything else is dropped before it can reach a URL or the page.
+export const safePath = (p) => (typeof p === 'string' && /^\/[A-Za-z0-9._-]{1,80}$/.test(p) ? p : null);
 export const IMG = 'https://image.tmdb.org/t/p/w342';
 
 // [proxyGet] asks our own server instead (it holds a TMDB key), used when this device has no key of its own.
@@ -25,7 +27,7 @@ export function makeTmdb(db, getKey, fetchImpl = (...a) => fetch(...a), proxyGet
     let conf = normalizeTitle(r[titleKey] ?? '') === normalizeTitle(wantTitle) ? 1.0 : 0.6;
     const y = parseInt((r[dateKey] ?? '').slice(0, 4), 10);
     if (wantYear && y && Math.abs(y - wantYear) > 1) conf *= 0.7;
-    return { id: r.id, title: r[titleKey], year: y || null, posterPath: r.poster_path ?? null, confidence: conf, needsReview: conf < 0.75 };
+    return { id: r.id, title: r[titleKey], year: y || null, posterPath: safePath(r.poster_path), confidence: conf, needsReview: conf < 0.75 };
   }
 
   const matchKey = (title, year, isTv) => `${isTv ? 'tv' : 'movie'}:${normalizeTitle(title)}:${year ?? ''}`;
@@ -53,7 +55,7 @@ export function makeTmdb(db, getKey, fetchImpl = (...a) => fetch(...a), proxyGet
     const d = await get(`/collection/${collectionId}`, {});
     const parts = (d.parts ?? []).map((r) => ({
       id: r.id, isTv: false, title: r.title ?? '', date: r.release_date ?? '',
-      year: parseInt((r.release_date ?? '').slice(0, 4), 10) || null, posterPath: r.poster_path ?? null,
+      year: parseInt((r.release_date ?? '').slice(0, 4), 10) || null, posterPath: safePath(r.poster_path),
     })).filter((x) => x.title).sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
     const value = { name: d.name ?? '', parts };
     await db.put('tmdb', ck, { value, at: Date.now() });
@@ -114,7 +116,7 @@ export function makeTmdb(db, getKey, fetchImpl = (...a) => fetch(...a), proxyGet
     return (json.results ?? []).filter((r) => r.media_type !== 'person').slice(0, 8).map((r) => {
       const isTv = r.media_type === 'tv' || (!r.media_type && !!r.name);
       const date = (isTv ? r.first_air_date : r.release_date) ?? '';
-      return { id: r.id, isTv, title: (isTv ? r.name : r.title) ?? '', year: parseInt(date.slice(0, 4), 10) || null, posterPath: r.poster_path ?? null };
+      return { id: r.id, isTv, title: (isTv ? r.name : r.title) ?? '', year: parseInt(date.slice(0, 4), 10) || null, posterPath: safePath(r.poster_path) };
     }).filter((x) => x.title);
   }
   const searchMulti = async (q) => suggestions(await get('/search/multi', { query: q }));

@@ -6,7 +6,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 class AppIcons {
   static const IconData library = LucideIcons.layoutGrid;
-  static const IconData wishlist = LucideIcons.bookmark;
   static const IconData scan = LucideIcons.scan;
   static const IconData settings = LucideIcons.slidersHorizontal;
   static const IconData film = LucideIcons.film;

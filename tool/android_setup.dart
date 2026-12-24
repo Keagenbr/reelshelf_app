@@ -51,7 +51,12 @@ Future<void> main() async {
     xml = xml.replaceFirst('</activity>', filter);
   }
 
-  // 4. Let Android show the app name nicely.
+  // 4. Keep the app's saved data (server address, settings) out of cloud and adb backups.
+  if (!xml.contains('android:allowBackup')) {
+    xml = xml.replaceFirst('<application', '<application\n        android:allowBackup="false"');
+  }
+
+  // 5. Let Android show the app name nicely.
   xml = xml.replaceFirst(RegExp(r'android:label="[^"]*"'), 'android:label="Reelshelf"');
 
   manifest.writeAsStringSync(xml);
