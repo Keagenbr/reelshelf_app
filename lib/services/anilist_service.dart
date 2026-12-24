@@ -16,6 +16,19 @@ const _maxPushes = 25; // AniList allows about 90 requests a minute
 const _maxSearches = 10;
 
 const viewerQuery = 'query { Viewer { id name } }';
+const _userQuery = r'query($n:String){ User(name:$n){ id name } }';
+
+/// Looks up a public AniList profile by name. Returns {id, name}; throws a readable error when it does not exist.
+Future<Map<String, dynamic>> aniListUser(String name, [http.Client? client]) async {
+  if (!RegExp(r'^[A-Za-z0-9_]{2,20}$').hasMatch(name)) throw Exception('An AniList user name has 2 to 20 letters, digits or underscores.');
+  try {
+    final d = await aniListQuery('', _userQuery, {'n': name}, client);
+    return (d['User'] as Map).cast<String, dynamic>();
+  } catch (e) {
+    if ('$e'.toLowerCase().contains('not found')) throw Exception('No AniList user with that name.');
+    rethrow;
+  }
+}
 const _listQuery = r'''query($userId:Int){ MediaListCollection(userId:$userId,type:ANIME){ lists{ entries{
   mediaId status progress updatedAt
   media{ id format episodes seasonYear startDate{year month} title{romaji english native} synonyms } } } } }''';
@@ -30,7 +43,11 @@ Future<Map<String, dynamic>> aniListQuery(String token, String query, [Map<Strin
   try {
     final res = await c.post(
       Uri.parse(_gqlUrl),
-      headers: {'Content-Type': 'application/json', 'Accept': 'application/json', 'Authorization': 'Bearer $token'},
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        if (token.isNotEmpty) 'Authorization': 'Bearer $token', // a public profile needs no token
+      },
       body: jsonEncode({'query': query, 'variables': variables ?? {}}),
     );
     Map<String, dynamic>? data;
@@ -206,6 +223,7 @@ Future<AniSyncResult> runAniListSync({
   required Map<String, AniStatus> watched,
   required Future<void> Function(List<AniWrite>) writeWatched,
   http.Client? client,
+  bool push = true, // false for a public profile: only pull from AniList, never write to it
 }) async {
   final data = await aniListQuery(token, _listQuery, {'userId': aniUserId}, client);
   final lists = ((data['MediaListCollection'] as Map?)?['lists'] as List?) ?? const [];
@@ -267,7 +285,7 @@ Future<AniSyncResult> runAniListSync({
           pulled++;
         }
       }
-    } else if (anyLocal && localAt > aAt) {
+    } else if (push && anyLocal && localAt > aAt) {
       // Local is newer: send it to AniList.
       String status;
       int progress;

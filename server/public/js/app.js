@@ -2,7 +2,7 @@
 import { IdbStore } from './db.js';
 import { makeApi, ApiError } from './api.js';
 import { makeTmdb } from './tmdb.js';
-import { buildUnits, runSync as runAniListSync } from './anilist.js';
+import { fetchPublicList, downloadedIds, ANI_GROUPS } from './anilist.js';
 import { icon } from './icons.js';
 import { buildLink, validateSource, SEARCH_STYLES, composeSource } from './links.js';
 import { normalizeTitle } from './parser.js';
@@ -14,6 +14,7 @@ const $app = document.getElementById('app');
 let token = null, user = null, tmdbKey = '';
 let syncTimer = null;
 let libTab = 'movies'; // Library tab: movies | series | anime
+let aniFilter = 'watching'; // Anime tab: which part of your AniList to show
 let animeOv = {}; // titles moved into/out of Anime by hand on this phone: key -> true/false
 
 // Escape text before putting it in HTML (titles can come from a friend's profile or the server).
@@ -58,11 +59,11 @@ async function render() {
   const [, route = 'library', arg] = location.hash.split('/');
   if (!token && route !== 'login') { location.hash = '#/login'; return; }
   if (token && route === 'login') { location.hash = '#/library'; return; } // already signed in
-  const views = { login: vLogin, library: vLibrary, title: vTitle, wishlist: vWishlist, profile: vProfile, settings: vSettings };
+  const views = { login: vLogin, library: vLibrary, title: vTitle, wishlist: vWishlist, profile: vProfile, settings: vSettings, anilist: vAniList };
   const fn = views[route] ?? vLibrary;
   const body = await fn(decodeURIComponent(arg ?? ''));
   const nav = token ? `<nav>${[['library', 'grid', 'Library'], ['wishlist', 'bookmark', 'Wishlist'], ['settings', 'sliders', 'Settings']]
-    .map(([r, ic, l]) => `<a href="#/${r}" class="${route === r || (route === 'title' && r === 'library') || (route === 'profile' && r === 'settings') ? 'on' : ''}">${icon(ic, 22)}<span>${l}</span></a>`).join('')}</nav>` : '';
+    .map(([r, ic, l]) => `<a href="#/${r}" class="${route === r || (route === 'title' && r === 'library') || ((route === 'profile' || route === 'anilist') && r === 'settings') ? 'on' : ''}">${icon(ic, 22)}<span>${l}</span></a>`).join('')}</nav>` : '';
   $app.innerHTML = body + nav;
   bind(route, arg);
 }
@@ -178,6 +179,99 @@ async function openSeries(ref) {
   };
 }
 
+// ---- AniList (public profile, read only) ----
+const ANI_ICON = { watching: 'playCircle', planning: 'plusCircle', watched: 'check' };
+let aniCache = null; // { user, entries, at } as last read, kept in IndexedDB under meta.anilistList
+
+// Your AniList list shown under the anime you have files for. A download icon marks the ones you already have.
+async function aniSection(localDesktopAnime, localPhoneAnime) {
+  aniCache = (await db.get('meta', 'anilistList')) ?? null;
+  if (!aniCache) return `<div class="card"><b>AniList</b><p class="mut">Connect your public AniList profile to see what you are watching, plan to watch and have watched.</p><a class="btn" href="#/anilist">Connect AniList</a></div>`;
+  const titles = [...localDesktopAnime.map((g) => g.title), ...localPhoneAnime.map((g) => g.title)];
+  const have = downloadedIds(aniCache.entries, titles);
+  const grp = ANI_GROUPS.find((x) => x.key === aniFilter) ?? ANI_GROUPS[0];
+  const counts = Object.fromEntries(ANI_GROUPS.map((x) => [x.key, aniCache.entries.filter((e) => x.statuses.includes(e.status)).length]));
+  const rows = aniCache.entries.filter((e) => grp.statuses.includes(e.status));
+  const chips = ANI_GROUPS.map((x) => `<button class="${x.key === grp.key ? 'on' : ''}" data-af="${x.key}">${icon(ANI_ICON[x.key], 14)} ${x.label} <small>${counts[x.key]}</small></button>`).join('');
+  const tilesHtml = rows.map((e) => `<div class="tile"><div class="tl" data-ani="${e.id}" role="button" tabindex="0">
+      ${e.media.cover ? `<div class="po" style="background-image:url(${esc(e.media.cover)})"></div>` : `<div class="po ph" style="background:${tintOf(e.media.title)}">${icon('film', 30)}</div>`}
+      <div class="t">${esc(e.media.title)}<small>${e.status === 'PLANNING' ? 'Plan to watch' : `${e.progress}${e.media.episodes ? ` / ${e.media.episodes}` : ''} ep`}</small></div></div>
+      ${have.has(e.id) ? `<span class="badge dl" title="Downloaded">${icon('download', 12)}</span>` : ''}</div>`).join('');
+  return `<h2>On AniList <small class="mut">${esc(aniCache.user.name)}</small></h2>
+    <div class="tabs aft">${chips}</div>
+    <div class="grid">${tilesHtml || '<p class="mut">Nothing here yet.</p>'}</div>`;
+}
+
+// Info popup for an AniList entry: cover, your progress, description and the trailer.
+async function openAnime(id) {
+  const e = aniCache?.entries.find((x) => x.id === +id);
+  if (!e) return;
+  const m = e.media;
+  const devices = (await db.get('meta', 'desktopLibrary')) ?? [];
+  const have = downloadedIds([e], [...groupDesktop(devices).filter((g) => g.anime).map((g) => g.title)]).has(e.id);
+  const label = { CURRENT: 'Watching', REPEATING: 'Rewatching', PLANNING: 'Plan to watch', COMPLETED: 'Watched', PAUSED: 'Paused', DROPPED: 'Dropped' }[e.status] ?? e.status;
+  const dlg = document.createElement('dialog');
+  dlg.className = 'info';
+  dlg.innerHTML = `<div class="ihead">${m.cover ? `<div class="ipo" style="background-image:url(${esc(m.cover)})"></div>` : `<div class="ipo ph" style="background:${tintOf(m.title)}">${icon('film', 30)}</div>`}
+    <div class="sp"><h2 style="margin:0">${esc(m.title)}</h2>
+      <span class="mut">${[m.format, m.year, m.episodes ? `${m.episodes} episodes` : ''].filter(Boolean).map(esc).join(' · ')}</span>
+      <div class="mut">${esc(label)}${e.status === 'PLANNING' ? '' : ` · ${e.progress}${m.episodes ? ` / ${m.episodes}` : ''} watched`}${e.score ? ` · you rated ${e.score}/10` : ''}</div>
+      ${have ? `<span class="chip">${icon('download', 12)} Downloaded</span>` : ''}</div>
+    <button class="iconbtn" id="ix" aria-label="Close">${icon('x', 18)}</button></div>
+    ${m.trailer ? `<div class="trailer"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(m.trailer)}?rel=0" title="Trailer" allow="encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>` : '<p class="mut">No trailer listed on AniList.</p>'}
+    <p class="mut" id="iover"></p>
+    <div class="sw end"><a class="btn sec" target="_blank" rel="noopener" href="https://anilist.co/anime/${encodeURIComponent(m.id)}">Open on AniList</a></div>`;
+  dlg.querySelector('#iover').textContent = [m.genres.join(', '), m.description].filter(Boolean).join('\n\n'); // plain text, never HTML
+  dlg.querySelector('#iover').style.whiteSpace = 'pre-wrap';
+  document.body.appendChild(dlg);
+  const close = () => { dlg.close(); dlg.remove(); }; // removing the dialog also stops the video
+  dlg.querySelector('#ix').onclick = close;
+  dlg.addEventListener('cancel', () => setTimeout(() => dlg.remove(), 0));
+  dlg.addEventListener('click', (ev) => { if (ev.target === dlg) close(); });
+  dlg.showModal();
+}
+
+// Reads the public list and keeps it on this device. Used by the Connect page and the background refresh.
+async function loadAniList(name) {
+  const r = await fetchPublicList(name);
+  const saved = { user: r.user, entries: r.entries, at: Date.now() };
+  await db.put('meta', 'anilistUser', r.user.name);
+  await db.put('meta', 'anilistList', saved);
+  aniCache = saved;
+  return saved;
+}
+
+async function vAniList() {
+  const name = await db.get('meta', 'anilistUser');
+  const data = await db.get('meta', 'anilistList');
+  const counts = data ? ANI_GROUPS.map((x) => `<li>${esc(x.label)}: <b>${data.entries.filter((e) => x.statuses.includes(e.status)).length}</b></li>`).join('') : '';
+  return `<header><a class="iconbtn" href="#/settings" aria-label="Back">${icon('chevronLeft', 20)}</a><h1>Connect AniList</h1></header><main>
+  <div class="card" id="alc">
+  ${name ? `<p>Showing the public list of <b>${esc(name)}</b>.</p><ul class="mut">${counts}</ul><p class="mut">Updated ${data ? new Date(data.at).toLocaleString() : ''}</p><p class="ok" id="am"></p>
+    <button id="ar">Refresh</button> <button class="sec" id="ad">Disconnect</button>`
+    : `<p class="mut">Enter your AniList user name. Your list must be public (AniList Settings &gt; Anime &amp; Manga: "Private" off). No password or login is needed, and nothing is changed on AniList.</p>
+    <input id="au" placeholder="AniList user name" autocomplete="off" autocapitalize="off"><button id="ab">Connect</button><p class="err" id="ae"></p>`}
+  </div>
+  <p class="mut">Watching, plan to watch and watched anime appear in Library &gt; Anime. A download icon marks the ones you already have as files.</p></main>`;
+}
+
+function bindAniListPage() {
+  const $$ = (id) => document.getElementById(id);
+  if ($$('ab')) {
+    const go = async () => {
+      $$('ae').textContent = 'Reading your list...';
+      try { await loadAniList($$('au').value.trim()); libTab = 'anime'; render(); } catch (e) { $$('ae').textContent = e.message; }
+    };
+    $$('ab').onclick = go;
+    $$('au').onkeydown = (e) => { if (e.key === 'Enter') go(); };
+  }
+  if ($$('ar')) $$('ar').onclick = async () => {
+    $$('am').textContent = 'Reading your list...';
+    try { await loadAniList(await db.get('meta', 'anilistUser')); render(); } catch (e) { $$('am').textContent = e.message; }
+  };
+  if ($$('ad')) $$('ad').onclick = async () => { await db.del('meta', 'anilistUser'); await db.del('meta', 'anilistList'); aniCache = null; render(); };
+}
+
 async function vLibrary() {
   const recs = await db.all('library');
   const groups = lib.groupLibrary(recs);
@@ -221,9 +315,12 @@ async function vLibrary() {
     ? `<input id="ls" type="search" placeholder="Search your library" autocomplete="off"><div class="grid">${dtiles.join('') || '<p class="mut">Nothing here yet.</p>'}</div>`
     : `<div class="card"><b>Your computer's library</b><p class="mut">It appears here after the desktop app syncs: open Profile in the desktop app and tap Sync now, then tap Refresh here.</p></div>`;
 
+  const ani = libTab === 'anime' ? await aniSection(dmine, mine) : '';
+
   return `<header><h1>Library</h1><span class="sp"></span><button class="sm sec" id="rf">Refresh</button><button class="sm" id="add">+ Add videos</button></header><main>
   ${tabs}
   ${desk}
+  ${ani}
   ${tiles.length ? `<h2>Saved on this phone</h2><div class="grid">${tiles.join('')}</div>` : ''}
   <input type="file" id="files" accept="video/*" multiple hidden></main>`;
 }
@@ -300,7 +397,7 @@ async function vProfile() {
   <label>New password (12 or more characters)</label><input name="nw" type="password" autocomplete="new-password" minlength="12" required>
   <label>Repeat new password</label><input name="nw2" type="password" autocomplete="new-password" minlength="12" required>
   <p class="mut">You will stay signed in here. Every other device is signed out.</p><p class="err" id="pe"></p><button>Change password</button></form>
-  <h2>AniList</h2><div class="card" id="al"><p class="mut">Checking...</p></div>
+  <a class="row nav-row" href="#/anilist">${icon('sparkles', 22)}<div class="sp"><b>Connect AniList</b><small>Show your anime list in the Anime tab</small></div>${icon('chevron', 20)}</a>
   <h2>Use a friend's sources</h2><div class="card"><input id="fu" placeholder="Friend's username"><button id="fi" class="sec">Import</button></div>
   ${user?.isAdmin ? `<h2>Invite someone</h2><div class="card"><button id="iv">Create 7-day invite code</button><p id="ic" class="ok"></p></div>` : ''}
   <button class="bad" id="so">Sign out</button></main>`;
@@ -372,6 +469,7 @@ function bind(route, arg) {
   if (route === 'title') bindTitle(decodeURIComponent(arg));
   if (route === 'wishlist') bindWishlist();
   if (route === 'profile') bindProfile();
+  if (route === 'anilist') bindAniListPage();
 }
 
 // Info popup for a library tile: poster, overview and an inlaid YouTube trailer.
@@ -431,6 +529,12 @@ function bindLibraryList() {
     el.onclick = open;
     el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
   });
+  document.querySelectorAll('[data-ani]').forEach((el) => {
+    const open = () => openAnime(el.dataset.ani);
+    el.onclick = open;
+    el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
+  });
+  document.querySelectorAll('[data-af]').forEach((b) => b.onclick = () => { aniFilter = b.dataset.af; render(); });
   // Tabs.
   document.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { libTab = b.dataset.tab; render(); });
   // Move a title in or out of Anime (kept on this phone; the desktop app has its own switch).
@@ -597,54 +701,8 @@ function bindWishlist() {
 }
 
 // AniList card: status, connect (opens AniList's login), sync now, disconnect.
-async function bindAniList() {
-  const box = document.getElementById('al');
-  if (!box) return;
-  // The AniList link lives on this device only: AniList is called from the browser, never from the server.
-  const link = await db.get('meta', 'anilist');
-  const clientId = (await db.get('meta', 'anilistClientId')) ?? '';
-  const redirect = `${location.origin}/anilist-link`;
-  box.innerHTML = link
-    ? `<p>Linked as <b>${esc(link.name)}</b> on this device. Anime watch history syncs both ways.</p><p class="ok" id="am"></p>
-       <button id="as">Sync now</button> <button class="sec" id="ad">Disconnect</button>`
-    : `<p class="mut">1. On anilist.co go to Settings → Developer → Create new client. Set its Redirect URL to exactly this (copy it from here):</p>
-       <input readonly value="${esc(redirect)}" onclick="this.select()">
-       <p class="mut">2. Paste the Client ID it gives you, then connect.</p>
-       <input id="ac" inputmode="numeric" placeholder="Client ID" value="${esc(clientId)}"><button id="ab">Connect AniList</button><p class="err" id="ae"></p>`;
-  const $$ = (id) => document.getElementById(id);
-  if (link) {
-    $$('as').onclick = async () => {
-      $$('am').textContent = 'Syncing...';
-      try {
-        // Anime from the desktop library lists, and the watch statuses this device already holds.
-        const devices = (await db.get('meta', 'desktopLibrary')) ?? [];
-        const units = buildUnits(devices.map((d) => d.items));
-        if (units.length === 0) { $$('am').textContent = 'No anime in your computer library list yet. Sync the desktop app first.'; return; }
-        const watched = new Map((await db.all('watched')).map((f) => [f.key, { status: f.status ?? (f.watched ? 1 : 0), updatedAt: f.updatedAt }]));
-        const r = await runAniListSync({
-          token: link.token, aniUserId: link.id, units, watched,
-          writeWatched: async (list) => { for (const w of list) await db.put('watched', w.key, { key: w.key, watched: w.status === 1, status: w.status, updatedAt: w.updatedAt }); },
-        });
-        $$('am').textContent = `Pulled ${r.pulled}, pushed ${r.pushed}${r.unmatchedCount ? `, ${r.unmatchedCount} not matched on AniList` : ''}.`;
-        scheduleSync(0);
-      } catch (e) {
-        if (/connect AniList again/i.test(e.message)) await db.del('meta', 'anilist'); // the saved login expired
-        $$('am').textContent = e.message;
-      }
-    };
-    $$('ad').onclick = async () => { await db.del('meta', 'anilist'); bindAniList(); };
-  } else {
-    $$('ab').onclick = async () => {
-      const id = $$('ac').value.trim();
-      if (!/^\d{1,10}$/.test(id)) { $$('ae').textContent = 'The Client ID is a number.'; return; }
-      await db.put('meta', 'anilistClientId', id);
-      location.href = `https://anilist.co/api/v2/oauth/authorize?client_id=${id}&response_type=token`;
-    };
-  }
-}
 
 function bindProfile() {
-  bindAniList();
   const $ = (id) => document.getElementById(id);
   $('so').onclick = () => signOut(true);
   $('sp').onclick = async () => {

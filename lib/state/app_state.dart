@@ -153,7 +153,7 @@ class AppState extends ChangeNotifier {
 
   // ---- AniList (runs on this device) ----
 
-  /// Two-way sync of anime watch status with AniList, using the token saved on this device.
+  /// Pulls anime watch status from a public AniList profile (read only; nothing is written to AniList).
   Future<AniSyncResult> syncAniList(String token, int aniUserId) async {
     final files = [
       for (final g in groups)
@@ -172,6 +172,7 @@ class AppState extends ChangeNotifier {
       token: token,
       aniUserId: aniUserId,
       units: units,
+      push: false,
       watched: {for (final f in _watched.values) f.key: AniStatus(f.status, f.updatedAt)},
       writeWatched: (list) async {
         final flags = [for (final w in list) WatchedFlag(w.key, false, w.updatedAt, status: w.status)];

@@ -452,9 +452,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
 }
 
 
-// AniList link: shows the status, syncs anime watch history both ways, and can unlink.
-// Everything runs on this device: the token is kept in secure storage and AniList is called directly
-// (AniList blocks the shared Cloudflare server addresses). The token comes from the web app's AniList page.
+// AniList link: enter your PUBLIC AniList user name (no login). Anime watching / plan to watch / watched on AniList
+// is pulled into the app's watch status. Nothing is ever written to AniList. Runs on this device.
 class _AniListCard extends StatefulWidget {
   const _AniListCard();
 
@@ -464,9 +463,9 @@ class _AniListCard extends StatefulWidget {
 
 class _AniListCardState extends State<_AniListCard> {
   static const _storage = FlutterSecureStorage();
-  final _tokenField = TextEditingController();
+  final _nameField = TextEditingController();
   bool _loaded = false;
-  String? _token;
+  bool _linked = false;
   int? _userId;
   String? _name;
   String _message = '';
@@ -480,40 +479,34 @@ class _AniListCardState extends State<_AniListCard> {
 
   @override
   void dispose() {
-    _tokenField.dispose();
+    _nameField.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
-    final t = await _storage.read(key: 'anilist_token');
     final id = int.tryParse(await _storage.read(key: 'anilist_id') ?? '');
     final n = await _storage.read(key: 'anilist_name');
     if (!mounted) return;
     setState(() {
-      _token = (t != null && id != null) ? t : null;
+      _linked = id != null;
       _userId = id;
       _name = n;
       _loaded = true;
     });
   }
 
-  // Checks the pasted token with AniList, then saves it on this device only.
+  // Looks the public profile up on AniList, then remembers the name on this device.
   Future<void> _link() async {
-    final token = _tokenField.text.trim();
-    if (token.length < 20) {
-      setState(() => _message = 'Paste the token shown by the web app after linking.');
-      return;
-    }
+    final name = _nameField.text.trim();
     setState(() {
       _busy = true;
       _message = '';
     });
     try {
-      final viewer = (await aniListQuery(token, viewerQuery))['Viewer'] as Map<String, dynamic>;
-      await _storage.write(key: 'anilist_token', value: token);
-      await _storage.write(key: 'anilist_id', value: '${viewer['id']}');
-      await _storage.write(key: 'anilist_name', value: '${viewer['name']}');
-      _tokenField.clear();
+      final user = await aniListUser(name);
+      await _storage.write(key: 'anilist_id', value: '${user['id']}');
+      await _storage.write(key: 'anilist_name', value: '${user['name']}');
+      _nameField.clear();
       await _load();
     } catch (e) {
       if (mounted) setState(() => _message = '$e'.replaceFirst('Exception: ', ''));
@@ -528,12 +521,11 @@ class _AniListCardState extends State<_AniListCard> {
       _message = '';
     });
     try {
-      final r = await context.read<AppState>().syncAniList(_token!, _userId!);
+      final r = await context.read<AppState>().syncAniList('', _userId!);
       if (!mounted) return;
-      setState(() => _message = 'Pulled ${r.pulled}, pushed ${r.pushed}${r.unmatched.isNotEmpty ? ', ${r.unmatched.length} not matched on AniList' : ''}.');
+      setState(() => _message = 'Updated ${r.pulled} watch status${r.pulled == 1 ? '' : 'es'}${r.unmatched.isNotEmpty ? ', ${r.unmatched.length} not found on AniList' : ''}.');
     } catch (e) {
       final text = '$e'.replaceFirst('Exception: ', '');
-      if (text.contains('Connect AniList again')) await _disconnect(); // the saved login expired
       if (mounted) setState(() => _message = 'Sync failed: $text');
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -541,7 +533,7 @@ class _AniListCardState extends State<_AniListCard> {
   }
 
   Future<void> _disconnect() async {
-    for (final k in ['anilist_token', 'anilist_id', 'anilist_name']) {
+    for (final k in ['anilist_id', 'anilist_name']) {
       await _storage.delete(key: k);
     }
     await _load();
@@ -560,29 +552,28 @@ class _AniListCardState extends State<_AniListCard> {
             Text(
               !_loaded
                   ? 'Checking...'
-                  : _token != null
-                      ? 'Linked as ${_name ?? 'AniList user'} on this device. Anime watch history syncs both ways.'
-                      : 'Not linked. In the web app open Profile > AniList, connect, then copy the token it shows and paste it here.',
+                  : _linked
+                      ? 'Linked to the public list of ${_name ?? 'AniList user'}. Watching, plan to watch and watched anime are pulled into your watch status.'
+                      : 'Not linked. Enter your AniList user name (your list must be public). No login needed.',
               style: const TextStyle(fontSize: 12, color: Palette.muted),
             ),
             if (_message.isNotEmpty) ...[
               const SizedBox(height: 4),
               Text(_message, style: const TextStyle(fontSize: 12, color: Palette.teal)),
             ],
-            if (_loaded && _token == null) ...[
+            if (_loaded && !_linked) ...[
               const SizedBox(height: 8),
               TextField(
-                controller: _tokenField,
-                obscureText: true, // the token is a password: keep it off-screen
-                decoration: const InputDecoration(labelText: 'AniList token', isDense: true),
+                controller: _nameField,
+                decoration: const InputDecoration(labelText: 'AniList user name', isDense: true),
               ),
               const SizedBox(height: 8),
-              FilledButton(onPressed: _busy ? null : _link, child: Text(_busy ? 'Checking...' : 'Link AniList')),
+              FilledButton(onPressed: _busy ? null : _link, child: Text(_busy ? 'Checking...' : 'Connect AniList')),
             ],
-            if (_token != null) ...[
+            if (_linked) ...[
               const SizedBox(height: 8),
               Wrap(spacing: 8, children: [
-                OutlinedButton(onPressed: _busy ? null : _sync, child: Text(_busy ? 'Syncing...' : 'Sync AniList now')),
+                OutlinedButton(onPressed: _busy ? null : _sync, child: Text(_busy ? 'Syncing...' : 'Update from AniList')),
                 TextButton(onPressed: _busy ? null : _disconnect, child: const Text('Disconnect')),
               ]),
             ],

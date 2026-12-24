@@ -1,42 +1,29 @@
-// Two-way sync between the Reelshelf watch list and the user's AniList anime list.
-// Runs in YOUR browser (and, ported to Dart, in the desktop/Android app), never on the server:
-// AniList blocks the shared Cloudflare Workers addresses, and this way the token stays on your device.
-//
-// How titles are matched: AniList lists every season as its own entry ("Show", "Show Season 2").
-// Reelshelf has one title with seasons. Both sides are reduced to a base title (season words
-// removed). Seasons are then paired by the season number in the AniList title, or by start date.
+// Reads a PUBLIC AniList profile (no login, no token). AniList is called straight from the browser:
+// it blocks the shared Cloudflare Workers addresses, so the server is never involved.
 
 const GQL = 'https://graphql.anilist.co';
-const TV_FORMATS = ['TV', 'TV_SHORT', 'ONA'];
-const MAX_PUSHES = 25;   // AniList allows about 90 requests a minute
-const MAX_SEARCHES = 10;
 
 // Run a GraphQL request against AniList. Throws an Error with a readable message on failure.
-export async function gql(token, query, variables = {}) {
-  const res = await globalThis.fetch(GQL, {
+export async function gql(query, variables = {}, fetchImpl = globalThis.fetch) {
+  const res = await fetchImpl(GQL, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${token}` },
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ query, variables }),
   });
   let data = null;
   try { data = await res.json(); } catch { /* not JSON */ }
-  if (res.status === 401 || res.status === 400 && data?.errors?.some((e) => /invalid token/i.test(e.message))) {
-    throw new Error('AniList rejected the login. Connect AniList again.');
-  }
   if (res.status === 429) throw new Error('AniList is busy. Try again in a minute.');
-  if (!res.ok || data?.errors?.length) throw new Error(data?.errors?.[0]?.message || `AniList error ${res.status}`);
+  const msg = data?.errors?.[0]?.message;
+  if (msg && /private/i.test(msg)) throw new Error('That AniList profile is private. In AniList go to Settings > Anime & Manga and turn off "Private", or use a public profile.');
+  if (msg && /not found/i.test(msg)) throw new Error('No AniList user with that name.');
+  if (!res.ok || data?.errors?.length) throw new Error(msg || `AniList error ${res.status}`);
   return data.data;
 }
 
-export const VIEWER_QUERY = 'query { Viewer { id name } }';
-
-const LIST_QUERY = `query($userId:Int){ MediaListCollection(userId:$userId,type:ANIME){ lists{ entries{
-  mediaId status progress updatedAt
-  media{ id format episodes seasonYear startDate{year month} title{romaji english native} synonyms } } } } }`;
-const SEARCH_QUERY = `query($q:String){ Page(perPage:8){ media(search:$q,type:ANIME){
-  id format episodes seasonYear startDate{year month} title{romaji english native} synonyms } } }`;
-const SAVE_MUTATION = `mutation($mediaId:Int,$status:MediaListStatus,$progress:Int){
-  SaveMediaListEntry(mediaId:$mediaId,status:$status,progress:$progress){ id status progress } }`;
+const LIST_QUERY = `query($u:String){ MediaListCollection(userName:$u,type:ANIME){ user{ id name } lists{ entries{
+  status progress score(format:POINT_10) updatedAt
+  media{ id format episodes seasonYear genres synonyms description(asHtml:false) trailer{ id site }
+    coverImage{ large } title{ romaji english } } } } } }`;
 
 // ---------- Title helpers ----------
 export function norm(s) {
@@ -51,111 +38,52 @@ export function baseOf(title) {
     .replace(/\b(the )?final season\b/g, ' ')
     .replace(/\s+/g, ' ').trim();
 }
-function declaredSeason(titles) {
-  for (const t of titles) {
-    const n = norm(t);
-    const m = n.match(/\bseason (\d+)\b/) || n.match(/\b(\d+)(?:st|nd|rd|th) season\b/);
-    if (m) return +m[1];
-  }
-  return null;
-}
-const variantsOf = (media) => [media.title?.romaji, media.title?.english, media.title?.native, ...(media.synonyms ?? [])].filter(Boolean);
-const startKey = (media) => (media.startDate?.year ?? media.seasonYear ?? 9999) * 100 + (media.startDate?.month ?? 0);
 
-// Pick the AniList media for one local unit from a list of candidate media objects.
-function pickMedia(unit, medias) {
-  const base = baseOf(unit.title);
-  const same = medias.filter((m) => variantsOf(m).some((v) => baseOf(v) === base));
-  if (unit.season == null) {
-    const movies = same.filter((m) => m.format === 'MOVIE');
-    return movies.find((m) => unit.year && Math.abs((m.seasonYear ?? m.startDate?.year ?? 0) - unit.year) <= 1) ?? movies[0] ?? null;
-  }
-  const tv = same.filter((m) => TV_FORMATS.includes(m.format)).sort((a, b) => startKey(a) - startKey(b) || a.id - b.id);
-  const declared = tv.find((m) => declaredSeason(variantsOf(m)) === unit.season);
-  if (declared) return declared;
-  // Season 1 is the one with no season word, or the earliest. Later seasons need a declared number
-  // or a clean date order of entries that have no number.
-  const numbered = tv.filter((m) => declaredSeason(variantsOf(m)) != null).length;
-  if (unit.season === 1) return tv.find((m) => declaredSeason(variantsOf(m)) == null) ?? tv[0] ?? null;
-  return numbered === 0 ? (tv[unit.season - 1] ?? null) : null;
-}
+// AniList descriptions contain a little HTML (<br>, <i>). Turn it into plain text; it is shown with textContent.
+const plain = (s) => String(s ?? '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#039;|&#39;/g, "'").trim();
+// Only AniList's own image host is accepted, so a odd value can never become another site's URL.
+const safeCover = (u) => (typeof u === 'string' && u.startsWith('https://s4.anilist.co/') ? u : null);
+const safeYoutube = (t) => (t?.site?.toLowerCase() === 'youtube' && /^[A-Za-z0-9_-]{6,20}$/.test(t.id ?? '') ? t.id : null);
 
-// ---------- Build the local units from the desktop library lists ----------
-// A unit is one AniList entry's worth of local files: a movie, or one season of a series.
-export function buildUnits(snapshots) {
-  const units = new Map();
-  for (const items of snapshots) {
-    for (const it of items) {
-      if (!it.anime || !it.watchKey) continue;
-      const isTv = it.season != null;
-      const key = isTv ? `tv:${norm(it.title)}:${it.season}` : `movie:${norm(it.title)}:${it.year ?? ''}`;
-      if (!units.has(key)) units.set(key, { key, title: it.title, year: it.year ?? null, season: isTv ? it.season : null, eps: new Map() });
-      units.get(key).eps.set(it.watchKey, it.episode ?? 1); // the same file from two computers counts once
+// Everything on a public list, newest change first. Each entry: { id, status, progress, score, updatedAt, media }.
+export async function fetchPublicList(userName, fetchImpl) {
+  const name = String(userName ?? '').trim();
+  if (!/^[A-Za-z0-9_]{2,20}$/.test(name)) throw new Error('An AniList user name has 2 to 20 letters, digits or underscores.');
+  const data = await gql(LIST_QUERY, { u: name }, fetchImpl);
+  const col = data.MediaListCollection;
+  const seen = new Set();
+  const entries = [];
+  for (const l of col?.lists ?? []) {
+    for (const e of l.entries ?? []) {
+      if (seen.has(e.media.id)) continue; // custom lists repeat entries
+      seen.add(e.media.id);
+      const m = e.media;
+      entries.push({
+        id: m.id, status: e.status, progress: e.progress ?? 0, score: e.score || null, updatedAt: e.updatedAt ?? 0,
+        media: {
+          id: m.id, format: m.format ?? null, episodes: m.episodes ?? null, year: m.seasonYear ?? null,
+          genres: (m.genres ?? []).slice(0, 4), names: [m.title?.romaji, m.title?.english, ...(m.synonyms ?? [])].filter(Boolean),
+          title: m.title?.english || m.title?.romaji || 'Untitled', romaji: m.title?.romaji ?? '',
+          description: plain(m.description).slice(0, 1200), trailer: safeYoutube(m.trailer), cover: safeCover(m.coverImage?.large),
+        },
+      });
     }
   }
-  return [...units.values()].map((u) => ({ ...u, eps: [...u.eps].map(([key, ep]) => ({ key, ep })).sort((a, b) => a.ep - b.ep) }));
+  entries.sort((a, b) => b.updatedAt - a.updatedAt);
+  return { user: { id: col?.user?.id ?? null, name: col?.user?.name ?? name }, entries };
 }
 
-// ---------- The sync ----------
-// [watched] is a Map key -> {status, updatedAt} read from the watched table.
-// Returns what to write locally and what was pushed; [writeWatched] and [pushEntry] are injected so tests need no network.
-export async function runSync({ token, aniUserId, units, watched, writeWatched }) {
-  const data = await gql(token, LIST_QUERY, { userId: aniUserId });
-  const entries = (data.MediaListCollection?.lists ?? []).flatMap((l) => l.entries);
-  const byMedia = new Map(entries.map((e) => [e.media.id, e]));
-  const listed = entries.map((e) => e.media);
-
-  const writes = [];          // rows for the watched table
-  let pulled = 0, pushed = 0, searches = 0, truncated = false;
-  const unmatched = [];
-
-  for (const u of units) {
-    let media = pickMedia(u, listed);
-    let entry = media ? byMedia.get(media.id) : null;
-    const rows = u.eps.map((e) => ({ ...e, cur: watched.get(e.key) ?? { status: 0, updatedAt: 0 } }));
-    const localAt = Math.max(0, ...rows.map((r) => r.cur.updatedAt));
-    const wCount = rows.filter((r) => r.cur.status === 1).length;
-    const planned = rows.filter((r) => r.cur.status === 2).length;
-    const anyLocal = rows.some((r) => r.cur.status !== 0);
-
-    // An anime that is not on the AniList list yet: look it up, but only when there is something to send.
-    if (!entry && anyLocal && (wCount > 0 || planned > 0)) {
-      if (searches >= MAX_SEARCHES) { truncated = true; continue; }
-      searches++;
-      try {
-        const found = await gql(token, SEARCH_QUERY, { q: u.title });
-        media = pickMedia(u, found.Page?.media ?? []);
-      } catch { media = null; }
-    }
-    if (!media) { unmatched.push(u.title + (u.season ? ` S${u.season}` : '')); continue; }
-
-    const aStatus = entry?.status ?? null;
-    const aProgress = entry?.progress ?? 0;
-    const aAt = (entry?.updatedAt ?? 0) * 1000;
-
-    if (entry && (aAt > localAt || !anyLocal)) {
-      // AniList is newer (or there is nothing local yet): apply it to the local statuses.
-      const stamp = Math.max(aAt, 1);
-      const want = new Map();
-      if (aStatus === 'COMPLETED') rows.forEach((r) => want.set(r.key, 1));
-      else if (aStatus === 'CURRENT' || aStatus === 'REPEATING') rows.forEach((r) => want.set(r.key, r.ep <= aProgress ? 1 : (r.ep === aProgress + 1 ? 3 : 0)));
-      else if (aStatus === 'PLANNING') rows.forEach((r) => want.set(r.key, r.cur.status === 1 ? 1 : 2));
-      for (const r of rows) {
-        if (want.has(r.key) && want.get(r.key) !== r.cur.status) { writes.push({ key: r.key, status: want.get(r.key), updatedAt: stamp }); pulled++; }
-      }
-    } else if (anyLocal && localAt > aAt) {
-      // Local is newer: send it to AniList.
-      let status, progress;
-      if (wCount > 0 && wCount >= rows.length) { status = 'COMPLETED'; progress = media.episodes ?? rows.length; }
-      else if (wCount > 0) { status = 'CURRENT'; progress = wCount; }
-      else if (planned > 0) { status = 'PLANNING'; progress = 0; }
-      else continue; // only "watching" markers: nothing to report
-      if (status === aStatus && progress === aProgress) continue;
-      if (pushed >= MAX_PUSHES) { truncated = true; continue; }
-      await gql(token, SAVE_MUTATION, { mediaId: media.id, status, progress });
-      pushed++;
-    }
-  }
-  if (writes.length) await writeWatched(writes);
-  return { pulled, pushed, unmatched: unmatched.slice(0, 15), unmatchedCount: unmatched.length, truncated };
+// Which AniList entries do you already have as files? [localTitles] are titles of anime in your library.
+export function downloadedIds(entries, localTitles) {
+  const bases = new Set(localTitles.map(baseOf).filter(Boolean));
+  const ids = new Set();
+  for (const e of entries) if (e.media.names.some((n) => bases.has(baseOf(n)))) ids.add(e.id);
+  return ids;
 }
+
+// Plain labels for the list statuses.
+export const ANI_GROUPS = [
+  { key: 'watching', label: 'Watching', statuses: ['CURRENT', 'REPEATING'] },
+  { key: 'planning', label: 'Plan to watch', statuses: ['PLANNING'] },
+  { key: 'watched', label: 'Watched', statuses: ['COMPLETED'] },
+];

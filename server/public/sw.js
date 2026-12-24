@@ -1,8 +1,8 @@
 // Service worker: caches the app shell so Reelshelf opens offline.
 // Only the shell files below are cached. Everything else (API, TMDB lookups) always goes to the network.
-const CACHE = 'reelshelf-shell-v12';
+const CACHE = 'reelshelf-shell-v13';
 const SHELL = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'icon.svg',
-  'js/app.js', 'js/api.js', 'js/db.js', 'js/sync.js', 'js/parser.js', 'js/links.js', 'js/tmdb.js', 'js/library.js', 'js/anilist-cb.js', 'js/anilist.js', 'js/icons.js'];
+  'js/app.js', 'js/api.js', 'js/db.js', 'js/sync.js', 'js/parser.js', 'js/links.js', 'js/tmdb.js', 'js/library.js', 'js/anilist.js', 'js/icons.js'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
