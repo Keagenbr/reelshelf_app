@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../core/models.dart';
 import '../state/app_state.dart';
 import 'details_screen.dart';
+import 'friend_library_screen.dart';
 import 'poster_tile.dart';
 import 'series_tile.dart';
 import 'theme.dart';
@@ -81,6 +82,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           style: const TextStyle(color: Palette.muted, fontSize: 13)),
                     ],
                   ),
+                ),
+                IconButton(
+                  tooltip: 'View friend library',
+                  icon: const Icon(Icons.people_alt_rounded),
+                  onPressed: () => openFriendLibrary(context),
                 ),
                 if (app.scanning)
                   const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))

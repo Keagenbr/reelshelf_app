@@ -150,4 +150,27 @@ class ApiClient {
     final data = await _send('GET', '/users/${Uri.encodeComponent(username.trim())}/sources');
     return (data['sources'] as List).map((e) => LinkSource.fromJson(e as Map<String, dynamic>)).toList();
   }
+
+  /// A friend's library (titles only). Throws a 404 ApiException when they are not sharing.
+  Future<List<FriendTitle>> friendLibrary(String username) async {
+    final data = await _send('GET', '/users/${Uri.encodeComponent(username.trim())}/library');
+    return [
+      for (final e in data['items'] as List)
+        FriendTitle(
+          title: (e as Map)['title'] as String,
+          year: e['year'] as int?,
+          isTv: e['isTv'] == true,
+          count: (e['count'] as int?) ?? 1,
+        )
+    ];
+  }
+}
+
+/// One title in a friend's library.
+class FriendTitle {
+  const FriendTitle({required this.title, this.year, required this.isTv, required this.count});
+  final String title;
+  final int? year;
+  final bool isTv;
+  final int count; // episodes, for a series
 }

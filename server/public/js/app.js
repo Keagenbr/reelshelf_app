@@ -21,6 +21,14 @@ let animeOv = {}; // titles moved into/out of Anime by hand on this phone: key -
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const toast = (msg) => { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 2500); };
 
+// "Watch now" / "Download" buttons: open the site the person chose in Profile, with the title filled in.
+// Without a site set, the button leads to the Profile page instead.
+function siteButton(label, ic, template, title, year, region, cls = 'btn') {
+  if (!template) return `<a class="${cls} sec" data-close href="#/profile">${icon(ic, 16)} Set up ${esc(label)}</a>`;
+  return `<a class="${cls}" target="_blank" rel="noopener" href="${esc(buildLink(template, { title, year, region }))}">${icon(ic, 16)} ${esc(label)}</a>`;
+}
+const siteFor = (p, anime) => (anime ? (p.data.sites?.anime || p.data.sites?.watch) : (p.data.sites?.watch)) || '';
+
 const api = makeApi({ getToken: () => token, onUnauthorized: () => signOut(false) });
 const tmdb = makeTmdb(db, () => tmdbKey, undefined, (p, q) => api.tmdbGet(p, q)); // falls back to the server's key
 
@@ -59,11 +67,11 @@ async function render() {
   const [, route = 'library', arg] = location.hash.split('/');
   if (!token && route !== 'login') { location.hash = '#/login'; return; }
   if (token && route === 'login') { location.hash = '#/library'; return; } // already signed in
-  const views = { login: vLogin, library: vLibrary, title: vTitle, wishlist: vWishlist, profile: vProfile, settings: vSettings, anilist: vAniList };
+  const views = { login: vLogin, library: vLibrary, title: vTitle, wishlist: vWishlist, profile: vProfile, settings: vSettings, anilist: vAniList, friend: vFriend };
   const fn = views[route] ?? vLibrary;
   const body = await fn(decodeURIComponent(arg ?? ''));
   const nav = token ? `<nav>${[['library', 'grid', 'Library'], ['wishlist', 'bookmark', 'Wishlist'], ['settings', 'sliders', 'Settings']]
-    .map(([r, ic, l]) => `<a href="#/${r}" class="${route === r || (route === 'title' && r === 'library') || ((route === 'profile' || route === 'anilist') && r === 'settings') ? 'on' : ''}">${icon(ic, 22)}<span>${l}</span></a>`).join('')}</nav>` : '';
+    .map(([r, ic, l]) => `<a href="#/${r}" class="${route === r || ((route === 'title' || route === 'friend') && r === 'library') || ((route === 'profile' || route === 'anilist') && r === 'settings') ? 'on' : ''}">${icon(ic, 22)}<span>${l}</span></a>`).join('')}</nav>` : '';
   $app.innerHTML = body + nav;
   bind(route, arg);
 }
@@ -209,6 +217,7 @@ async function openAnime(id) {
   const m = e.media;
   const devices = (await db.get('meta', 'desktopLibrary')) ?? [];
   const have = downloadedIds([e], [...groupDesktop(devices).filter((g) => g.anime).map((g) => g.title)]).has(e.id);
+  const prof = await sync.getProfile(db);
   const label = { CURRENT: 'Watching', REPEATING: 'Rewatching', PLANNING: 'Plan to watch', COMPLETED: 'Watched', PAUSED: 'Paused', DROPPED: 'Dropped' }[e.status] ?? e.status;
   const dlg = document.createElement('dialog');
   dlg.className = 'info';
@@ -220,7 +229,7 @@ async function openAnime(id) {
     <button class="iconbtn" id="ix" aria-label="Close">${icon('x', 18)}</button></div>
     ${m.trailer ? `<div class="trailer"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(m.trailer)}?rel=0" title="Trailer" allow="encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>` : '<p class="mut">No trailer listed on AniList.</p>'}
     <p class="mut" id="iover"></p>
-    <div class="sw end"><a class="btn sec" target="_blank" rel="noopener" href="https://anilist.co/anime/${encodeURIComponent(m.id)}">Open on AniList</a></div>`;
+    <div class="sw end">${siteButton('Watch now', 'play', siteFor(prof, true), m.title, m.year, prof.data.region)}<a class="btn sec" target="_blank" rel="noopener" href="https://anilist.co/anime/${encodeURIComponent(m.id)}">Open on AniList</a></div>`;
   dlg.querySelector('#iover').textContent = [m.genres.join(', '), m.description].filter(Boolean).join('\n\n'); // plain text, never HTML
   dlg.querySelector('#iover').style.whiteSpace = 'pre-wrap';
   document.body.appendChild(dlg);
@@ -294,6 +303,7 @@ async function vLibrary() {
   const devices = (await db.get('meta', 'desktopLibrary')) ?? [];
   const dg = groupDesktop(devices);
   const dtiles = [];
+  const hiddenSet = new Set((await sync.getProfile(db)).data.hidden ?? []);
   const counts = { movies: 0, series: 0, anime: 0 };
   for (const g of dg) counts[tabOf(g.isTv, g.anime = animeOv[g.gk] ?? g.items.some((i) => i.anime === true))]++;
   const dmine = dg.filter((g) => tabOf(g.isTv, g.anime) === libTab);
@@ -307,7 +317,7 @@ async function vLibrary() {
       <div class="t">${esc(g.title)}<small>${esc(cap)}</small></div></div>
       <span class="badge">${g.isTv ? `S${seasons}` : esc(quality)}</span>
       ${statusChip(st)}
-      ${kebab(statusActions(st, `data-dg="${esc(g.gk)}"`).concat(animeAction(g.anime, `data-da="${esc(g.gk)}"`)))}</div>`;
+      ${kebab(statusActions(st, `data-dg="${esc(g.gk)}"`).concat(animeAction(g.anime, `data-da="${esc(g.gk)}"`)).concat([{ label: `${icon(hiddenSet.has(g.gk) ? 'check' : 'x', 16)}<span>${hiddenSet.has(g.gk) ? 'Show to friends' : 'Hide from friends'}</span>`, attrs: `data-dh="${esc(g.gk)}"` }]))}</div>`;
   }));
   const tabs = `<div class="tabs">${[['movies', 'Movies'], ['series', 'Series'], ['anime', 'Anime']]
     .map(([k, l]) => `<button class="${libTab === k ? 'on' : ''}" data-tab="${k}">${l}${devices.length ? ` <small>${counts[k]}</small>` : ''}</button>`).join('')}</div>`;
@@ -317,7 +327,7 @@ async function vLibrary() {
 
   const ani = libTab === 'anime' ? await aniSection(dmine, mine) : '';
 
-  return `<header><h1>Library</h1><span class="sp"></span><button class="sm sec" id="rf">Refresh</button><button class="sm" id="add">+ Add videos</button></header><main>
+  return `<header><h1>Library</h1><span class="sp"></span><button class="sm sec" id="fr">Friends</button><button class="sm sec" id="rf">Refresh</button><button class="sm" id="add">+ Add videos</button></header><main>
   ${tabs}
   ${desk}
   ${ani}
@@ -339,6 +349,26 @@ function groupDesktop(devices) {
     g.seen.add(id); g.items.push(it);
   }
   return [...map.values()].sort((a, b) => a.title.localeCompare(b.title));
+}
+
+// A friend's library: titles only, opened from Library > Friends. Their hidden titles never reach this page.
+const friendTiles = new Map(); // "F:<n>" -> item, for the popup
+async function vFriend(name) {
+  let data;
+  try { data = await api.friendLibrary(name); } catch (e) {
+    return `<header><a class="iconbtn" href="#/library" aria-label="Back">${icon('back', 22)}</a><h1>${esc(name)}</h1></header><main><p class="err">${esc(e.message)}</p></main>`;
+  }
+  friendTiles.clear();
+  const tiles = [];
+  for (const [n, it] of data.items.entries()) {
+    const g = { key: `f:${name}:${n}`, title: it.title, year: it.year, isTv: it.isTv };
+    friendTiles.set(`F:${n}`, { ...g, anime: it.anime });
+    const url = await posterFor(g);
+    tiles.push(`<div class="tile" data-t="${esc(it.title.toLowerCase())}"><div class="tl" data-info="F:${n}" role="button" tabindex="0">${posterBox(url, it.title)}
+      <div class="t">${esc(it.title)}<small>${it.isTv ? `${it.count} episode${it.count === 1 ? '' : 's'}` : (it.year ?? '')}</small></div></div></div>`);
+  }
+  return `<header><a class="iconbtn" href="#/library" aria-label="Back">${icon('back', 22)}</a><h1>${esc(name)}'s library</h1></header><main>
+    <input id="ls" type="search" placeholder="Search" autocomplete="off"><div class="grid">${tiles.join('') || '<p class="mut">Nothing shared yet.</p>'}</div></main>`;
 }
 
 async function vTitle(key) {
@@ -386,6 +416,12 @@ async function vProfile() {
   return `<header><a class="iconbtn" href="#/settings" aria-label="Back">${icon('back', 22)}</a><h1>Profile</h1></header><main><div class="card"><p>Signed in as <b>${esc(user?.username)}</b>${user?.isAdmin ? ' (admin)' : ''}</p>
   <label>Display name</label><input id="dn" value="${esc(p.data.displayName)}"><label>Region (2 letters, for streaming availability)</label><input id="rg" value="${esc(p.data.region)}" maxlength="2">
   <div class="sw"><input type="checkbox" id="sh" ${p.shareSources ? 'checked' : ''}><label for="sh">Let friends copy my link sources</label></div><br><button id="sp">Save</button></div>
+  <h2>Linked sites</h2><div class="card"><p class="mut">Used by the Watch now and Download buttons. Use {title}, {title_plus}, {year} or {region} in the link, for example https://example.com/search?q={title}</p>
+  <label>Download</label><input id="sd" value="${esc(p.data.sites?.download ?? '')}" placeholder="https://.../search?q={title}" autocapitalize="off" inputmode="url">
+  <label>Watch Movie/Series</label><input id="sw" value="${esc(p.data.sites?.watch ?? '')}" placeholder="https://.../search?q={title}" autocapitalize="off" inputmode="url">
+  <label>Watch Anime</label><input id="sa2" value="${esc(p.data.sites?.anime ?? '')}" placeholder="https://.../search?q={title_plus}" autocapitalize="off" inputmode="url">
+  <div class="sw"><input type="checkbox" id="shl" ${p.data.shareLibrary ? 'checked' : ''}><label for="shl">Let friends view my library (titles only)</label></div>
+  <p class="err" id="sie"></p><button id="ssv">Save sites and sharing</button></div>
   <h2>Link sources</h2><p class="mut">Use {title}, {title_plus}, {year}, {region} in the link.</p>${src}
   <div class="card"><label>Name</label><input id="sn" placeholder="Any name you like">
   <label>Website</label><input id="su" placeholder="example.com" autocapitalize="off" autocorrect="off" inputmode="url">
@@ -450,7 +486,7 @@ function bind(route, arg) {
       } catch (e) { $('e').textContent = e.message; }
     };
   }
-  if (route === 'library') bindLibraryList();
+  if (route === 'library' || route === 'friend') bindLibraryList();
   if (route === 'library' || route === 'settings') {
     const input = $('files');
     const addBtn = $('add') || $('pv');
@@ -476,10 +512,12 @@ function bind(route, arg) {
 // [ref] is "L:<key>" for videos on this phone or "D:<key>" for titles the desktop app published.
 async function openInfo(ref) {
   const [kind, key] = [ref.slice(0, 1), ref.slice(2)];
-  const g = kind === 'L'
+  const g = kind === 'F' ? friendTiles.get(ref)
+    : kind === 'L'
     ? lib.groupLibrary(await db.all('library')).find((x) => x.key === key)
     : groupDesktop((await db.get('meta', 'desktopLibrary')) ?? []).find((x) => x.gk === key);
   if (!g) return;
+  const prof = await sync.getProfile(db);
   const url = await posterFor(g);
   const dlg = document.createElement('dialog');
   dlg.className = 'info';
@@ -487,13 +525,14 @@ async function openInfo(ref) {
     <div class="sp"><h2 style="margin:0">${esc(g.title)}</h2><span class="mut">${g.year ?? ''}${g.isTv ? ' Series' : ''}</span><div id="imeta" class="mut"></div></div>
     <button class="iconbtn" id="ix" aria-label="Close">${icon('x', 18)}</button></div>
     <div id="itrailer" class="trailer"><p class="mut">Loading trailer...</p></div><p id="iover" class="mut"></p>
-    <div class="sw end">${kind === 'L' ? `<a class="btn" href="#/title/${encodeURIComponent(g.key)}">${icon('play', 16)} Play files</a>` : ''}</div>`;
+    <div class="sw end">${kind === 'L' ? `<a class="btn" href="#/title/${encodeURIComponent(g.key)}">${icon('play', 16)} Play files</a>`
+      : siteButton('Watch now', 'play', siteFor(prof, g.anime), g.title, g.year, prof.data.region)}</div>`;
   document.body.appendChild(dlg);
   const close = () => { dlg.close(); dlg.remove(); }; // removing the dialog also stops the video
   dlg.querySelector('#ix').onclick = close;
   dlg.addEventListener('cancel', () => setTimeout(() => dlg.remove(), 0));
   dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });
-  dlg.querySelector('.btn')?.addEventListener('click', close);
+  dlg.querySelectorAll('[data-close], .btn[href^="#"]').forEach((a) => a.addEventListener('click', close));
   dlg.showModal();
   const box = dlg.querySelector('#itrailer');
   try {
@@ -544,6 +583,15 @@ function bindLibraryList() {
     await db.put('meta', 'animeOv', animeOv);
     render();
   });
+  // Hide a title from friends (or show it again). The server leaves hidden titles out of a friend's view.
+  document.querySelectorAll('[data-dh]').forEach((b) => b.onclick = async () => {
+    const p = await sync.getProfile(db);
+    const set = new Set(p.data.hidden ?? []);
+    if (set.has(b.dataset.dh)) set.delete(b.dataset.dh); else set.add(b.dataset.dh);
+    p.data.hidden = [...set].slice(0, 1000);
+    await sync.saveProfile(db, p); scheduleSync(); render();
+    toast(set.has(b.dataset.dh) ? 'Hidden from friends' : 'Visible to friends');
+  });
   // Tile menu on the computer's library: every file of the title.
   document.querySelectorAll('[data-dg]').forEach((b) => b.onclick = async () => {
     const g = groupDesktop((await db.get('meta', 'desktopLibrary')) ?? []).find((x) => x.gk === b.dataset.dg);
@@ -553,7 +601,7 @@ function bindLibraryList() {
   // Fetch missing posters for the computer's titles in the background (needs the TMDB key), then redraw once.
   if ((tmdbKey || token) && navigator.onLine) (async () => {
     let got = 0;
-    const all = [...groupDesktop((await db.get('meta', 'desktopLibrary')) ?? []), ...lib.groupLibrary(await db.all('library'))];
+    const all = [...groupDesktop((await db.get('meta', 'desktopLibrary')) ?? []), ...lib.groupLibrary(await db.all('library')), ...friendTiles.values()];
     for (const g of all) {
       if (posterTried.has(g.key) || await posterFor(g)) continue;
       posterTried.add(g.key);
@@ -568,12 +616,19 @@ function bindLibraryList() {
         if (m && (await tmdb.cachedCollection(m.id)) === undefined) { await tmdb.collectionOf(m.id); got++; }
       } catch { /* offline: try again next time */ }
     }
-    if (got && location.hash.startsWith('#/library')) render();
+    if (got && (location.hash.startsWith('#/library') || location.hash.startsWith('#/friend'))) render();
   })();
   const ls = document.getElementById('ls');
   if (ls) ls.oninput = () => {
     const q = ls.value.trim().toLowerCase();
     document.querySelectorAll('.tile[data-t]').forEach((r) => { r.hidden = q !== '' && !r.dataset.t.includes(q); });
+  };
+  // Friends: type a friend's username to view their library (only works when they chose to share it).
+  const fr = document.getElementById('fr');
+  if (fr) fr.onclick = () => {
+    const name = (prompt("Friend's username") ?? '').trim();
+    if (/^[A-Za-z0-9_.-]{3,32}$/.test(name)) location.hash = `#/friend/${encodeURIComponent(name)}`;
+    else if (name) toast('That is not a valid username');
   };
   const rf = document.getElementById('rf');
   if (rf) rf.onclick = async () => {
@@ -683,7 +738,7 @@ function bindWishlist() {
     const p = await sync.getProfile(db);
     const out = document.getElementById(`r-${w.uid}`);
     // 1) the person's own link templates (open in the browser, nothing is fetched or scraped)
-    let html = p.data.sources.map((s) => `<a class="btn sec sm" target="_blank" rel="noopener" href="${esc(buildLink(s.url, { title: w.title, year: w.year, region: p.data.region }))}">${esc(s.name)}</a> `).join('');
+    let html = (p.data.sites?.download ? siteButton('Download', 'download', p.data.sites.download, w.title, w.year, p.data.region, 'btn sm') + ' ' : '') + p.data.sources.map((s) => `<a class="btn sec sm" target="_blank" rel="noopener" href="${esc(buildLink(s.url, { title: w.title, year: w.year, region: p.data.region }))}">${esc(s.name)}</a> `).join('');
     out.innerHTML = html + '<p class="mut">Checking legal availability…</p>';
     // 2) legal availability from TMDB / JustWatch
     try {
@@ -708,6 +763,17 @@ function bindProfile() {
   $('sp').onclick = async () => {
     const p = await sync.getProfile(db);
     p.data.displayName = $('dn').value.trim(); p.data.region = ($('rg').value.trim() || 'US').toUpperCase(); p.shareSources = $('sh').checked;
+    await sync.saveProfile(db, p); scheduleSync(); toast('Saved');
+  };
+  // Linked sites + library sharing.
+  $('ssv').onclick = async () => {
+    const sites = { download: $('sd').value.trim(), watch: $('sw').value.trim(), anime: $('sa2').value.trim() };
+    for (const [k, url] of Object.entries(sites)) {
+      if (url && validateSource({ id: 'x', name: k, url })) { $('sie').textContent = `The ${k} link must start with https:// and contain {title}`; return; }
+    }
+    $('sie').textContent = '';
+    const p = await sync.getProfile(db);
+    p.data.sites = sites; p.data.shareLibrary = $('shl').checked;
     await sync.saveProfile(db, p); scheduleSync(); toast('Saved');
   };
   // Live example of the address that will be opened.

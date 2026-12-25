@@ -10,6 +10,7 @@ import '../core/link_sources.dart';
 import '../core/models.dart';
 import '../data/tmdb_client.dart';
 import '../state/app_state.dart';
+import 'linked_sites.dart';
 import 'theme.dart';
 
 Future<void> showFindOnline(BuildContext context, WishlistEntry entry) {
@@ -87,6 +88,25 @@ class _FindOnlineSheetState extends State<_FindOnlineSheet> {
           children: [
             Text('${entry.title}${entry.year != null ? ' (${entry.year})' : ''}',
                 style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 12),
+            // Buttons for the linked sites chosen in Profile.
+            Wrap(spacing: 8, children: [
+              FilledButton.icon(
+                icon: const Icon(Icons.play_arrow_rounded),
+                label: const Text('Watch now'),
+                onPressed: () => openLinkedSite(context, app, SiteKind.watch, entry.title, entry.year),
+              ),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.play_circle_outline_rounded),
+                label: const Text('Watch anime'),
+                onPressed: () => openLinkedSite(context, app, SiteKind.anime, entry.title, entry.year),
+              ),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.download_rounded),
+                label: const Text('Download'),
+                onPressed: () => openLinkedSite(context, app, SiteKind.download, entry.title, entry.year),
+              ),
+            ]),
             const SizedBox(height: 16),
             Text('Where to watch legally ($region)', style: const TextStyle(fontWeight: FontWeight.w600)),
             if (_note != null)

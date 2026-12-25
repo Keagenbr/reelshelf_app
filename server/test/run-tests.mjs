@@ -212,6 +212,37 @@ await test('library endpoints need a login, a valid device id, and are private p
 // ---------- Passwords ----------
 let pwToken;
 let PW_NOW = PW; // the password the test user currently has
+await test('friend library: opt-in only, titles only, hidden titles never leave the server; linked sites are cleaned', async () => {
+  // The friend signs in again (the logout test above ended the old session).
+  friendToken = (await call('POST', '/auth/login', { body: { username: 'friend', password: PW }, ip: '3.3.3.3' })).data.token;
+  // The friend publishes a library but is not sharing yet.
+  const put = await call('PUT', '/library', { token: friendToken, body: { deviceId: 'device-friend-1', deviceName: 'PC', items: [
+    { title: 'Heat', year: 1995, watchKey: 'movie:heat:1995', file: 'Heat.1995.mkv' },
+    { title: 'The Matrix', year: 1999, watchKey: 'movie:the matrix:1999', file: 'matrix.mp4' },
+    { title: 'Lucifer', season: 1, episode: 1, watchKey: 'tv:lucifer:1:1', file: 'l1.mkv' },
+    { title: 'Lucifer', season: 1, episode: 2, watchKey: 'tv:lucifer:1:2', file: 'l2.mkv' },
+  ] } });
+  assert.equal(put.status, 200);
+  assert.equal((await call('GET', '/users/friend/library', { token: adminToken })).status, 404); // not sharing
+  assert.equal((await call('GET', '/users/friend/library')).status, 401); // needs a login
+
+  const prof = await call('POST', '/sync', { token: friendToken, body: { profile: { updatedAt: 9000, shareSources: false, data: {
+    displayName: 'Fri', region: 'za', sources: [], shareLibrary: true, hidden: ['movie:heat:1995', 'bad-key'],
+    sites: { download: 'https://dl.example.com/?q={title}', watch: 'javascript:alert({title})', anime: 'https://a.example.com/s/{title_plus}' },
+  } } } });
+  assert.equal(prof.status, 200);
+  const d = prof.data.profile.data;
+  assert.equal(d.sites.watch, ''); // unsafe link dropped
+  assert.equal(d.sites.download, 'https://dl.example.com/?q={title}');
+  assert.deepEqual(d.hidden, ['movie:heat:1995']); // malformed key dropped
+
+  const r = await call('GET', '/users/friend/library', { token: adminToken });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.data.items.map((i) => i.title), ['Lucifer', 'The Matrix']); // Heat is hidden
+  assert.equal(r.data.items.find((i) => i.title === 'Lucifer').count, 2);
+  assert.ok(!JSON.stringify(r.data).includes('mkv') && !JSON.stringify(r.data).includes('mp4')); // no file names
+});
+
 await test('password policy: length, username, repetition, common passwords', async () => {
   const inv = (await call('POST', '/admin/invites', { token: adminToken, body: {} })).data.code;
   const r = await call('POST', '/auth/signup', { body: { username: 'pwuser', password: PW, inviteCode: inv } });

@@ -578,6 +578,22 @@ class AppState extends ChangeNotifier {
     _scheduleSync();
   }
 
+  // ---- Hide from friends ----
+  // The keys of a title: one per file name variant, the same keys the server checks.
+  Set<String> _shareKeys(TitleGroup g) => {for (final i in g.items) _rawKeyOf(i)};
+
+  bool isHiddenFromFriends(TitleGroup g) => _shareKeys(g).any(profile.hidden.contains);
+
+  Future<void> setHiddenFromFriends(TitleGroup g, bool hide) async {
+    final set = profile.hidden.toSet();
+    if (hide) {
+      set.addAll(_shareKeys(g));
+    } else {
+      set.removeAll(_shareKeys(g));
+    }
+    await updateProfile(profile.copyWith(hidden: set.take(1000).toList()));
+  }
+
   // ---- Sync with the private server ----
 
   /// Called by the provider whenever the signed-in client changes.

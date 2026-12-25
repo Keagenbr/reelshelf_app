@@ -187,11 +187,29 @@ function cleanSource(s) {
   return { id, name, url };
 }
 
+// One "linked site" (Download, Watch Movie/Series, Watch Anime): a web link template with {title} in it.
+function cleanSite(url) {
+  const u = String(url ?? '').trim();
+  const s = cleanSource({ id: 'site', name: 'site', url: u });
+  return s ? s.url : '';
+}
+
+// Group keys of titles the user hides from friends, same shape the apps use ("movie:the matrix:1999", "tv:lucifer").
+const MAX_HIDDEN = 1000;
+
 function cleanProfileData(d) {
   const data = d && typeof d === 'object' ? d : {};
+  const sites = data.sites && typeof data.sites === 'object' ? data.sites : {};
+  const hidden = (Array.isArray(data.hidden) ? data.hidden : []).slice(0, MAX_HIDDEN)
+    .map((k) => String(k).slice(0, 200)).filter((k) => /^(movie|tv):/.test(k));
   const sources = (Array.isArray(data.sources) ? data.sources : []).slice(0, MAX_SOURCES).map(cleanSource).filter(Boolean);
   const region = /^[A-Za-z]{2}$/.test(String(data.region ?? '')) ? String(data.region).toUpperCase() : 'US';
-  return { displayName: String(data.displayName ?? '').trim().slice(0, 40), region, sources };
+  return {
+    displayName: String(data.displayName ?? '').trim().slice(0, 40), region, sources,
+    sites: { download: cleanSite(sites.download), watch: cleanSite(sites.watch), anime: cleanSite(sites.anime) },
+    shareLibrary: data.shareLibrary === true, // friends on this server may view my library (titles only)
+    hidden,
+  };
 }
 
 // ---------- Login throttle ----------
@@ -521,6 +539,34 @@ async function getLibrary(request, env) {
   });
 }
 
+// ---------- Friend library ----------
+// Same title key the apps use, so a hidden title is matched the same way everywhere.
+const normTitle = (t) => String(t ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const groupKeyOfItem = (i) => (i.season != null ? `tv:${normTitle(i.title)}` : `movie:${normTitle(i.title)}:${i.year ?? ''}`);
+
+// A friend's library: titles only (never file names or paths), and only when they opted in.
+// Titles they hid are left out here on the server, so a hidden title never leaves it.
+async function friendLibrary(request, env, username) {
+  await authenticate(request, env);
+  const row = await env.DB.prepare('SELECT u.id, p.data FROM users u JOIN profiles p ON p.user_id = u.id WHERE u.username = ?').bind(username).first();
+  let data = {};
+  try { data = JSON.parse(row?.data ?? '{}'); } catch { /* treated as not sharing */ }
+  if (!row || data.shareLibrary !== true) fail(404, 'This user is not sharing their library');
+  const hidden = new Set(Array.isArray(data.hidden) ? data.hidden : []);
+  const rows = await env.DB.prepare('SELECT data FROM library_snapshots WHERE user_id = ?').bind(row.id).all();
+  const seen = new Map();
+  for (const r of rows.results ?? []) {
+    for (const i of JSON.parse(r.data)) {
+      const key = groupKeyOfItem(i);
+      if (hidden.has(key)) continue;
+      const cur = seen.get(key);
+      if (!cur) seen.set(key, { title: i.title, year: i.season != null ? null : i.year, isTv: i.season != null, anime: i.anime === true, count: 1 });
+      else if (cur.isTv) cur.count += 1; // episodes counted per series
+    }
+  }
+  return json({ username, items: [...seen.values()].sort((a, b) => a.title.localeCompare(b.title)).slice(0, 3000) });
+}
+
 // ---------- TMDB proxy ----------
 // The server owner sets one TMDB key as a secret (wrangler secret put TMDB_KEY). Signed-in users
 // call GET /tmdb/<path> and the server adds the key, so no phone or friend needs a key of their own.
@@ -574,6 +620,8 @@ export default {
       if (path === '/admin/invites' && method === 'POST') return await createInvite(request, env);
       const friend = path.match(/^\/users\/([A-Za-z0-9_.-]{3,32})\/sources$/);
       if (friend && method === 'GET') return await friendSources(request, env, friend[1]);
+      const friendLib = path.match(/^\/users\/([A-Za-z0-9_.-]{3,32})\/library$/);
+      if (friendLib && method === 'GET') return await friendLibrary(request, env, friendLib[1]);
 
       return json({ error: 'Not found' }, 404);
     } catch (e) {

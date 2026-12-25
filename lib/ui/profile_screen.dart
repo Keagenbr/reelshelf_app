@@ -389,6 +389,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
           const SizedBox(height: 12),
           const _AniListCard(),
+          const SizedBox(height: 12),
+          const _SitesCard(),
           const SizedBox(height: 20),
           TextField(
             controller: _name,
@@ -577,6 +579,91 @@ class _AniListCardState extends State<_AniListCard> {
                 TextButton(onPressed: _busy ? null : _disconnect, child: const Text('Disconnect')),
               ]),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+
+/// Linked sites (Download, Watch Movie/Series, Watch Anime) and library sharing.
+class _SitesCard extends StatefulWidget {
+  const _SitesCard();
+
+  @override
+  State<_SitesCard> createState() => _SitesCardState();
+}
+
+class _SitesCardState extends State<_SitesCard> {
+  late final TextEditingController _download;
+  late final TextEditingController _watch;
+  late final TextEditingController _anime;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final p = context.read<AppState>().profile;
+    _download = TextEditingController(text: p.downloadSite);
+    _watch = TextEditingController(text: p.watchSite);
+    _anime = TextEditingController(text: p.animeSite);
+  }
+
+  @override
+  void dispose() {
+    _download.dispose();
+    _watch.dispose();
+    _anime.dispose();
+    super.dispose();
+  }
+
+  // Empty is allowed (site not set). Otherwise it must be an http(s) link with {title} in it.
+  String? _check(String label, String url) {
+    if (url.isEmpty) return null;
+    return LinkSource.validate(label, url) == null ? null : 'The $label link must start with https:// and contain {title}';
+  }
+
+  Future<void> _save(AppState app) async {
+    final d = _download.text.trim(), w = _watch.text.trim(), a = _anime.text.trim();
+    final err = _check('Download', d) ?? _check('Watch Movie/Series', w) ?? _check('Watch Anime', a);
+    setState(() => _error = err);
+    if (err != null) return;
+    await app.updateProfile(app.profile.copyWith(downloadSite: d, watchSite: w, animeSite: a));
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Saved')));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Linked sites', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 4),
+            const Text(
+              'Used by the Watch now and Download buttons. Put {title} where the name goes, '
+              'for example https://example.com/search?q={title}  ({title_plus}, {year} and {region} also work).',
+              style: TextStyle(fontSize: 12, color: Palette.muted),
+            ),
+            const SizedBox(height: 8),
+            TextField(controller: _download, decoration: const InputDecoration(labelText: 'Download')),
+            TextField(controller: _watch, decoration: const InputDecoration(labelText: 'Watch Movie/Series')),
+            TextField(controller: _anime, decoration: const InputDecoration(labelText: 'Watch Anime')),
+            if (_error != null)
+              Padding(padding: const EdgeInsets.only(top: 6), child: Text(_error!, style: const TextStyle(color: Palette.amber))),
+            const SizedBox(height: 8),
+            FilledButton(onPressed: () => _save(app), child: const Text('Save sites')),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Let friends view my library'),
+              subtitle: const Text('Titles only, never file names. Hide single titles from their page.'),
+              value: app.profile.shareLibrary,
+              onChanged: (v) => app.updateProfile(app.profile.copyWith(shareLibrary: v)),
+            ),
           ],
         ),
       ),

@@ -9,6 +9,7 @@ import '../core/download_models.dart';
 import '../core/models.dart';
 import '../data/tmdb_client.dart';
 import '../state/app_state.dart';
+import 'linked_sites.dart';
 import 'play_helper.dart';
 import 'poster_sheet.dart';
 import 'rename_dialog.dart';
@@ -118,6 +119,13 @@ class DetailsScreen extends StatelessWidget {
                 : (vlc ? 'Play in VLC' : 'Play')),
             onPressed: () => playItem(context, next),
           ),
+          const SizedBox(height: 8),
+          // The file on this computer is played first (button above). This opens the linked site instead.
+          OutlinedButton.icon(
+            icon: const Icon(Icons.open_in_new_rounded),
+            label: const Text('Watch online'),
+            onPressed: () => openLinkedSite(context, app, group.isAnime ? SiteKind.anime : SiteKind.watch, group.title, group.year),
+          ),
           const SizedBox(height: 10),
           Align(
             alignment: Alignment.centerLeft,
@@ -130,6 +138,13 @@ class DetailsScreen extends StatelessWidget {
             subtitle: const Text('Shows this title in the Anime tab and syncs it with AniList'),
             value: group.isAnime,
             onChanged: (v) => app.setGroupAnime(group, v),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Hide from friends'),
+            subtitle: const Text('Friends who view your library will not see this title'),
+            value: app.isHiddenFromFriends(group),
+            onChanged: (v) => app.setHiddenFromFriends(group, v),
           ),
           const SizedBox(height: 12),
           if (isSeries)
