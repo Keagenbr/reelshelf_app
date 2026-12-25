@@ -9,6 +9,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -655,6 +656,7 @@ class AppState extends ChangeNotifier {
       await _merge(last);
       settings.lastSync = started;
       await _publishLibrary(api);
+      await loadRemoteLibrary();
     } on ApiException catch (e) {
       syncError = e.message; // offline is fine: the next change or restart tries again
     } catch (_) {
@@ -667,6 +669,59 @@ class AppState extends ChangeNotifier {
         _scheduleSync();
       }
     }
+  }
+
+  // ---- Libraries of your other devices (view only) ----
+  List<RemoteTitle> remoteTitles = [];
+
+  /// Reads what your other devices uploaded and keeps the titles this device does not have itself.
+  Future<void> loadRemoteLibrary() async {
+    final api = _api;
+    if (api == null) return;
+    try {
+      final devices = await api.deviceLibraries();
+      final mine = {for (final i in items) _rawKeyOf(i)};
+      final seen = <String, RemoteTitle>{};
+      for (final d in devices) {
+        if (d['deviceId'] == settings.deviceId) continue; // this device's own upload
+        for (final e in (d['items'] as List)) {
+          final m = e as Map;
+          final isTv = m['season'] != null;
+          final title = (m['title'] as String?) ?? '';
+          final year = m['year'] as int?;
+          final key = isTv ? 'tv:${normalizeTitle(title)}' : 'movie:${normalizeTitle(title)}:${year ?? ''}';
+          if (mine.contains(key)) continue;
+          final cur = seen[key];
+          if (cur == null) {
+            seen[key] = RemoteTitle(
+                title: title, year: isTv ? null : year, isTv: isTv, anime: m['anime'] == true, count: 1, device: '${d['deviceName']}');
+          } else if (isTv) {
+            seen[key] = RemoteTitle(
+                title: cur.title, isTv: true, anime: cur.anime, count: cur.count + 1, device: cur.device);
+          }
+        }
+      }
+      remoteTitles = seen.values.toList()..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Other devices library skipped: $e');
+    }
+  }
+
+  /// "Refresh" on the anime list: re-reads the public AniList profile and the other devices' libraries.
+  Future<String> refreshAnime() async {
+    const storage = FlutterSecureStorage();
+    var id = int.tryParse(await storage.read(key: 'anilist_id') ?? '');
+    if (id == null && profile.anilistUser.isNotEmpty) {
+      final user = await aniListUser(profile.anilistUser); // connected on another device
+      id = user['id'] as int?;
+      await storage.write(key: 'anilist_id', value: '$id');
+      await storage.write(key: 'anilist_name', value: '${user['name']}');
+    }
+    await loadRemoteLibrary();
+    if (id == null) return 'Connect AniList in Profile to update your anime list.';
+    final r = await syncAniList('', id);
+    return 'Updated ${r.pulled} watch status${r.pulled == 1 ? '' : 'es'} from AniList.';
   }
 
   /// Upload the list of files on this computer so the web app on a phone can show it.

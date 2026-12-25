@@ -14,6 +14,7 @@ class UserProfile {
     this.animeSite = '',
     this.shareLibrary = false,
     this.hidden = const [],
+    this.anilistUser = '',
   });
 
   final String displayName;
@@ -27,6 +28,7 @@ class UserProfile {
   final String animeSite;
   final bool shareLibrary; // true = friends on this server may view my library (titles only)
   final List<String> hidden; // title keys hidden from friends
+  final String anilistUser; // public AniList name, shared by all devices
 
   UserProfile copyWith({
     String? displayName,
@@ -39,6 +41,7 @@ class UserProfile {
     String? animeSite,
     bool? shareLibrary,
     List<String>? hidden,
+    String? anilistUser,
   }) =>
       UserProfile(
         displayName: displayName ?? this.displayName,
@@ -51,6 +54,7 @@ class UserProfile {
         animeSite: animeSite ?? this.animeSite,
         shareLibrary: shareLibrary ?? this.shareLibrary,
         hidden: hidden ?? this.hidden,
+        anilistUser: anilistUser ?? this.anilistUser,
       );
 
   // The part the server stores as the profile "data" field.
@@ -61,6 +65,7 @@ class UserProfile {
         'sites': {'download': downloadSite, 'watch': watchSite, 'anime': animeSite},
         'shareLibrary': shareLibrary,
         'hidden': hidden,
+        'anilistUser': anilistUser,
       };
 
   // Used by both local storage and server responses.
@@ -81,6 +86,7 @@ class UserProfile {
       animeSite: (sites['anime'] as String?) ?? '',
       shareLibrary: data['shareLibrary'] == true,
       hidden: [for (final k in (data['hidden'] as List? ?? const [])) k.toString()],
+      anilistUser: (data['anilistUser'] as String?) ?? '',
     );
   }
 }

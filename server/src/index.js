@@ -187,11 +187,11 @@ function cleanSource(s) {
   return { id, name, url };
 }
 
-// One "linked site" (Download, Watch Movie/Series, Watch Anime): a web link template with {title} in it.
-function cleanSite(url) {
-  const u = String(url ?? '').trim();
-  const s = cleanSource({ id: 'site', name: 'site', url: u });
-  return s ? s.url : '';
+// A linked site (Download, Watch Movie/Series, Watch Anime) is the id of one of the person's Link sources.
+// An id that is not in the list of sources is dropped.
+function cleanSite(id, sources) {
+  const v = String(id ?? '').slice(0, 64);
+  return sources.some((s) => s.id === v) ? v : '';
 }
 
 // Group keys of titles the user hides from friends, same shape the apps use ("movie:the matrix:1999", "tv:lucifer").
@@ -206,7 +206,8 @@ function cleanProfileData(d) {
   const region = /^[A-Za-z]{2}$/.test(String(data.region ?? '')) ? String(data.region).toUpperCase() : 'US';
   return {
     displayName: String(data.displayName ?? '').trim().slice(0, 40), region, sources,
-    sites: { download: cleanSite(sites.download), watch: cleanSite(sites.watch), anime: cleanSite(sites.anime) },
+    sites: { download: cleanSite(sites.download, sources), watch: cleanSite(sites.watch, sources), anime: cleanSite(sites.anime, sources) },
+    anilistUser: /^[A-Za-z0-9_]{2,20}$/.test(String(data.anilistUser ?? '')) ? String(data.anilistUser) : '', // public AniList name, shared by all devices
     shareLibrary: data.shareLibrary === true, // friends on this server may view my library (titles only)
     hidden,
   };

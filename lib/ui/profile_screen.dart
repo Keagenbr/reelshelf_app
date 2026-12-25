@@ -487,8 +487,19 @@ class _AniListCardState extends State<_AniListCard> {
   }
 
   Future<void> _load() async {
-    final id = int.tryParse(await _storage.read(key: 'anilist_id') ?? '');
-    final n = await _storage.read(key: 'anilist_name');
+    var id = int.tryParse(await _storage.read(key: 'anilist_id') ?? '');
+    var n = await _storage.read(key: 'anilist_name');
+    // Connected on another device? The name travels with the profile, so look it up here too.
+    final shared = context.read<AppState>().profile.anilistUser;
+    if (id == null && shared.isNotEmpty) {
+      try {
+        final user = await aniListUser(shared);
+        id = user['id'] as int?;
+        n = '${user['name']}';
+        await _storage.write(key: 'anilist_id', value: '$id');
+        await _storage.write(key: 'anilist_name', value: n);
+      } catch (_) {/* offline: shown as not linked until the next visit */}
+    }
     if (!mounted) return;
     setState(() {
       _linked = id != null;
@@ -509,6 +520,10 @@ class _AniListCardState extends State<_AniListCard> {
       final user = await aniListUser(name);
       await _storage.write(key: 'anilist_id', value: '${user['id']}');
       await _storage.write(key: 'anilist_name', value: '${user['name']}');
+      if (mounted) {
+        final app = context.read<AppState>();
+        await app.updateProfile(app.profile.copyWith(anilistUser: '${user['name']}')); // shared with every device
+      }
       _nameField.clear();
       await _load();
     } catch (e) {
@@ -538,6 +553,10 @@ class _AniListCardState extends State<_AniListCard> {
   Future<void> _disconnect() async {
     for (final k in ['anilist_id', 'anilist_name']) {
       await _storage.delete(key: k);
+    }
+    if (mounted) {
+      final app = context.read<AppState>();
+      await app.updateProfile(app.profile.copyWith(anilistUser: ''));
     }
     await _load();
   }
@@ -588,55 +607,29 @@ class _AniListCardState extends State<_AniListCard> {
 }
 
 
-/// Linked sites (Download, Watch Movie/Series, Watch Anime) and library sharing.
-class _SitesCard extends StatefulWidget {
+/// Linked sites: which of your Link sources the Download, Watch Movie/Series and Watch Anime buttons open.
+class _SitesCard extends StatelessWidget {
   const _SitesCard();
 
-  @override
-  State<_SitesCard> createState() => _SitesCardState();
-}
-
-class _SitesCardState extends State<_SitesCard> {
-  late final TextEditingController _download;
-  late final TextEditingController _watch;
-  late final TextEditingController _anime;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    final p = context.read<AppState>().profile;
-    _download = TextEditingController(text: p.downloadSite);
-    _watch = TextEditingController(text: p.watchSite);
-    _anime = TextEditingController(text: p.animeSite);
-  }
-
-  @override
-  void dispose() {
-    _download.dispose();
-    _watch.dispose();
-    _anime.dispose();
-    super.dispose();
-  }
-
-  // Empty is allowed (site not set). Otherwise it must be an http(s) link with {title} in it.
-  String? _check(String label, String url) {
-    if (url.isEmpty) return null;
-    return LinkSource.validate(label, url) == null ? null : 'The $label link must start with https:// and contain {title}';
-  }
-
-  Future<void> _save(AppState app) async {
-    final d = _download.text.trim(), w = _watch.text.trim(), a = _anime.text.trim();
-    final err = _check('Download', d) ?? _check('Watch Movie/Series', w) ?? _check('Watch Anime', a);
-    setState(() => _error = err);
-    if (err != null) return;
-    await app.updateProfile(app.profile.copyWith(downloadSite: d, watchSite: w, animeSite: a));
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Saved')));
+  // One drop-down listing the Link sources by name ("" = not set).
+  Widget _pick(AppState app, String label, String current, void Function(String) onPick) {
+    final ids = app.profile.sources.map((s) => s.id).toSet();
+    return DropdownButtonFormField<String>(
+      // A source that was deleted no longer counts as chosen.
+      value: ids.contains(current) ? current : '',
+      decoration: InputDecoration(labelText: label),
+      items: [
+        const DropdownMenuItem(value: '', child: Text('Not set')),
+        for (final s in app.profile.sources) DropdownMenuItem(value: s.id, child: Text(s.name)),
+      ],
+      onChanged: (v) => onPick(v ?? ''),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
+    final p = app.profile;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -646,24 +639,20 @@ class _SitesCardState extends State<_SitesCard> {
             const Text('Linked sites', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
             const SizedBox(height: 4),
             const Text(
-              'Used by the Watch now and Download buttons. Put {title} where the name goes, '
-              'for example https://example.com/search?q={title}  ({title_plus}, {year} and {region} also work).',
+              'Pick which of your Link sources (below) the Download, Watch now and Watch anime buttons open. '
+              'Add the sites under Link sources first.',
               style: TextStyle(fontSize: 12, color: Palette.muted),
             ),
             const SizedBox(height: 8),
-            TextField(controller: _download, decoration: const InputDecoration(labelText: 'Download')),
-            TextField(controller: _watch, decoration: const InputDecoration(labelText: 'Watch Movie/Series')),
-            TextField(controller: _anime, decoration: const InputDecoration(labelText: 'Watch Anime')),
-            if (_error != null)
-              Padding(padding: const EdgeInsets.only(top: 6), child: Text(_error!, style: const TextStyle(color: Palette.amber))),
-            const SizedBox(height: 8),
-            FilledButton(onPressed: () => _save(app), child: const Text('Save sites')),
+            _pick(app, 'Download', p.downloadSite, (v) => app.updateProfile(p.copyWith(downloadSite: v))),
+            _pick(app, 'Watch Movie/Series', p.watchSite, (v) => app.updateProfile(p.copyWith(watchSite: v))),
+            _pick(app, 'Watch Anime', p.animeSite, (v) => app.updateProfile(p.copyWith(animeSite: v))),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Let friends view my library'),
               subtitle: const Text('Titles only, never file names. Hide single titles from their page.'),
-              value: app.profile.shareLibrary,
-              onChanged: (v) => app.updateProfile(app.profile.copyWith(shareLibrary: v)),
+              value: p.shareLibrary,
+              onChanged: (v) => app.updateProfile(p.copyWith(shareLibrary: v)),
             ),
           ],
         ),

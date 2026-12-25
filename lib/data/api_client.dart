@@ -101,6 +101,12 @@ class ApiClient {
       _send('PUT', '/library', body: {'deviceId': deviceId, 'deviceName': deviceName, 'items': items});
 
 
+  /// The libraries other devices uploaded (for example the computer's), as raw rows.
+  Future<List<Map<String, dynamic>>> deviceLibraries() async {
+    final data = await _send('GET', '/library');
+    return [for (final d in data['devices'] as List) Map<String, dynamic>.from(d as Map)];
+  }
+
   Future<void> logout() async {
     try {
       await _send('POST', '/auth/logout');
@@ -173,4 +179,15 @@ class FriendTitle {
   final int? year;
   final bool isTv;
   final int count; // episodes, for a series
+}
+
+/// A title that lives on another of your devices (view only here).
+class RemoteTitle {
+  const RemoteTitle({required this.title, this.year, required this.isTv, required this.anime, required this.count, required this.device});
+  final String title;
+  final int? year;
+  final bool isTv;
+  final bool anime;
+  final int count; // episodes, for a series
+  final String device;
 }

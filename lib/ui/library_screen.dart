@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/models.dart';
+import '../data/api_client.dart';
 import '../state/app_state.dart';
 import 'details_screen.dart';
 import 'friend_library_screen.dart';
@@ -65,6 +66,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
       }
     }
 
+    // Titles from your other devices that match the chosen filter ("Unwatched" only applies to this device).
+    final remote = [
+      for (final t in app.remoteTitles)
+        if (_filter == 'all' ||
+            (_filter == 'movie' && !t.isTv) ||
+            (_filter == 'series' && t.isTv) ||
+            (_filter == 'anime' && t.anime))
+          t
+    ];
+
     return CustomScrollView(
       slivers: [
         // Header: title, count, offline pill and a rescan button.
@@ -94,7 +105,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   IconButton(
                     tooltip: 'Scan folders now',
                     icon: const Icon(Icons.refresh_rounded),
-                    onPressed: app.scan,
+                    onPressed: () {
+                      app.scan();
+                      app.loadRemoteLibrary(); // also refresh what your other devices uploaded
+                    },
                   ),
               ],
             ),
@@ -123,6 +137,29 @@ class _LibraryScreenState extends State<LibraryScreen> {
             ),
           ),
         ),
+        // Anime tab: refresh the AniList list on demand.
+        if (_filter == 'anime')
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('Refresh anime'),
+                  onPressed: () async {
+                    final messenger = ScaffoldMessenger.of(context);
+                    try {
+                      final msg = await app.refreshAnime();
+                      messenger.showSnackBar(SnackBar(content: Text(msg)));
+                    } catch (e) {
+                      messenger.showSnackBar(SnackBar(content: Text('Refresh failed: ${'$e'.replaceFirst('Exception: ', '')}')));
+                    }
+                  },
+                ),
+              ),
+            ),
+          ),
         // "Up next": series you started but have not finished.
         if (app.upNext.isNotEmpty) ...[
           const SliverToBoxAdapter(
@@ -153,7 +190,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
         ],
         // Empty state or the poster grid.
-        if (app.ready && entries.isEmpty)
+        if (app.ready && entries.isEmpty && remote.isEmpty)
           const SliverFillRemaining(
             hasScrollBody: false,
             child: Center(
@@ -194,6 +231,28 @@ class _LibraryScreenState extends State<LibraryScreen> {
               ),
             ),
           ),
+        // Titles that live on your other devices (for example the computer): shown here, view only.
+        if (remote.isNotEmpty) ...[
+          const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(20, 8, 20, 4),
+              child: Text('On your other devices (view only)', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+            ),
+          ),
+          SliverList(
+            delegate: SliverChildBuilderDelegate(
+              (context, n) {
+                final t = remote[n];
+                return ListTile(
+                  leading: Icon(t.isTv ? Icons.tv_rounded : Icons.movie_rounded),
+                  title: Text(t.title),
+                  subtitle: Text('${t.isTv ? '${t.count} episode${t.count == 1 ? '' : 's'}' : (t.year ?? '')} · ${t.device}'),
+                );
+              },
+              childCount: remote.length,
+            ),
+          ),
+        ],
       ],
     );
   }

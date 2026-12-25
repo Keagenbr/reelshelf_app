@@ -27,7 +27,10 @@ function siteButton(label, ic, template, title, year, region, cls = 'btn') {
   if (!template) return `<a class="${cls} sec" data-close href="#/profile">${icon(ic, 16)} Set up ${esc(label)}</a>`;
   return `<a class="${cls}" target="_blank" rel="noopener" href="${esc(buildLink(template, { title, year, region }))}">${icon(ic, 16)} ${esc(label)}</a>`;
 }
-const siteFor = (p, anime) => (anime ? (p.data.sites?.anime || p.data.sites?.watch) : (p.data.sites?.watch)) || '';
+// The linked sites are names picked from the person's Link sources; this finds the link behind a name.
+const siteOptions = (p, cur) => `<option value="">Not set</option>` + p.data.sources.map((x) => `<option value="${esc(x.id)}" ${x.id === cur ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+const srcUrl = (p, id) => p.data.sources.find((x) => x.id === id)?.url ?? '';
+const siteFor = (p, anime) => srcUrl(p, anime ? (p.data.sites?.anime || p.data.sites?.watch) : p.data.sites?.watch);
 
 const api = makeApi({ getToken: () => token, onUnauthorized: () => signOut(false) });
 const tmdb = makeTmdb(db, () => tmdbKey, undefined, (p, q) => api.tmdbGet(p, q)); // falls back to the server's key
@@ -194,13 +197,18 @@ let aniCache = null; // { user, entries, at } as last read, kept in IndexedDB un
 // Your AniList list shown under the anime you have files for. A download icon marks the ones you already have.
 async function aniSection(localDesktopAnime, localPhoneAnime) {
   aniCache = (await db.get('meta', 'anilistList')) ?? null;
+  // The AniList name is kept in the profile, so a device that never connected picks it up from the others.
+  if (!aniCache) {
+    const known = (await sync.getProfile(db)).data.anilistUser;
+    if (known && navigator.onLine) { try { await loadAniList(known); } catch { /* shown as not connected */ } }
+  }
   if (!aniCache) return `<div class="card"><b>AniList</b><p class="mut">Connect your public AniList profile to see what you are watching, plan to watch and have watched.</p><a class="btn" href="#/anilist">Connect AniList</a></div>`;
   const titles = [...localDesktopAnime.map((g) => g.title), ...localPhoneAnime.map((g) => g.title)];
   const have = downloadedIds(aniCache.entries, titles);
   const grp = ANI_GROUPS.find((x) => x.key === aniFilter) ?? ANI_GROUPS[0];
   const counts = Object.fromEntries(ANI_GROUPS.map((x) => [x.key, aniCache.entries.filter((e) => x.statuses.includes(e.status)).length]));
   const rows = aniCache.entries.filter((e) => grp.statuses.includes(e.status));
-  const chips = ANI_GROUPS.map((x) => `<button class="${x.key === grp.key ? 'on' : ''}" data-af="${x.key}">${icon(ANI_ICON[x.key], 14)} ${x.label} <small>${counts[x.key]}</small></button>`).join('');
+  const chips = `<button class="sec" id="anr">${icon('refresh', 14)} Refresh</button>` + ANI_GROUPS.map((x) => `<button class="${x.key === grp.key ? 'on' : ''}" data-af="${x.key}">${icon(ANI_ICON[x.key], 14)} ${x.label} <small>${counts[x.key]}</small></button>`).join('');
   const tilesHtml = rows.map((e) => `<div class="tile"><div class="tl" data-ani="${e.id}" role="button" tabindex="0">
       ${e.media.cover ? `<div class="po" style="background-image:url(${esc(e.media.cover)})"></div>` : `<div class="po ph" style="background:${tintOf(e.media.title)}">${icon('film', 30)}</div>`}
       <div class="t">${esc(e.media.title)}<small>${e.status === 'PLANNING' ? 'Plan to watch' : `${e.progress}${e.media.episodes ? ` / ${e.media.episodes}` : ''} ep`}</small></div></div>
@@ -241,10 +249,18 @@ async function openAnime(id) {
 }
 
 // Reads the public list and keeps it on this device. Used by the Connect page and the background refresh.
+async function setProfileAniUser(name) {
+  const p = await sync.getProfile(db);
+  if ((p.data.anilistUser ?? '') === name) return;
+  p.data.anilistUser = name;
+  await sync.saveProfile(db, p); scheduleSync();
+}
+
 async function loadAniList(name) {
   const r = await fetchPublicList(name);
   const saved = { user: r.user, entries: r.entries, at: Date.now() };
   await db.put('meta', 'anilistUser', r.user.name);
+  await setProfileAniUser(r.user.name); // shared with every device through the profile
   await db.put('meta', 'anilistList', saved);
   aniCache = saved;
   return saved;
@@ -278,7 +294,7 @@ function bindAniListPage() {
     $$('am').textContent = 'Reading your list...';
     try { await loadAniList(await db.get('meta', 'anilistUser')); render(); } catch (e) { $$('am').textContent = e.message; }
   };
-  if ($$('ad')) $$('ad').onclick = async () => { await db.del('meta', 'anilistUser'); await db.del('meta', 'anilistList'); aniCache = null; render(); };
+  if ($$('ad')) $$('ad').onclick = async () => { await db.del('meta', 'anilistUser'); await db.del('meta', 'anilistList'); await setProfileAniUser(''); aniCache = null; render(); };
 }
 
 async function vLibrary() {
@@ -416,10 +432,10 @@ async function vProfile() {
   return `<header><a class="iconbtn" href="#/settings" aria-label="Back">${icon('back', 22)}</a><h1>Profile</h1></header><main><div class="card"><p>Signed in as <b>${esc(user?.username)}</b>${user?.isAdmin ? ' (admin)' : ''}</p>
   <label>Display name</label><input id="dn" value="${esc(p.data.displayName)}"><label>Region (2 letters, for streaming availability)</label><input id="rg" value="${esc(p.data.region)}" maxlength="2">
   <div class="sw"><input type="checkbox" id="sh" ${p.shareSources ? 'checked' : ''}><label for="sh">Let friends copy my link sources</label></div><br><button id="sp">Save</button></div>
-  <h2>Linked sites</h2><div class="card"><p class="mut">Used by the Watch now and Download buttons. Use {title}, {title_plus}, {year} or {region} in the link, for example https://example.com/search?q={title}</p>
-  <label>Download</label><input id="sd" value="${esc(p.data.sites?.download ?? '')}" placeholder="https://.../search?q={title}" autocapitalize="off" inputmode="url">
-  <label>Watch Movie/Series</label><input id="sw" value="${esc(p.data.sites?.watch ?? '')}" placeholder="https://.../search?q={title}" autocapitalize="off" inputmode="url">
-  <label>Watch Anime</label><input id="sa2" value="${esc(p.data.sites?.anime ?? '')}" placeholder="https://.../search?q={title_plus}" autocapitalize="off" inputmode="url">
+  <h2>Linked sites</h2><div class="card"><p class="mut">Pick which of your Link sources (below) the Watch now and Download buttons open. Add the sites under Link sources first.</p>
+  <label>Download</label><select id="sd">${siteOptions(p, p.data.sites?.download)}</select>
+  <label>Watch Movie/Series</label><select id="sw">${siteOptions(p, p.data.sites?.watch)}</select>
+  <label>Watch Anime</label><select id="sa2">${siteOptions(p, p.data.sites?.anime)}</select>
   <div class="sw"><input type="checkbox" id="shl" ${p.data.shareLibrary ? 'checked' : ''}><label for="shl">Let friends view my library (titles only)</label></div>
   <p class="err" id="sie"></p><button id="ssv">Save sites and sharing</button></div>
   <h2>Link sources</h2><p class="mut">Use {title}, {title_plus}, {year}, {region} in the link.</p>${src}
@@ -573,6 +589,12 @@ function bindLibraryList() {
     el.onclick = open;
     el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
   });
+  const anr = document.getElementById('anr');
+  if (anr) anr.onclick = async () => {
+    anr.disabled = true;
+    try { await loadAniList(await db.get('meta', 'anilistUser')); toast('Anime list updated'); } catch (e) { toast(e.message); }
+    render();
+  };
   document.querySelectorAll('[data-af]').forEach((b) => b.onclick = () => { aniFilter = b.dataset.af; render(); });
   // Tabs.
   document.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { libTab = b.dataset.tab; render(); });
@@ -738,7 +760,7 @@ function bindWishlist() {
     const p = await sync.getProfile(db);
     const out = document.getElementById(`r-${w.uid}`);
     // 1) the person's own link templates (open in the browser, nothing is fetched or scraped)
-    let html = (p.data.sites?.download ? siteButton('Download', 'download', p.data.sites.download, w.title, w.year, p.data.region, 'btn sm') + ' ' : '') + p.data.sources.map((s) => `<a class="btn sec sm" target="_blank" rel="noopener" href="${esc(buildLink(s.url, { title: w.title, year: w.year, region: p.data.region }))}">${esc(s.name)}</a> `).join('');
+    let html = (srcUrl(p, p.data.sites?.download) ? siteButton('Download', 'download', srcUrl(p, p.data.sites.download), w.title, w.year, p.data.region, 'btn sm') + ' ' : '') + p.data.sources.map((s) => `<a class="btn sec sm" target="_blank" rel="noopener" href="${esc(buildLink(s.url, { title: w.title, year: w.year, region: p.data.region }))}">${esc(s.name)}</a> `).join('');
     out.innerHTML = html + '<p class="mut">Checking legal availability…</p>';
     // 2) legal availability from TMDB / JustWatch
     try {
@@ -767,10 +789,7 @@ function bindProfile() {
   };
   // Linked sites + library sharing.
   $('ssv').onclick = async () => {
-    const sites = { download: $('sd').value.trim(), watch: $('sw').value.trim(), anime: $('sa2').value.trim() };
-    for (const [k, url] of Object.entries(sites)) {
-      if (url && validateSource({ id: 'x', name: k, url })) { $('sie').textContent = `The ${k} link must start with https:// and contain {title}`; return; }
-    }
+    const sites = { download: $('sd').value, watch: $('sw').value, anime: $('sa2').value };
     $('sie').textContent = '';
     const p = await sync.getProfile(db);
     p.data.sites = sites; p.data.shareLibrary = $('shl').checked;

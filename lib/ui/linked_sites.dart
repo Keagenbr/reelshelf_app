@@ -11,8 +11,8 @@ import '../state/app_state.dart';
 /// Which linked site a button uses.
 enum SiteKind { download, watch, anime }
 
-/// The template saved for [kind] ("" when not set). Anime falls back to the movie/series site.
-String siteTemplate(AppState app, SiteKind kind) {
+/// The id of the Link source chosen for [kind] ("" when not set). Anime falls back to the movie/series choice.
+String siteSourceId(AppState app, SiteKind kind) {
   final p = app.profile;
   switch (kind) {
     case SiteKind.download:
@@ -24,13 +24,22 @@ String siteTemplate(AppState app, SiteKind kind) {
   }
 }
 
+/// The link template behind the chosen Link source ("" when nothing is chosen or the source was deleted).
+String siteTemplate(AppState app, SiteKind kind) {
+  final id = siteSourceId(app, kind);
+  for (final s in app.profile.sources) {
+    if (s.id == id) return s.url;
+  }
+  return '';
+}
+
 /// Opens the linked site with [title] filled in, or explains where to set it up.
 Future<void> openLinkedSite(BuildContext context, AppState app, SiteKind kind, String title, int? year) async {
   final messenger = ScaffoldMessenger.of(context);
   final template = siteTemplate(app, kind);
   // The template was checked when it was saved, but check again before opening anything.
   if (template.isEmpty || LinkSource.validate('site', template) != null) {
-    messenger.showSnackBar(const SnackBar(content: Text('Set this site first: Profile > Linked sites')));
+    messenger.showSnackBar(const SnackBar(content: Text('Set this site first: Profile > Linked sites (pick one of your Link sources)')));
     return;
   }
   final uri = LinkSource(id: 'site', name: 'site', url: template).build(title, year, app.profile.region);
