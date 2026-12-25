@@ -43,7 +43,8 @@ class AuthState extends ChangeNotifier {
   }
 
   // The client reports 401 here, which means the session expired or was ended.
-  ApiClient _makeClient(String url, String? token) => ApiClient(url, token: token, onUnauthorized: signOut);
+  ApiClient _makeClient(String url, String? token) =>
+      ApiClient(url, token: token, onUnauthorized: signOut);
 
   String get _device => '${Platform.operatingSystem} app';
 
@@ -55,9 +56,16 @@ class AuthState extends ChangeNotifier {
   }
 
   /// Create an account with an invite code (the very first account uses the server's bootstrap code).
-  Future<void> signUp(String server, String user, String password, String inviteCode) async {
+  Future<void> signUp(
+    String server,
+    String user,
+    String password,
+    String inviteCode,
+  ) async {
     final url = ApiClient.normalizeUrl(server);
-    final data = await ApiClient(url).signup(user.trim(), password, inviteCode.trim(), _device);
+    final data = await ApiClient(
+      url,
+    ).signup(user.trim(), password, inviteCode.trim(), _device);
     await _save(url, data);
   }
 
@@ -87,7 +95,10 @@ class AuthState extends ChangeNotifier {
     if (c == null) return;
     final fresh = await c.changePassword(current, next, _device);
     _token = fresh;
-    client = _makeClient(serverUrl, _token); // the old client still holds the dead token
+    client = _makeClient(
+      serverUrl,
+      _token,
+    ); // the old client still holds the dead token
     try {
       await _storage.write(key: 'token', value: _token);
     } catch (_) {}
@@ -96,7 +107,8 @@ class AuthState extends ChangeNotifier {
 
   /// End the session on the server (best effort) and forget it on this device.
   Future<void> signOut() async {
-    if (status == AuthStatus.signedOut) return; // already done, e.g. two 401s in a row
+    if (status == AuthStatus.signedOut)
+      return; // already done, e.g. two 401s in a row
     final old = client;
     status = AuthStatus.signedOut; // flip first so repeated calls do nothing
     client = null;

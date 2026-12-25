@@ -20,9 +20,8 @@ class SetupStatus {
   final bool vlc;
 }
 
-Future<SetupStatus> checkSetup() async => SetupStatus(
-      vlc: await PlayerLauncher.vlcDetected(),
-    );
+Future<SetupStatus> checkSetup() async =>
+    SetupStatus(vlc: await PlayerLauncher.vlcDetected());
 
 class SetupScreen extends StatefulWidget {
   const SetupScreen({super.key});
@@ -49,7 +48,8 @@ class _SetupScreenState extends State<SetupScreen> {
 
   void _recheck() => setState(() => _status = checkSetup());
 
-  Future<void> _open(String url) => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+  Future<void> _open(String url) =>
+      launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
 
   @override
   Widget build(BuildContext context) {
@@ -63,7 +63,8 @@ class _SetupScreenState extends State<SetupScreen> {
         future: _status,
         builder: (context, snap) {
           final st = snap.data;
-          if (st == null) return const Center(child: CircularProgressIndicator());
+          if (st == null)
+            return const Center(child: CircularProgressIndicator());
 
           // Each step: done flag, title, what to do, and an optional button.
           final steps = <_Step>[
@@ -77,7 +78,8 @@ class _SetupScreenState extends State<SetupScreen> {
             _Step(
               done: s.tmdbKey.isNotEmpty,
               title: 'TMDB API key',
-              detail: '1. Create a free account at themoviedb.org.\n'
+              detail:
+                  '1. Create a free account at themoviedb.org.\n'
                   '2. Open Settings > API and request a key (choose "Developer", personal use).\n'
                   '3. Copy the value called "API Key" (the short one, not the long "Read Access Token").\n'
                   '4. Paste it below.',
@@ -86,11 +88,15 @@ class _SetupScreenState extends State<SetupScreen> {
                 children: [
                   TextField(
                     controller: _key,
-                    decoration: const InputDecoration(labelText: 'TMDB API key (v3)', border: OutlineInputBorder()),
+                    decoration: const InputDecoration(
+                      labelText: 'TMDB API key (v3)',
+                      border: OutlineInputBorder(),
+                    ),
                     onChanged: (v) => app.updateSettings((x) => x.tmdbKey = v),
                   ),
                   TextButton(
-                    onPressed: () => _open('https://www.themoviedb.org/settings/api'),
+                    onPressed: () =>
+                        _open('https://www.themoviedb.org/settings/api'),
                     child: const Text('Open the TMDB key page'),
                   ),
                 ],
@@ -99,7 +105,9 @@ class _SetupScreenState extends State<SetupScreen> {
             _Step(
               done: s.folders.isNotEmpty,
               title: 'Video folders',
-              detail: s.folders.isEmpty ? 'Choose the folders where your movies and series are.' : s.folders.join('\n'),
+              detail: s.folders.isEmpty
+                  ? 'Choose the folders where your movies and series are.'
+                  : s.folders.join('\n'),
               action: 'Add folder',
               onAction: () async {
                 final path = await FilePicker.platform.getDirectoryPath();
@@ -113,16 +121,21 @@ class _SetupScreenState extends State<SetupScreen> {
                   ? 'VLC was found on this device.'
                   : 'Install VLC to play files. Without it the app asks which player to use each time.',
               action: 'Get VLC',
-              onAction: st.vlc ? null : () => _open('https://www.videolan.org/vlc/'),
+              onAction: st.vlc
+                  ? null
+                  : () => _open('https://www.videolan.org/vlc/'),
             ),
             _Step(
               done: app.profile.region.isNotEmpty,
               title: 'Country and link sites',
-              detail: 'Country: ${app.profile.region}. It decides which streaming services Find online shows. '
+              detail:
+                  'Country: ${app.profile.region}. It decides which streaming services Find online shows. '
                   'Add your own search sites in the same place.',
               action: 'Open profile',
               onAction: () async {
-                await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ProfileScreen()));
+                await Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const ProfileScreen()),
+                );
                 _recheck();
               },
             ),
@@ -130,10 +143,15 @@ class _SetupScreenState extends State<SetupScreen> {
               _Step(
                 done: true,
                 title: 'Downloads',
-                detail: 'Wi-Fi only is ${s.dlWifiOnly ? 'on' : 'off'}. Files save to the default download folder unless you choose another one.',
+                detail:
+                    'Wi-Fi only is ${s.dlWifiOnly ? 'on' : 'off'}. Files save to the default download folder unless you choose another one.',
                 action: 'Download settings',
                 onAction: () async {
-                  await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DownloadSettingsScreen()));
+                  await Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const DownloadSettingsScreen(),
+                    ),
+                  );
                   _recheck();
                 },
               ),
@@ -143,10 +161,19 @@ class _SetupScreenState extends State<SetupScreen> {
           return ListView(
             padding: const EdgeInsets.all(20),
             children: [
-              Text('$doneCount of ${steps.length} done',
-                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+              Text(
+                '$doneCount of ${steps.length} done',
+                style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
               const SizedBox(height: 4),
-              LinearProgressIndicator(value: doneCount / steps.length, color: Palette.teal, backgroundColor: Palette.border),
+              LinearProgressIndicator(
+                value: doneCount / steps.length,
+                color: Palette.teal,
+                backgroundColor: Palette.border,
+              ),
               const SizedBox(height: 16),
               for (final step in steps) step,
             ],
@@ -159,7 +186,14 @@ class _SetupScreenState extends State<SetupScreen> {
 
 // One row of the checklist.
 class _Step extends StatelessWidget {
-  const _Step({required this.done, required this.title, required this.detail, this.action, this.onAction, this.body});
+  const _Step({
+    required this.done,
+    required this.title,
+    required this.detail,
+    this.action,
+    this.onAction,
+    this.body,
+  });
 
   final bool done;
   final String title;
@@ -179,21 +213,46 @@ class _Step extends StatelessWidget {
             Row(
               children: [
                 // A tick or an empty circle, with a word too, so colour is not the only clue.
-                Icon(done ? Icons.check_circle : Icons.radio_button_unchecked,
-                    color: done ? Palette.teal : Palette.amber),
+                Icon(
+                  done ? Icons.check_circle : Icons.radio_button_unchecked,
+                  color: done ? Palette.teal : Palette.amber,
+                ),
                 const SizedBox(width: 10),
-                Expanded(child: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600))),
-                Text(done ? 'Done' : 'To do',
-                    style: TextStyle(fontSize: 12, color: done ? Palette.teal : Palette.amber)),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                Text(
+                  done ? 'Done' : 'To do',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: done ? Palette.teal : Palette.amber,
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 8),
-            Text(detail, style: const TextStyle(fontSize: 13, height: 1.5, color: Color(0xFFC9CDD6))),
+            Text(
+              detail,
+              style: const TextStyle(
+                fontSize: 13,
+                height: 1.5,
+                color: Color(0xFFC9CDD6),
+              ),
+            ),
             if (body != null) ...[const SizedBox(height: 8), body!],
             if (action != null && onAction != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
-                child: OutlinedButton(onPressed: onAction, child: Text(action!)),
+                child: OutlinedButton(
+                  onPressed: onAction,
+                  child: Text(action!),
+                ),
               ),
           ],
         ),

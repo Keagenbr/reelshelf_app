@@ -22,18 +22,28 @@ Future<void> openFriendLibrary(BuildContext context) async {
         onSubmitted: (v) => Navigator.pop(ctx, v.trim()),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, name.text.trim()), child: const Text('View')),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, name.text.trim()),
+          child: const Text('View'),
+        ),
       ],
     ),
   );
   name.dispose();
   if (entered == null || entered.isEmpty || !context.mounted) return;
   if (!RegExp(r'^[A-Za-z0-9_.-]{3,32}$').hasMatch(entered)) {
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('That is not a valid user name')));
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('That is not a valid user name')),
+    );
     return;
   }
-  Navigator.of(context).push(MaterialPageRoute(builder: (_) => FriendLibraryScreen(username: entered)));
+  Navigator.of(context).push(
+    MaterialPageRoute(builder: (_) => FriendLibraryScreen(username: entered)),
+  );
 }
 
 class FriendLibraryScreen extends StatefulWidget {
@@ -52,7 +62,9 @@ class _FriendLibraryScreenState extends State<FriendLibraryScreen> {
   void initState() {
     super.initState();
     final client = context.read<AuthState>().client;
-    _items = client == null ? Future.error(ApiException('Sign in first')) : client.friendLibrary(widget.username);
+    _items = client == null
+        ? Future.error(ApiException('Sign in first'))
+        : client.friendLibrary(widget.username);
   }
 
   @override
@@ -62,38 +74,67 @@ class _FriendLibraryScreenState extends State<FriendLibraryScreen> {
       body: FutureBuilder<List<FriendTitle>>(
         future: _items,
         builder: (context, snap) {
-          if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
+          if (snap.connectionState != ConnectionState.done)
+            return const Center(child: CircularProgressIndicator());
           if (snap.hasError) {
             final e = snap.error;
-            final msg = e is ApiException ? e.message : 'Could not load the library';
-            return Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(msg, style: const TextStyle(color: Palette.amber))));
+            final msg = e is ApiException
+                ? e.message
+                : 'Could not load the library';
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(msg, style: const TextStyle(color: Palette.amber)),
+              ),
+            );
           }
           final all = snap.data ?? const <FriendTitle>[];
-          final shown = [for (final t in all) if (_query.isEmpty || t.title.toLowerCase().contains(_query)) t];
-          return Column(children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-              child: TextField(
-                decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search', border: OutlineInputBorder()),
-                onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
+          final shown = [
+            for (final t in all)
+              if (_query.isEmpty || t.title.toLowerCase().contains(_query)) t,
+          ];
+          return Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                child: TextField(
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    hintText: 'Search',
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (v) =>
+                      setState(() => _query = v.trim().toLowerCase()),
+                ),
               ),
-            ),
-            Expanded(
-              child: shown.isEmpty
-                  ? const Center(child: Text('Nothing shared yet.', style: TextStyle(color: Palette.muted)))
-                  : ListView.builder(
-                      itemCount: shown.length,
-                      itemBuilder: (_, n) {
-                        final t = shown[n];
-                        return ListTile(
-                          leading: Icon(t.isTv ? Icons.tv_rounded : Icons.movie_rounded),
-                          title: Text(t.title),
-                          subtitle: Text(t.isTv ? '${t.count} episode${t.count == 1 ? '' : 's'}' : '${t.year ?? ''}'),
-                        );
-                      },
-                    ),
-            ),
-          ]);
+              Expanded(
+                child: shown.isEmpty
+                    ? const Center(
+                        child: Text(
+                          'Nothing shared yet.',
+                          style: TextStyle(color: Palette.muted),
+                        ),
+                      )
+                    : ListView.builder(
+                        itemCount: shown.length,
+                        itemBuilder: (_, n) {
+                          final t = shown[n];
+                          return ListTile(
+                            leading: Icon(
+                              t.isTv ? Icons.tv_rounded : Icons.movie_rounded,
+                            ),
+                            title: Text(t.title),
+                            subtitle: Text(
+                              t.isTv
+                                  ? '${t.count} episode${t.count == 1 ? '' : 's'}'
+                                  : '${t.year ?? ''}',
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          );
         },
       ),
     );

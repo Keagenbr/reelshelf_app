@@ -49,14 +49,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
     // The last entry of the drop-down is "Custom".
     var styleIndex = 0;
     if (existing != null) {
-      final origin = LinkSource.siteOrigin(existing.url.replaceAll(RegExp(r'\{[a-z_]+\}'), 'x'));
+      final origin = LinkSource.siteOrigin(
+        existing.url.replaceAll(RegExp(r'\{[a-z_]+\}'), 'x'),
+      );
       final preset = LinkSource.styleOf(existing.url);
       site.text = origin?.toString() ?? existing.url;
       if (preset != null) {
         styleIndex = searchStyles.indexOf(preset);
       } else {
         styleIndex = searchStyles.length;
-        custom.text = origin != null && existing.url.startsWith(origin.toString())
+        custom.text =
+            origin != null && existing.url.startsWith(origin.toString())
             ? existing.url.substring(origin.toString().length)
             : existing.url;
       }
@@ -68,10 +71,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
         builder: (ctx, setLocal) {
           final isCustom = styleIndex == searchStyles.length;
           // Live example so the person can see the address that will be opened.
-          final built = LinkSource.compose(site.text, isCustom ? null : searchStyles[styleIndex], custom.text);
+          final built = LinkSource.compose(
+            site.text,
+            isCustom ? null : searchStyles[styleIndex],
+            custom.text,
+          );
           final example = built.template == null
               ? null
-              : LinkSource(id: 'x', name: 'x', url: built.template!).build('The Matrix', 1999, 'za').toString();
+              : LinkSource(
+                  id: 'x',
+                  name: 'x',
+                  url: built.template!,
+                ).build('The Matrix', 1999, 'za').toString();
           return AlertDialog(
             title: Text(existing == null ? 'Add a site' : 'Edit site'),
             content: SizedBox(
@@ -83,23 +94,37 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   children: [
                     TextField(
                       controller: name,
-                      decoration: const InputDecoration(labelText: 'Name', hintText: 'Any name you like'),
+                      decoration: const InputDecoration(
+                        labelText: 'Name',
+                        hintText: 'Any name you like',
+                      ),
                     ),
                     TextField(
                       controller: site,
                       keyboardType: TextInputType.url,
                       autocorrect: false,
                       onChanged: (_) => setLocal(() => error = null),
-                      decoration: const InputDecoration(labelText: 'Website', hintText: 'example.com'),
+                      decoration: const InputDecoration(
+                        labelText: 'Website',
+                        hintText: 'example.com',
+                      ),
                     ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<int>(
                       value: styleIndex,
-                      decoration: const InputDecoration(labelText: 'How does the site search?'),
+                      decoration: const InputDecoration(
+                        labelText: 'How does the site search?',
+                      ),
                       items: [
                         for (var i = 0; i < searchStyles.length; i++)
-                          DropdownMenuItem(value: i, child: Text(searchStyles[i].label)),
-                        DropdownMenuItem(value: searchStyles.length, child: const Text('Custom...')),
+                          DropdownMenuItem(
+                            value: i,
+                            child: Text(searchStyles[i].label),
+                          ),
+                        DropdownMenuItem(
+                          value: searchStyles.length,
+                          child: const Text('Custom...'),
+                        ),
                       ],
                       onChanged: (v) => setLocal(() => styleIndex = v ?? 0),
                     ),
@@ -111,32 +136,63 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         decoration: const InputDecoration(
                           labelText: 'Search path',
                           hintText: '/search?q={title}',
-                          helperText: 'Use {title} where the name goes. Also: {title_plus}, {year}, {region}.',
+                          helperText:
+                              'Use {title} where the name goes. Also: {title_plus}, {year}, {region}.',
                           helperMaxLines: 2,
                         ),
                       ),
                     const SizedBox(height: 8),
                     Text(
-                      example == null ? 'Pick the site and how it searches to see an example.' : 'Example: $example',
-                      style: const TextStyle(fontSize: 12, color: Palette.muted),
+                      example == null
+                          ? 'Pick the site and how it searches to see an example.'
+                          : 'Example: $example',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Palette.muted,
+                      ),
                     ),
                     if (error != null)
-                      Padding(padding: const EdgeInsets.only(top: 8), child: Text(error!, style: const TextStyle(color: Colors.redAccent))),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          error!,
+                          style: const TextStyle(color: Colors.redAccent),
+                        ),
+                      ),
                   ],
                 ),
               ),
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
               FilledButton(
                 onPressed: () {
-                  final r = LinkSource.compose(site.text, isCustom ? null : searchStyles[styleIndex], custom.text);
-                  final problem = name.text.trim().isEmpty ? 'Give the site a name' : r.error;
+                  final r = LinkSource.compose(
+                    site.text,
+                    isCustom ? null : searchStyles[styleIndex],
+                    custom.text,
+                  );
+                  final problem = name.text.trim().isEmpty
+                      ? 'Give the site a name'
+                      : r.error;
                   if (problem != null || r.template == null) {
-                    setLocal(() => error = problem ?? 'Check the website and search path');
+                    setLocal(
+                      () => error =
+                          problem ?? 'Check the website and search path',
+                    );
                     return;
                   }
-                  Navigator.pop(ctx, LinkSource(id: existing?.id ?? newSourceId(), name: name.text.trim(), url: r.template!));
+                  Navigator.pop(
+                    ctx,
+                    LinkSource(
+                      id: existing?.id ?? newSourceId(),
+                      name: name.text.trim(),
+                      url: r.template!,
+                    ),
+                  );
                 },
                 child: const Text('Save'),
               ),
@@ -165,10 +221,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Import from a friend'),
-        content: TextField(controller: username, autofocus: true, decoration: const InputDecoration(labelText: "Friend's username")),
+        content: TextField(
+          controller: username,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: "Friend's username"),
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, username.text.trim()), child: const Text('Look up')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, username.text.trim()),
+            child: const Text('Look up'),
+          ),
         ],
       ),
     );
@@ -178,7 +244,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
     try {
       theirs = await api.friendSources(name);
     } on ApiException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.message)));
       return;
     }
     if (!mounted) return;
@@ -203,17 +272,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         CheckboxListTile(
                           value: picked.contains(s.id),
                           title: Text(s.name),
-                          subtitle: Text(s.url, maxLines: 1, overflow: TextOverflow.ellipsis),
-                          onChanged: (v) => setLocal(() => v == true ? picked.add(s.id) : picked.remove(s.id)),
+                          subtitle: Text(
+                            s.url,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          onChanged: (v) => setLocal(
+                            () => v == true
+                                ? picked.add(s.id)
+                                : picked.remove(s.id),
+                          ),
                         ),
                     ],
                   ),
                 ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
             if (fresh.isNotEmpty)
               FilledButton(
-                onPressed: () => Navigator.pop(ctx, fresh.where((s) => picked.contains(s.id)).toList()),
+                onPressed: () => Navigator.pop(
+                  ctx,
+                  fresh.where((s) => picked.contains(s.id)).toList(),
+                ),
                 child: const Text('Add selected'),
               ),
           ],
@@ -222,8 +305,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
     if (chosen == null || chosen.isEmpty) return;
     // Give the copies new ids, so they belong to this user and can be edited freely.
-    final copies = [for (final s in chosen) LinkSource(id: newSourceId(), name: s.name, url: s.url)];
-    await app.updateProfile(app.profile.copyWith(sources: [...app.profile.sources, ...copies]));
+    final copies = [
+      for (final s in chosen)
+        LinkSource(id: newSourceId(), name: s.name, url: s.url),
+    ];
+    await app.updateProfile(
+      app.profile.copyWith(sources: [...app.profile.sources, ...copies]),
+    );
   }
 
   // Ask for the current and new password, then change it on the server.
@@ -246,38 +334,55 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 TextField(
                   controller: cur,
                   obscureText: true,
-                  decoration: const InputDecoration(labelText: 'Current password'),
+                  decoration: const InputDecoration(
+                    labelText: 'Current password',
+                  ),
                 ),
                 TextField(
                   controller: next,
                   obscureText: true,
-                  decoration: const InputDecoration(labelText: 'New password', helperText: 'At least 12 characters'),
+                  decoration: const InputDecoration(
+                    labelText: 'New password',
+                    helperText: 'At least 12 characters',
+                  ),
                 ),
                 TextField(
                   controller: again,
                   obscureText: true,
-                  decoration: const InputDecoration(labelText: 'Repeat new password'),
+                  decoration: const InputDecoration(
+                    labelText: 'Repeat new password',
+                  ),
                 ),
                 const SizedBox(height: 10),
-                const Text('Every other device will be signed out. This one stays signed in.',
-                    style: TextStyle(fontSize: 12, color: Palette.muted)),
+                const Text(
+                  'Every other device will be signed out. This one stays signed in.',
+                  style: TextStyle(fontSize: 12, color: Palette.muted),
+                ),
                 if (error != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
-                    child: Text(error!, style: const TextStyle(color: Palette.amber)),
+                    child: Text(
+                      error!,
+                      style: const TextStyle(color: Palette.amber),
+                    ),
                   ),
               ],
             ),
           ),
           actions: [
-            TextButton(onPressed: busy ? null : () => Navigator.pop(ctx), child: const Text('Cancel')),
+            TextButton(
+              onPressed: busy ? null : () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
             FilledButton(
               onPressed: busy
                   ? null
                   : () async {
                       // Check the obvious mistakes here; the server checks the rest.
                       if (next.text != again.text) {
-                        setLocal(() => error = 'The new passwords do not match');
+                        setLocal(
+                          () => error = 'The new passwords do not match',
+                        );
                         return;
                       }
                       if (next.text.length < 12) {
@@ -292,8 +397,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         await auth.changePassword(cur.text, next.text);
                         if (ctx.mounted) Navigator.pop(ctx);
                         if (mounted) {
-                          ScaffoldMessenger.of(context)
-                              .showSnackBar(const SnackBar(content: Text('Password changed. Other devices were signed out.')));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Password changed. Other devices were signed out.',
+                              ),
+                            ),
+                          );
                         }
                       } on ApiException catch (e) {
                         setLocal(() {
@@ -326,9 +436,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SelectableText(code, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: 1.5)),
+              SelectableText(
+                code,
+                style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1.5,
+                ),
+              ),
               const SizedBox(height: 8),
-              Text('Works once and expires in 7 days.\nServer: ${auth.serverUrl}', style: const TextStyle(color: Palette.muted)),
+              Text(
+                'Works once and expires in 7 days.\nServer: ${auth.serverUrl}',
+                style: const TextStyle(color: Palette.muted),
+              ),
             ],
           ),
           actions: [
@@ -336,12 +456,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
               onPressed: () => Clipboard.setData(ClipboardData(text: code)),
               child: const Text('Copy'),
             ),
-            FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Done')),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Done'),
+            ),
           ],
         ),
       );
     } on ApiException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
 
@@ -363,25 +489,50 @@ class _ProfileScreenState extends State<ProfileScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Signed in as ${auth.username}${auth.isAdmin ? ' (admin)' : ''}',
-                      style: const TextStyle(fontWeight: FontWeight.w600)),
+                  Text(
+                    'Signed in as ${auth.username}${auth.isAdmin ? ' (admin)' : ''}',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
                   const SizedBox(height: 4),
-                  Text(auth.serverUrl, style: const TextStyle(fontSize: 12, color: Palette.muted)),
+                  Text(
+                    auth.serverUrl,
+                    style: const TextStyle(fontSize: 12, color: Palette.muted),
+                  ),
                   const SizedBox(height: 4),
                   Text(
                     app.syncError != null
                         ? 'Not synced: ${app.syncError}'
-                        : (app.syncing ? 'Syncing...' : 'Synced with the server'),
-                    style: TextStyle(fontSize: 12, color: app.syncError != null ? Palette.amber : Palette.teal),
+                        : (app.syncing
+                              ? 'Syncing...'
+                              : 'Synced with the server'),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: app.syncError != null
+                          ? Palette.amber
+                          : Palette.teal,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 8,
                     children: [
-                      OutlinedButton(onPressed: app.syncing ? null : app.syncNow, child: const Text('Sync now')),
-                      if (auth.isAdmin) OutlinedButton(onPressed: () => _invite(auth), child: const Text('Invite a friend')),
-                      OutlinedButton(onPressed: () => _changePassword(auth), child: const Text('Change password')),
-                      TextButton(onPressed: auth.signOut, child: const Text('Sign out')),
+                      OutlinedButton(
+                        onPressed: app.syncing ? null : app.syncNow,
+                        child: const Text('Sync now'),
+                      ),
+                      if (auth.isAdmin)
+                        OutlinedButton(
+                          onPressed: () => _invite(auth),
+                          child: const Text('Invite a friend'),
+                        ),
+                      OutlinedButton(
+                        onPressed: () => _changePassword(auth),
+                        child: const Text('Change password'),
+                      ),
+                      TextButton(
+                        onPressed: auth.signOut,
+                        child: const Text('Sign out'),
+                      ),
                     ],
                   ),
                 ],
@@ -396,8 +547,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
           TextField(
             controller: _name,
             maxLength: 40,
-            decoration: const InputDecoration(labelText: 'Display name', border: OutlineInputBorder()),
-            onChanged: (v) => app.updateProfile(p.copyWith(displayName: v.trim())),
+            decoration: const InputDecoration(
+              labelText: 'Display name',
+              border: OutlineInputBorder(),
+            ),
+            onChanged: (v) =>
+                app.updateProfile(p.copyWith(displayName: v.trim())),
           ),
           TextField(
             controller: _region,
@@ -405,41 +560,65 @@ class _ProfileScreenState extends State<ProfileScreen> {
             textCapitalization: TextCapitalization.characters,
             decoration: const InputDecoration(
               labelText: 'Country code',
-              helperText: 'Two letters, for example US or ZA. Used for streaming availability.',
+              helperText:
+                  'Two letters, for example US or ZA. Used for streaming availability.',
               border: OutlineInputBorder(),
             ),
             // Only save once it is a complete two-letter code.
             onChanged: (v) {
-              if (RegExp(r'^[A-Za-z]{2}$').hasMatch(v)) app.updateProfile(p.copyWith(region: v.toUpperCase()));
+              if (RegExp(r'^[A-Za-z]{2}$').hasMatch(v))
+                app.updateProfile(p.copyWith(region: v.toUpperCase()));
             },
           ),
           const SizedBox(height: 16),
           Row(
             children: [
-              const Expanded(child: Text('Link sources', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600))),
-              TextButton.icon(onPressed: () => _editSource(app), icon: const Icon(Icons.add), label: const Text('Add site')),
+              const Expanded(
+                child: Text(
+                  'Link sources',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+                ),
+              ),
+              TextButton.icon(
+                onPressed: () => _editSource(app),
+                icon: const Icon(Icons.add),
+                label: const Text('Add site'),
+              ),
             ],
           ),
-          const Text('Sites shown under "Find online" on your wishlist. Links open in your browser.',
-              style: TextStyle(fontSize: 12, color: Palette.muted)),
+          const Text(
+            'Sites shown under "Find online" on your wishlist. Links open in your browser.',
+            style: TextStyle(fontSize: 12, color: Palette.muted),
+          ),
           const SizedBox(height: 8),
           for (final s in p.sources)
             Card(
               child: ListTile(
                 title: Text(s.name),
-                subtitle: Text(s.url, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+                subtitle: Text(
+                  s.url,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12),
+                ),
                 onTap: () => _editSource(app, existing: s),
                 trailing: IconButton(
                   tooltip: 'Remove ${s.name}',
                   icon: const Icon(Icons.delete_outline),
-                  onPressed: () => app.updateProfile(p.copyWith(sources: p.sources.where((x) => x.id != s.id).toList())),
+                  onPressed: () => app.updateProfile(
+                    p.copyWith(
+                      sources: p.sources.where((x) => x.id != s.id).toList(),
+                    ),
+                  ),
                 ),
               ),
             ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Let friends copy my sites'),
-            subtitle: const Text('Others on this server can import your list by your username.'),
+            subtitle: const Text(
+              'Others on this server can import your list by your username.',
+            ),
             value: p.shareSources,
             onChanged: (v) => app.updateProfile(p.copyWith(shareSources: v)),
           ),
@@ -453,7 +632,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 }
-
 
 // AniList link: enter your PUBLIC AniList user name (no login). Anime watching / plan to watch / watched on AniList
 // is pulled into the app's watch status. Nothing is ever written to AniList. Runs on this device.
@@ -498,7 +676,9 @@ class _AniListCardState extends State<_AniListCard> {
         n = '${user['name']}';
         await _storage.write(key: 'anilist_id', value: '$id');
         await _storage.write(key: 'anilist_name', value: n);
-      } catch (_) {/* offline: shown as not linked until the next visit */}
+      } catch (_) {
+        /* offline: shown as not linked until the next visit */
+      }
     }
     if (!mounted) return;
     setState(() {
@@ -522,12 +702,15 @@ class _AniListCardState extends State<_AniListCard> {
       await _storage.write(key: 'anilist_name', value: '${user['name']}');
       if (mounted) {
         final app = context.read<AppState>();
-        await app.updateProfile(app.profile.copyWith(anilistUser: '${user['name']}')); // shared with every device
+        await app.updateProfile(
+          app.profile.copyWith(anilistUser: '${user['name']}'),
+        ); // shared with every device
       }
       _nameField.clear();
       await _load();
     } catch (e) {
-      if (mounted) setState(() => _message = '$e'.replaceFirst('Exception: ', ''));
+      if (mounted)
+        setState(() => _message = '$e'.replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -541,7 +724,10 @@ class _AniListCardState extends State<_AniListCard> {
     try {
       final r = await context.read<AppState>().syncAniList('', _userId!);
       if (!mounted) return;
-      setState(() => _message = 'Updated ${r.pulled} watch status${r.pulled == 1 ? '' : 'es'}${r.unmatched.isNotEmpty ? ', ${r.unmatched.length} not found on AniList' : ''}.');
+      setState(
+        () => _message =
+            'Updated ${r.pulled} watch status${r.pulled == 1 ? '' : 'es'}${r.unmatched.isNotEmpty ? ', ${r.unmatched.length} not found on AniList' : ''}.',
+      );
     } catch (e) {
       final text = '$e'.replaceFirst('Exception: ', '');
       if (mounted) setState(() => _message = 'Sync failed: $text');
@@ -569,35 +755,56 @@ class _AniListCardState extends State<_AniListCard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('AniList', style: TextStyle(fontWeight: FontWeight.w600)),
+            const Text(
+              'AniList',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
             const SizedBox(height: 4),
             Text(
               !_loaded
                   ? 'Checking...'
                   : _linked
-                      ? 'Linked to the public list of ${_name ?? 'AniList user'}. Watching, plan to watch and watched anime are pulled into your watch status.'
-                      : 'Not linked. Enter your AniList user name (your list must be public). No login needed.',
+                  ? 'Linked to the public list of ${_name ?? 'AniList user'}. Watching, plan to watch and watched anime are pulled into your watch status.'
+                  : 'Not linked. Enter your AniList user name (your list must be public). No login needed.',
               style: const TextStyle(fontSize: 12, color: Palette.muted),
             ),
             if (_message.isNotEmpty) ...[
               const SizedBox(height: 4),
-              Text(_message, style: const TextStyle(fontSize: 12, color: Palette.teal)),
+              Text(
+                _message,
+                style: const TextStyle(fontSize: 12, color: Palette.teal),
+              ),
             ],
             if (_loaded && !_linked) ...[
               const SizedBox(height: 8),
               TextField(
                 controller: _nameField,
-                decoration: const InputDecoration(labelText: 'AniList user name', isDense: true),
+                decoration: const InputDecoration(
+                  labelText: 'AniList user name',
+                  isDense: true,
+                ),
               ),
               const SizedBox(height: 8),
-              FilledButton(onPressed: _busy ? null : _link, child: Text(_busy ? 'Checking...' : 'Connect AniList')),
+              FilledButton(
+                onPressed: _busy ? null : _link,
+                child: Text(_busy ? 'Checking...' : 'Connect AniList'),
+              ),
             ],
             if (_linked) ...[
               const SizedBox(height: 8),
-              Wrap(spacing: 8, children: [
-                OutlinedButton(onPressed: _busy ? null : _sync, child: Text(_busy ? 'Syncing...' : 'Update from AniList')),
-                TextButton(onPressed: _busy ? null : _disconnect, child: const Text('Disconnect')),
-              ]),
+              Wrap(
+                spacing: 8,
+                children: [
+                  OutlinedButton(
+                    onPressed: _busy ? null : _sync,
+                    child: Text(_busy ? 'Syncing...' : 'Update from AniList'),
+                  ),
+                  TextButton(
+                    onPressed: _busy ? null : _disconnect,
+                    child: const Text('Disconnect'),
+                  ),
+                ],
+              ),
             ],
           ],
         ),
@@ -606,13 +813,17 @@ class _AniListCardState extends State<_AniListCard> {
   }
 }
 
-
 /// Linked sites: which of your Link sources the Download, Watch Movie/Series and Watch Anime buttons open.
 class _SitesCard extends StatelessWidget {
   const _SitesCard();
 
   // One drop-down listing the Link sources by name ("" = not set).
-  Widget _pick(AppState app, String label, String current, void Function(String) onPick) {
+  Widget _pick(
+    AppState app,
+    String label,
+    String current,
+    void Function(String) onPick,
+  ) {
     final ids = app.profile.sources.map((s) => s.id).toSet();
     return DropdownButtonFormField<String>(
       // A source that was deleted no longer counts as chosen.
@@ -620,7 +831,8 @@ class _SitesCard extends StatelessWidget {
       decoration: InputDecoration(labelText: label),
       items: [
         const DropdownMenuItem(value: '', child: Text('Not set')),
-        for (final s in app.profile.sources) DropdownMenuItem(value: s.id, child: Text(s.name)),
+        for (final s in app.profile.sources)
+          DropdownMenuItem(value: s.id, child: Text(s.name)),
       ],
       onChanged: (v) => onPick(v ?? ''),
     );
@@ -636,7 +848,10 @@ class _SitesCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Linked sites', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+            const Text(
+              'Linked sites',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+            ),
             const SizedBox(height: 4),
             const Text(
               'Pick which of your Link sources (below) the Download, Watch now and Watch anime buttons open. '
@@ -644,13 +859,30 @@ class _SitesCard extends StatelessWidget {
               style: TextStyle(fontSize: 12, color: Palette.muted),
             ),
             const SizedBox(height: 8),
-            _pick(app, 'Download', p.downloadSite, (v) => app.updateProfile(p.copyWith(downloadSite: v))),
-            _pick(app, 'Watch Movie/Series', p.watchSite, (v) => app.updateProfile(p.copyWith(watchSite: v))),
-            _pick(app, 'Watch Anime', p.animeSite, (v) => app.updateProfile(p.copyWith(animeSite: v))),
+            _pick(
+              app,
+              'Download',
+              p.downloadSite,
+              (v) => app.updateProfile(p.copyWith(downloadSite: v)),
+            ),
+            _pick(
+              app,
+              'Watch Movie/Series',
+              p.watchSite,
+              (v) => app.updateProfile(p.copyWith(watchSite: v)),
+            ),
+            _pick(
+              app,
+              'Watch Anime',
+              p.animeSite,
+              (v) => app.updateProfile(p.copyWith(animeSite: v)),
+            ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Let friends view my library'),
-              subtitle: const Text('Titles only, never file names. Hide single titles from their page.'),
+              subtitle: const Text(
+                'Titles only, never file names. Hide single titles from their page.',
+              ),
               value: p.shareLibrary,
               onChanged: (v) => app.updateProfile(p.copyWith(shareLibrary: v)),
             ),

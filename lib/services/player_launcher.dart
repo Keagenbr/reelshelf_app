@@ -12,7 +12,11 @@ class PlayerLauncher {
     r'C:\Program Files\VideoLAN\VLC\vlc.exe',
     r'C:\Program Files (x86)\VideoLAN\VLC\vlc.exe',
   ];
-  static const _linuxVlc = ['/usr/bin/vlc', '/usr/local/bin/vlc', '/snap/bin/vlc'];
+  static const _linuxVlc = [
+    '/usr/bin/vlc',
+    '/usr/local/bin/vlc',
+    '/snap/bin/vlc',
+  ];
 
   /// Is VLC installed? Checks the usual install folders (Windows) or the PATH (Linux).
   static Future<bool> vlcDetected() async {
@@ -34,7 +38,9 @@ class PlayerLauncher {
     try {
       if (choice.startsWith('custom:')) {
         // A program the user picked by hand (desktop only).
-        await Process.start(choice.substring(7), [path], mode: ProcessStartMode.detached);
+        await Process.start(choice.substring(7), [
+          path,
+        ], mode: ProcessStartMode.detached);
         return null;
       }
       if (choice == 'system') return await _system(path);
@@ -68,7 +74,9 @@ class PlayerLauncher {
     if (Platform.isAndroid || Platform.isIOS) {
       // Hands the file to the phone's own video player (or lets the person pick one).
       final r = await OpenFilex.open(path, type: 'video/*');
-      return r.type == ResultType.done ? null : 'No video player could open this file (${r.message}).';
+      return r.type == ResultType.done
+          ? null
+          : 'No video player could open this file (${r.message}).';
     }
     if (Platform.isWindows) {
       // explorer opens the file with its default program. Unlike "cmd /c start" it is safe

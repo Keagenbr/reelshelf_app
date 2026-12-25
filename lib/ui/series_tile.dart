@@ -27,7 +27,10 @@ class SeriesTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Use the first film that has a poster file.
-    final poster = entry.groups.map((g) => g.posterLocal).whereType<String>().firstOrNull;
+    final poster = entry.groups
+        .map((g) => g.posterLocal)
+        .whereType<String>()
+        .firstOrNull;
     final fallback = Container(
       color: tintFor(entry.collection.name),
       alignment: Alignment.center,
@@ -36,47 +39,83 @@ class SeriesTile extends StatelessWidget {
     return InkWell(
       onTap: () => showSeriesSheet(context, entry),
       borderRadius: BorderRadius.circular(16),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Expanded(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: Colors.white12),
-              boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 12, offset: Offset(0, 4))],
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(16),
-              child: Stack(fit: StackFit.expand, children: [
-                if (poster != null)
-                  Image.file(File(poster), fit: BoxFit.cover, errorBuilder: (_, __, ___) => fallback)
-                else
-                  fallback,
-                // Badge: layers icon and how many films are owned.
-                Positioned(
-                  top: 8,
-                  right: 8,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: Colors.black54,
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(color: Colors.white24),
-                    ),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      const Icon(AppIcons.layers, size: 12),
-                      const SizedBox(width: 4),
-                      Text('${entry.groups.length}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
-                    ]),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: Colors.white12),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Colors.black54,
+                    blurRadius: 12,
+                    offset: Offset(0, 4),
                   ),
+                ],
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (poster != null)
+                      Image.file(
+                        File(poster),
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => fallback,
+                      )
+                    else
+                      fallback,
+                    // Badge: layers icon and how many films are owned.
+                    Positioned(
+                      top: 8,
+                      right: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black54,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: Colors.white24),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(AppIcons.layers, size: 12),
+                            const SizedBox(width: 4),
+                            Text(
+                              '${entry.groups.length}',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ]),
+              ),
             ),
           ),
-        ),
-        const SizedBox(height: 8),
-        Text(entry.collection.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-        Text('${entry.groups.length} films', style: const TextStyle(fontSize: 12, color: Palette.muted)),
-      ]),
+          const SizedBox(height: 8),
+          Text(
+            entry.collection.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+          ),
+          Text(
+            '${entry.groups.length} films',
+            style: const TextStyle(fontSize: 12, color: Palette.muted),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -99,24 +138,41 @@ class _SeriesSheet extends StatelessWidget {
     final app = context.read<AppState>();
     return SafeArea(
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.8),
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.8,
+        ),
         child: FutureBuilder<List<TmdbSuggestion>>(
           future: app.collectionPartsOf(entry.collection.id),
           builder: (context, snap) {
             // Films we own, found by their TMDB id.
-            final owned = {for (final g in entry.groups) g.items.first.tmdbId: g};
+            final owned = {
+              for (final g in entry.groups) g.items.first.tmdbId: g,
+            };
             final parts = snap.data ?? const <TmdbSuggestion>[];
             // Offline fallback: just the owned films, oldest first.
-            final fallback = entry.groups.toList()..sort((a, b) => (a.year ?? 9999).compareTo(b.year ?? 9999));
+            final fallback = entry.groups.toList()
+              ..sort((a, b) => (a.year ?? 9999).compareTo(b.year ?? 9999));
             return ListView(
               shrinkWrap: true,
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
               children: [
-                Text(entry.collection.name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-                const Text('Release order', style: TextStyle(color: Palette.muted)),
+                Text(
+                  entry.collection.name,
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const Text(
+                  'Release order',
+                  style: TextStyle(color: Palette.muted),
+                ),
                 const SizedBox(height: 8),
                 if (snap.connectionState != ConnectionState.done)
-                  const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()))
+                  const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Center(child: CircularProgressIndicator()),
+                  )
                 else if (parts.isEmpty)
                   for (final g in fallback)
                     ListTile(
@@ -130,7 +186,9 @@ class _SeriesSheet extends StatelessWidget {
                     ListTile(
                       contentPadding: EdgeInsets.zero,
                       title: Text(p.title),
-                      subtitle: Text('${p.year ?? ''}${owned[p.id] != null ? ' · In your library' : ''}'),
+                      subtitle: Text(
+                        '${p.year ?? ''}${owned[p.id] != null ? ' · In your library' : ''}',
+                      ),
                       trailing: owned[p.id] != null
                           ? const Icon(AppIcons.chevronRight)
                           : TextButton.icon(
@@ -139,11 +197,19 @@ class _SeriesSheet extends StatelessWidget {
                               onPressed: () async {
                                 await app.addWish(p.title, p.year);
                                 if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Added ${p.title} to your wishlist')));
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        'Added ${p.title} to your wishlist',
+                                      ),
+                                    ),
+                                  );
                                 }
                               },
                             ),
-                      onTap: owned[p.id] != null ? () => _open(context, owned[p.id]!) : null,
+                      onTap: owned[p.id] != null
+                          ? () => _open(context, owned[p.id]!)
+                          : null,
                     ),
               ],
             );
@@ -155,6 +221,8 @@ class _SeriesSheet extends StatelessWidget {
 
   void _open(BuildContext context, TitleGroup g) {
     Navigator.of(context).pop(); // close the sheet, then open the film
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => DetailsScreen(groupKey: g.key)));
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => DetailsScreen(groupKey: g.key)));
   }
 }

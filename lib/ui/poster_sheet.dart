@@ -22,12 +22,14 @@ class _PosterSheet extends StatelessWidget {
   const _PosterSheet({required this.target, required this.parentContext});
 
   final PosterTarget target;
-  final BuildContext parentContext; // the screen below, used for snack bars after the sheet closes
+  final BuildContext
+  parentContext; // the screen below, used for snack bars after the sheet closes
 
   // Shows the result of an update as a snack bar: the error text, or a success message.
   void _report(String? error, String success) {
-    ScaffoldMessenger.of(parentContext)
-        .showSnackBar(SnackBar(content: Text(error ?? success)));
+    ScaffoldMessenger.of(
+      parentContext,
+    ).showSnackBar(SnackBar(content: Text(error ?? success)));
   }
 
   @override
@@ -64,9 +66,15 @@ class _PosterSheet extends StatelessWidget {
             title: const Text('Pick an image from this device'),
             onTap: () async {
               Navigator.pop(context);
-              final result = await FilePicker.platform.pickFiles(type: FileType.image);
+              final result = await FilePicker.platform.pickFiles(
+                type: FileType.image,
+              );
               final path = result?.files.single.path;
-              if (path != null) _report(await app.pickPosterFile(target, path), 'Poster updated');
+              if (path != null)
+                _report(
+                  await app.pickPosterFile(target, path),
+                  'Poster updated',
+                );
             },
           ),
           ListTile(
@@ -116,10 +124,17 @@ class _ChoiceGridState extends State<_ChoiceGrid> {
             return const Center(child: CircularProgressIndicator());
           }
           if (snap.hasError) {
-            return const Center(child: Text('Could not reach TMDB. Try again when you are online.'));
+            return const Center(
+              child: Text(
+                'Could not reach TMDB. Try again when you are online.',
+              ),
+            );
           }
           final posters = snap.data ?? const <String>[];
-          if (posters.isEmpty) return const Center(child: Text('TMDB has no other posters for this title.'));
+          if (posters.isEmpty)
+            return const Center(
+              child: Text('TMDB has no other posters for this title.'),
+            );
           return GridView.builder(
             padding: const EdgeInsets.all(16),
             gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
@@ -132,14 +147,18 @@ class _ChoiceGridState extends State<_ChoiceGrid> {
             itemBuilder: (context, i) => InkWell(
               onTap: () async {
                 Navigator.pop(context);
-                widget.onResult(await app.choosePoster(widget.target, posters[i]), 'Poster updated');
+                widget.onResult(
+                  await app.choosePoster(widget.target, posters[i]),
+                  'Poster updated',
+                );
               },
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(10),
                 child: Image.network(
                   TmdbClient.thumbUrl(posters[i]),
                   fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => Container(color: Palette.surface),
+                  errorBuilder: (_, __, ___) =>
+                      Container(color: Palette.surface),
                 ),
               ),
             ),

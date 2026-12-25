@@ -14,14 +14,21 @@ class ScanScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
     final review = app.needsReview;
-    final progress = app.filesFound == 0 ? null : app.filesProcessed / app.filesFound;
+    final progress = app.filesFound == 0
+        ? null
+        : app.filesProcessed / app.filesFound;
 
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
-        const Text('Scan and match', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700)),
-        const Text('Reads filenames, then looks each one up on TMDB',
-            style: TextStyle(color: Palette.muted, fontSize: 13)),
+        const Text(
+          'Scan and match',
+          style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700),
+        ),
+        const Text(
+          'Reads filenames, then looks each one up on TMDB',
+          style: TextStyle(color: Palette.muted, fontSize: 13),
+        ),
         const SizedBox(height: 16),
         Card(
           child: Padding(
@@ -29,15 +36,24 @@ class ScanScreen extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(app.scanning ? 'Scanning ${app.settings.folders.length} folders' : 'Ready',
-                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                Text(
+                  app.scanning
+                      ? 'Scanning ${app.settings.folders.length} folders'
+                      : 'Ready',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
                 const SizedBox(height: 10),
                 LinearProgressIndicator(value: app.scanning ? progress : 0),
                 const SizedBox(height: 8),
-                Text('${app.filesProcessed} of ${app.filesFound} video files checked',
-                    style: const TextStyle(fontSize: 12, color: Palette.muted)),
+                Text(
+                  '${app.filesProcessed} of ${app.filesFound} video files checked',
+                  style: const TextStyle(fontSize: 12, color: Palette.muted),
+                ),
                 const SizedBox(height: 10),
-                FilledButton(onPressed: app.scanning ? null : app.scan, child: const Text('Scan now')),
+                FilledButton(
+                  onPressed: app.scanning ? null : app.scan,
+                  child: const Text('Scan now'),
+                ),
               ],
             ),
           ),
@@ -52,24 +68,39 @@ class ScanScreen extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 20),
-        const Text('Needs review', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+        const Text(
+          'Needs review',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+        ),
         const SizedBox(height: 8),
         if (review.isEmpty)
-          const Text('Everything looks matched.', style: TextStyle(color: Palette.muted)),
+          const Text(
+            'Everything looks matched.',
+            style: TextStyle(color: Palette.muted),
+          ),
         for (final item in review) _ReviewCard(item: item),
         const SizedBox(height: 12),
         // Every file in the library, so any one of them can be removed.
         ExpansionTile(
           tilePadding: EdgeInsets.zero,
-          title: Text('All files (${app.items.length})', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+          title: Text(
+            'All files (${app.items.length})',
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+          ),
           children: [
             for (final item in app.items)
               ListTile(
                 dense: true,
                 contentPadding: EdgeInsets.zero,
-                title: Text(item.fileName, maxLines: 1, overflow: TextOverflow.ellipsis),
-                subtitle: Text('${item.title}${item.year != null ? ' (${item.year})' : ''}',
-                    style: const TextStyle(color: Palette.muted)),
+                title: Text(
+                  item.fileName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  '${item.title}${item.year != null ? ' (${item.year})' : ''}',
+                  style: const TextStyle(color: Palette.muted),
+                ),
                 trailing: IconButton(
                   tooltip: 'Remove from library',
                   icon: const Icon(Icons.delete_outline),
@@ -92,15 +123,27 @@ class ScanScreen extends StatelessWidget {
 }
 
 // Ask, then take the file out of the library. The file itself stays on the disk.
-Future<void> confirmRemove(BuildContext context, AppState app, LibraryItem item) async {
+Future<void> confirmRemove(
+  BuildContext context,
+  AppState app,
+  LibraryItem item,
+) async {
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
       title: const Text('Remove from library?'),
-      content: Text('${item.fileName}\n\nThe file stays on your disk. Scans will skip it from now on.'),
+      content: Text(
+        '${item.fileName}\n\nThe file stays on your disk. Scans will skip it from now on.',
+      ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Remove')),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('Remove'),
+        ),
       ],
     ),
   );
@@ -121,8 +164,17 @@ class _Stat extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('$value', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-              Text(label, style: const TextStyle(fontSize: 12, color: Palette.muted)),
+              Text(
+                '$value',
+                style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              Text(
+                label,
+                style: const TextStyle(fontSize: 12, color: Palette.muted),
+              ),
             ],
           ),
         ),
@@ -145,10 +197,15 @@ class _ReviewCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(item.fileName, style: const TextStyle(fontSize: 12, color: Palette.muted)),
+            Text(
+              item.fileName,
+              style: const TextStyle(fontSize: 12, color: Palette.muted),
+            ),
             const SizedBox(height: 8),
-            Text('Best guess · ${(item.confidence * 100).round()}% sure',
-                style: const TextStyle(fontSize: 12, color: Palette.muted)),
+            Text(
+              'Best guess · ${(item.confidence * 100).round()}% sure',
+              style: const TextStyle(fontSize: 12, color: Palette.muted),
+            ),
             Text(
               '${item.title}${item.year != null ? ' (${item.year})' : ''}'
               '${item.kind == MediaKind.episode ? ' · S${item.season} E${item.episode}' : ''}',
@@ -162,9 +219,18 @@ class _ReviewCard extends StatelessWidget {
               spacing: 8,
               runSpacing: 4,
               children: [
-                TextButton(onPressed: () => confirmRemove(context, app, item), child: const Text('Remove')),
-                OutlinedButton(onPressed: () => _pick(context, app), child: const Text('Pick')),
-                FilledButton(onPressed: () => app.acceptReview(item), child: const Text('Accept and rename file')),
+                TextButton(
+                  onPressed: () => confirmRemove(context, app, item),
+                  child: const Text('Remove'),
+                ),
+                OutlinedButton(
+                  onPressed: () => _pick(context, app),
+                  child: const Text('Pick'),
+                ),
+                FilledButton(
+                  onPressed: () => app.acceptReview(item),
+                  child: const Text('Accept and rename file'),
+                ),
               ],
             ),
           ],
@@ -182,8 +248,14 @@ class _ReviewCard extends StatelessWidget {
         title: const Text('What is this file?'),
         content: TextField(controller: controller, autofocus: true),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, controller.text.trim()), child: const Text('Search and rename file')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
+            child: const Text('Search and rename file'),
+          ),
         ],
       ),
     );

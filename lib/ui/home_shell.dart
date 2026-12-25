@@ -75,81 +75,108 @@ class _HomeShellState extends State<HomeShell> {
     // IndexedStack keeps each screen alive so scroll positions are not lost.
     final body = IndexedStack(index: _index, children: _pages);
 
-    return LayoutBuilder(builder: (context, constraints) {
-      final wide = constraints.maxWidth >= 800;
-      if (wide) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 800;
+        if (wide) {
+          return Scaffold(
+            body: Row(
+              children: [
+                NavigationRail(
+                  selectedIndex: _index,
+                  onDestinationSelected: (i) => setState(() => _index = i),
+                  labelType: NavigationRailLabelType.all,
+                  destinations: [
+                    for (var i = 0; i < _labels.length; i++)
+                      NavigationRailDestination(
+                        icon: Icon(_icons[i]),
+                        label: Text(_labels[i]),
+                      ),
+                  ],
+                ),
+                const VerticalDivider(width: 1),
+                Expanded(child: body),
+              ],
+            ),
+          );
+        }
+        // Phones: a floating glass pill over the content, the same bar the web app shows.
         return Scaffold(
-          body: Row(
-            children: [
-              NavigationRail(
-                selectedIndex: _index,
-                onDestinationSelected: (i) => setState(() => _index = i),
-                labelType: NavigationRailLabelType.all,
-                destinations: [
-                  for (var i = 0; i < _labels.length; i++)
-                    NavigationRailDestination(icon: Icon(_icons[i]), label: Text(_labels[i])),
-                ],
-              ),
-              const VerticalDivider(width: 1),
-              Expanded(child: body),
-            ],
+          extendBody:
+              false, // the pill sits below the content so nothing scrolls under it
+          body: SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 0),
+              child: body,
+            ),
           ),
-        );
-      }
-      // Phones: a floating glass pill over the content, the same bar the web app shows.
-      return Scaffold(
-        extendBody: false, // the pill sits below the content so nothing scrolls under it
-        body: SafeArea(bottom: false, child: Padding(padding: const EdgeInsets.only(bottom: 0), child: body)),
-        bottomNavigationBar: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(999),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                child: Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: const Color(0x8C1E222C),
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: const Color(0x24FFFFFF)),
-                  ),
-                  child: Row(
-                    children: [
-                      for (var i = 0; i < _labels.length; i++)
-                        Expanded(
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(999),
-                            onTap: () => setState(() => _index = i),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(vertical: 8),
-                              decoration: BoxDecoration(
-                                color: _index == i ? const Color(0x29E5A93C) : Colors.transparent,
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(_icons[i], size: 22, color: _index == i ? Palette.amber : Palette.muted),
-                                  const SizedBox(height: 3),
-                                  Text(_labels[i],
+          bottomNavigationBar: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                  child: Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: const Color(0x8C1E222C),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: const Color(0x24FFFFFF)),
+                    ),
+                    child: Row(
+                      children: [
+                        for (var i = 0; i < _labels.length; i++)
+                          Expanded(
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(999),
+                              onTap: () => setState(() => _index = i),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: _index == i
+                                      ? const Color(0x29E5A93C)
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      _icons[i],
+                                      size: 22,
+                                      color: _index == i
+                                          ? Palette.amber
+                                          : Palette.muted,
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      _labels[i],
                                       style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w500,
-                                          color: _index == i ? Palette.amber : Palette.muted)),
-                                ],
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w500,
+                                        color: _index == i
+                                            ? Palette.amber
+                                            : Palette.muted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
           ),
-        ),
-      );
-    });
+        );
+      },
+    );
   }
 }

@@ -22,14 +22,24 @@ class AppDatabase {
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
           // Version 1 was a development build. Rebuild the tables; the next scan refills the library.
-          for (final t in ['items', 'wishlist', 'watched', 'tmdb_cache', 'downloads', 'poster_overrides']) {
+          for (final t in [
+            'items',
+            'wishlist',
+            'watched',
+            'tmdb_cache',
+            'downloads',
+            'poster_overrides',
+          ]) {
             await db.execute('DROP TABLE IF EXISTS $t');
           }
           await _createTables(db);
         } else {
           // Later upgrades keep all data and only add what is new.
           if (oldVersion < 3) await _createDownloadTables(db);
-          if (oldVersion < 4) await db.execute('ALTER TABLE items ADD COLUMN anime INTEGER NOT NULL DEFAULT 0');
+          if (oldVersion < 4)
+            await db.execute(
+              'ALTER TABLE items ADD COLUMN anime INTEGER NOT NULL DEFAULT 0',
+            );
         }
       },
     );
@@ -129,12 +139,22 @@ class AppDatabase {
   }
 
   Future<void> updateItem(LibraryItem item) async {
-    await _db.update('items', item.toMap(), where: 'id = ?', whereArgs: [item.id]);
+    await _db.update(
+      'items',
+      item.toMap(),
+      where: 'id = ?',
+      whereArgs: [item.id],
+    );
   }
 
   /// Points an item at a renamed file. The path is unique, so a clash raises an error the caller handles.
   Future<void> updateItemPath(int id, String path, String fileName) async {
-    await _db.update('items', {'path': path, 'file_name': fileName}, where: 'id = ?', whereArgs: [id]);
+    await _db.update(
+      'items',
+      {'path': path, 'file_name': fileName},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
   }
 
   Future<void> deleteItem(int id) async {
@@ -151,7 +171,11 @@ class AppDatabase {
 
   /// Insert or replace one entry.
   Future<void> saveWish(WishlistEntry e) async {
-    await _db.insert('wishlist', e.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+    await _db.insert(
+      'wishlist',
+      e.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
   }
 
   // ---- Watched flags ----
@@ -159,7 +183,14 @@ class AppDatabase {
   Future<List<WatchedFlag>> allWatched() async {
     final rows = await _db.query('watched');
     return rows
-        .map((r) => WatchedFlag(r['key'] as String, false, r['updated_at'] as int, status: r['watched'] as int))
+        .map(
+          (r) => WatchedFlag(
+            r['key'] as String,
+            false,
+            r['updated_at'] as int,
+            status: r['watched'] as int,
+          ),
+        )
         .toList();
   }
 
@@ -167,11 +198,11 @@ class AppDatabase {
   Future<void> saveWatched(List<WatchedFlag> flags) async {
     final batch = _db.batch();
     for (final f in flags) {
-      batch.insert(
-        'watched',
-        {'key': f.key, 'watched': f.status, 'updated_at': f.updatedAt},
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
+      batch.insert('watched', {
+        'key': f.key,
+        'watched': f.status,
+        'updated_at': f.updatedAt,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
     }
     await batch.commit(noResult: true);
   }
@@ -190,7 +221,12 @@ class AppDatabase {
   }
 
   Future<void> saveDownload(DownloadRecord r) async {
-    await _db.update('downloads', r.toMap(), where: 'id = ?', whereArgs: [r.id]);
+    await _db.update(
+      'downloads',
+      r.toMap(),
+      where: 'id = ?',
+      whereArgs: [r.id],
+    );
   }
 
   Future<void> deleteDownload(int id) async {
@@ -209,7 +245,10 @@ class AppDatabase {
   }
 
   Future<void> setPosterOverride(String key, String path) async {
-    await _db.insert('poster_overrides', {'key': key, 'path': path}, conflictAlgorithm: ConflictAlgorithm.replace);
+    await _db.insert('poster_overrides', {
+      'key': key,
+      'path': path,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   Future<void> deletePosterOverride(String key) async {
@@ -220,11 +259,21 @@ class AppDatabase {
 
   /// A saved answer, or null. An answer of "TMDB found nothing" (`{}`) is only trusted for
   /// [negativeMaxAge], so a title TMDB adds later (or one that failed because of a bad key) is looked up again.
-  Future<String?> cacheGet(String key, {Duration negativeMaxAge = const Duration(days: 3)}) async {
-    final rows = await _db.query('tmdb_cache', where: 'cache_key = ?', whereArgs: [key], limit: 1);
+  Future<String?> cacheGet(
+    String key, {
+    Duration negativeMaxAge = const Duration(days: 3),
+  }) async {
+    final rows = await _db.query(
+      'tmdb_cache',
+      where: 'cache_key = ?',
+      whereArgs: [key],
+      limit: 1,
+    );
     if (rows.isEmpty) return null;
     final json = rows.first['json'] as String;
-    final age = DateTime.now().millisecondsSinceEpoch - (rows.first['fetched_at'] as int);
+    final age =
+        DateTime.now().millisecondsSinceEpoch -
+        (rows.first['fetched_at'] as int);
     if (json == '{}' && age > negativeMaxAge.inMilliseconds) return null;
     return json;
   }
@@ -235,11 +284,11 @@ class AppDatabase {
   }
 
   Future<void> cachePut(String key, String json) async {
-    await _db.insert(
-      'tmdb_cache',
-      {'cache_key': key, 'json': json, 'fetched_at': DateTime.now().millisecondsSinceEpoch},
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await _db.insert('tmdb_cache', {
+      'cache_key': key,
+      'json': json,
+      'fetched_at': DateTime.now().millisecondsSinceEpoch,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   /// Signing out: remove everything that belongs to the account. Library and cache stay,

@@ -8,7 +8,10 @@ import 'models.dart';
 String normalizeTitle(String input) {
   return input
       .toLowerCase()
-      .replaceAll(RegExp(r'[^a-z0-9]+'), ' ') // anything that is not a letter/digit becomes a space
+      .replaceAll(
+        RegExp(r'[^a-z0-9]+'),
+        ' ',
+      ) // anything that is not a letter/digit becomes a space
       .trim();
 }
 
@@ -20,19 +23,30 @@ class FilenameParser {
     caseSensitive: false,
   );
   // S02E05 or S02 E05.
-  static final RegExp _sxe = RegExp(r'\bs(\d{1,2})\s?e(\d{1,3})\b', caseSensitive: false);
+  static final RegExp _sxe = RegExp(
+    r'\bs(\d{1,2})\s?e(\d{1,3})\b',
+    caseSensitive: false,
+  );
   // 2x05 style.
-  static final RegExp _nxn = RegExp(r'\b(\d{1,2})x(\d{2,3})\b', caseSensitive: false);
+  static final RegExp _nxn = RegExp(
+    r'\b(\d{1,2})x(\d{2,3})\b',
+    caseSensitive: false,
+  );
   // A year between 1900 and 2099.
   static final RegExp _year = RegExp(r'\b((?:19|20)\d{2})\b');
   // Resolution tag, kept so we can show a quality badge.
-  static final RegExp _quality = RegExp(r'\b(2160p|1080p|720p|576p|480p)\b', caseSensitive: false);
+  static final RegExp _quality = RegExp(
+    r'\b(2160p|1080p|720p|576p|480p)\b',
+    caseSensitive: false,
+  );
 
   /// Parses a file name such as "Dune.Part.Two.2024.1080p.WEBRip.x265.mkv".
   static ParsedName parse(String fileName) {
     // 1. Drop the extension and turn separators into spaces.
     var s = fileName.replaceFirst(RegExp(r'\.[A-Za-z0-9]{2,4}$'), '');
-    s = s.replaceAll(RegExp(r'[._]'), ' ').replaceAll(RegExp(r'[\[\](){}]'), ' ');
+    s = s
+        .replaceAll(RegExp(r'[._]'), ' ')
+        .replaceAll(RegExp(r'[\[\](){}]'), ' ');
     s = s.replaceAll(RegExp(r'\s+'), ' ').trim();
 
     // 2. Look for season/episode markers.
@@ -71,7 +85,9 @@ class FilenameParser {
       if (yearStart != null) yearStart,
       if (junkStart != null) junkStart,
     ];
-    var title = cuts.isEmpty ? s : s.substring(0, cuts.reduce((a, b) => a < b ? a : b));
+    var title = cuts.isEmpty
+        ? s
+        : s.substring(0, cuts.reduce((a, b) => a < b ? a : b));
 
     // 6. Names like "S02E05 the bear 720p" put the title AFTER the marker.
     if (title.trim().isEmpty && markerEnd != null) {

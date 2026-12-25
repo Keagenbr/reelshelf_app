@@ -34,15 +34,37 @@ String siteTemplate(AppState app, SiteKind kind) {
 }
 
 /// Opens the linked site with [title] filled in, or explains where to set it up.
-Future<void> openLinkedSite(BuildContext context, AppState app, SiteKind kind, String title, int? year) async {
+Future<void> openLinkedSite(
+  BuildContext context,
+  AppState app,
+  SiteKind kind,
+  String title,
+  int? year,
+) async {
   final messenger = ScaffoldMessenger.of(context);
   final template = siteTemplate(app, kind);
   // The template was checked when it was saved, but check again before opening anything.
   if (template.isEmpty || LinkSource.validate('site', template) != null) {
-    messenger.showSnackBar(const SnackBar(content: Text('Set this site first: Profile > Linked sites (pick one of your Link sources)')));
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Set this site first: Profile > Linked sites (pick one of your Link sources)',
+        ),
+      ),
+    );
     return;
   }
-  final uri = LinkSource(id: 'site', name: 'site', url: template).build(title, year, app.profile.region);
-  final ok = await launchUrl(uri, mode: LaunchMode.externalApplication).catchError((_) => false);
-  if (!ok) messenger.showSnackBar(const SnackBar(content: Text('Could not open the site')));
+  final uri = LinkSource(
+    id: 'site',
+    name: 'site',
+    url: template,
+  ).build(title, year, app.profile.region);
+  final ok = await launchUrl(
+    uri,
+    mode: LaunchMode.externalApplication,
+  ).catchError((_) => false);
+  if (!ok)
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Could not open the site')),
+    );
 }

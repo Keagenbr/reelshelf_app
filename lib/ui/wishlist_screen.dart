@@ -37,9 +37,14 @@ class WishlistScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          const Text('Wishlist', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700)),
-          const Text('Tap a title for its download state on this device',
-              style: TextStyle(color: Palette.muted, fontSize: 13)),
+          const Text(
+            'Wishlist',
+            style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700),
+          ),
+          const Text(
+            'Tap a title for its download state on this device',
+            style: TextStyle(color: Palette.muted, fontSize: 13),
+          ),
           const SizedBox(height: 16),
           // Three counters like the design.
           Row(
@@ -52,8 +57,20 @@ class WishlistScreen extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('${count(b)}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-                          Text(BadgeStyle.of(b).label, style: const TextStyle(fontSize: 12, color: Palette.muted)),
+                          Text(
+                            '${count(b)}',
+                            style: const TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            BadgeStyle.of(b).label,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Palette.muted,
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -65,8 +82,11 @@ class WishlistScreen extends StatelessWidget {
           if (list.isEmpty)
             const Padding(
               padding: EdgeInsets.all(32),
-              child: Text('Nothing here yet. Tap "Add title" to start tracking something.',
-                  textAlign: TextAlign.center, style: TextStyle(color: Palette.muted)),
+              child: Text(
+                'Nothing here yet. Tap "Add title" to start tracking something.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Palette.muted),
+              ),
             ),
           for (final w in list)
             // Swipe a row away to delete it.
@@ -84,14 +104,22 @@ class WishlistScreen extends StatelessWidget {
                 child: ListTile(
                   // Poster thumbnail (tinted film icon until it loads or when TMDB has none).
                   leading: _WishThumb(entry: w),
-                  title: Text('${w.title}${w.year != null ? ' (${w.year})' : ''}'),
+                  title: Text(
+                    '${w.title}${w.year != null ? ' (${w.year})' : ''}',
+                  ),
                   subtitle: Padding(
                     padding: const EdgeInsets.only(top: 6),
-                    child: Align(alignment: Alignment.centerLeft, child: TitleStatusChip(app.badgeFor(w))),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: TitleStatusChip(app.badgeFor(w)),
+                    ),
                   ),
                   // Tapping opens the info screen with the download controls.
-                  onTap: () => Navigator.of(context)
-                      .push(MaterialPageRoute(builder: (_) => TitleInfoScreen(wishUid: w.uid))),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => TitleInfoScreen(wishUid: w.uid),
+                    ),
+                  ),
                   // Streaming options and the user's own sites, for titles not on the device yet.
                   trailing: app.badgeFor(w) == TitleBadge.downloaded
                       ? const Icon(AppIcons.chevronRight)
@@ -103,7 +131,9 @@ class WishlistScreen extends StatelessWidget {
                 ),
               ),
             ),
-          const SizedBox(height: 80), // room so the button never covers the last row
+          const SizedBox(
+            height: 80,
+          ), // room so the button never covers the last row
         ],
       ),
     );
@@ -114,10 +144,14 @@ class WishlistScreen extends StatelessWidget {
     final app = context.read<AppState>();
     final title = TextEditingController();
     final year = TextEditingController();
-    final all = <TmdbSuggestion>[]; // filled when the person taps "Add all" on a movie series
+    final all =
+        <
+          TmdbSuggestion
+        >[]; // filled when the person taps "Add all" on a movie series
     final ok = await showDialog<Object>(
       context: context,
-      builder: (ctx) => _AddWishDialog(title: title, year: year, app: app, addAll: all),
+      builder: (ctx) =>
+          _AddWishDialog(title: title, year: year, app: app, addAll: all),
     );
     if (ok == 'all') {
       for (final f in all) {
@@ -132,8 +166,14 @@ class WishlistScreen extends StatelessWidget {
 }
 
 class _AddWishDialog extends StatefulWidget {
-  const _AddWishDialog({required this.title, required this.year, required this.app, required this.addAll});
-  final List<TmdbSuggestion> addAll; // out: the series to add when "Add all" is tapped
+  const _AddWishDialog({
+    required this.title,
+    required this.year,
+    required this.app,
+    required this.addAll,
+  });
+  final List<TmdbSuggestion>
+  addAll; // out: the series to add when "Add all" is tapped
   final TextEditingController title;
   final TextEditingController year;
   final AppState app;
@@ -148,7 +188,8 @@ class _AddWishDialogState extends State<_AddWishDialog> {
   List<TmdbSuggestion> _series = []; // that series in release order
   int _seq = 0; // numbers each search so only the newest may show its results
   bool _loading = false;
-  Timer? _debounce; // waits for a pause in typing so we do not call TMDB on every key
+  Timer?
+  _debounce; // waits for a pause in typing so we do not call TMDB on every key
 
   @override
   void initState() {
@@ -163,7 +204,8 @@ class _AddWishDialogState extends State<_AddWishDialog> {
   }
 
   void _typed(String v) {
-    widget.year.clear(); // typing again means the tapped suggestion no longer applies
+    widget.year
+        .clear(); // typing again means the tapped suggestion no longer applies
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 300), () => _run(v.trim()));
   }
@@ -175,7 +217,9 @@ class _AddWishDialogState extends State<_AddWishDialog> {
     setState(() => _loading = true);
     try {
       final key = app.settings.tmdbKey;
-      final r = q.length < 2 ? await app.tmdb.trending(key) : await app.tmdb.searchMulti(key, q);
+      final r = q.length < 2
+          ? await app.tmdb.trending(key)
+          : await app.tmdb.searchMulti(key, q);
       if (!mounted || my != _seq) return; // a newer search replaced this one
       setState(() {
         _results = r.take(8).toList();
@@ -186,7 +230,11 @@ class _AddWishDialogState extends State<_AddWishDialog> {
       if (q.length >= 2) {
         final fr = await app.franchiseFor(r);
         if (!mounted || my != _seq) return;
-        if (fr != null) setState(() { _seriesName = fr.name; _series = fr.parts; });
+        if (fr != null)
+          setState(() {
+            _seriesName = fr.name;
+            _series = fr.parts;
+          });
       }
     } catch (_) {
       if (mounted && my == _seq) setState(() => _results = []);
@@ -197,23 +245,31 @@ class _AddWishDialogState extends State<_AddWishDialog> {
 
   // One tappable result row: poster, title, type and year. Tapping fills in the title (and its year).
   Widget _row(TmdbSuggestion s) => ListTile(
-        dense: true,
-        contentPadding: EdgeInsets.zero,
-        leading: ClipRRect(
-          borderRadius: BorderRadius.circular(4),
-          child: s.posterPath == null
-              ? Container(width: 32, height: 48, color: tintFor(s.title))
-              : Image.network('https://image.tmdb.org/t/p/w92${s.posterPath}',
-                  width: 32, height: 48, fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => Container(width: 32, height: 48, color: tintFor(s.title))),
-        ),
-        title: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: Text('${s.isTv ? 'Series' : 'Movie'}${s.year != null ? ' · ${s.year}' : ''}'),
-        onTap: () => setState(() {
-          widget.title.text = s.title;
-          widget.year.text = s.year?.toString() ?? ''; // kept without a visible year box
-        }),
-      );
+    dense: true,
+    contentPadding: EdgeInsets.zero,
+    leading: ClipRRect(
+      borderRadius: BorderRadius.circular(4),
+      child: s.posterPath == null
+          ? Container(width: 32, height: 48, color: tintFor(s.title))
+          : Image.network(
+              'https://image.tmdb.org/t/p/w92${s.posterPath}',
+              width: 32,
+              height: 48,
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) =>
+                  Container(width: 32, height: 48, color: tintFor(s.title)),
+            ),
+    ),
+    title: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+    subtitle: Text(
+      '${s.isTv ? 'Series' : 'Movie'}${s.year != null ? ' · ${s.year}' : ''}',
+    ),
+    onTap: () => setState(() {
+      widget.title.text = s.title;
+      widget.year.text =
+          s.year?.toString() ?? ''; // kept without a visible year box
+    }),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -230,18 +286,32 @@ class _AddWishDialogState extends State<_AddWishDialog> {
               controller: widget.title,
               autofocus: true,
               onChanged: _typed,
-              decoration: const InputDecoration(labelText: 'Title', prefixIcon: Icon(AppIcons.search)),
+              decoration: const InputDecoration(
+                labelText: 'Title',
+                prefixIcon: Icon(AppIcons.search),
+              ),
             ),
             if (_results.isNotEmpty) ...[
               const SizedBox(height: 12),
-              Row(children: [
-                Text(typing ? 'Results' : 'Recommended',
-                    style: const TextStyle(fontWeight: FontWeight.w600, color: Palette.muted)),
-                if (_loading) ...[
-                  const SizedBox(width: 8),
-                  const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2)),
+              Row(
+                children: [
+                  Text(
+                    typing ? 'Results' : 'Recommended',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: Palette.muted,
+                    ),
+                  ),
+                  if (_loading) ...[
+                    const SizedBox(width: 8),
+                    const SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ],
                 ],
-              ]),
+              ),
               const SizedBox(height: 4),
               Flexible(
                 child: ListView(
@@ -250,46 +320,68 @@ class _AddWishDialogState extends State<_AddWishDialog> {
                     if (_series.length > 1) ...[
                       Padding(
                         padding: const EdgeInsets.only(top: 4, bottom: 2),
-                        child: Row(children: [
-                          Expanded(child: Text('$_seriesName · release order', style: const TextStyle(color: Palette.muted))),
-                          TextButton(
-                            onPressed: () {
-                              widget.addAll.addAll(_series);
-                              Navigator.pop(context, 'all');
-                            },
-                            child: Text('Add all ${_series.length}'),
-                          ),
-                        ]),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '$_seriesName · release order',
+                                style: const TextStyle(color: Palette.muted),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () {
+                                widget.addAll.addAll(_series);
+                                Navigator.pop(context, 'all');
+                              },
+                              child: Text('Add all ${_series.length}'),
+                            ),
+                          ],
+                        ),
                       ),
                       for (final s in _series) _row(s),
-                      if (_results.any((r) => r.isTv || !_series.any((p) => p.id == r.id)))
+                      if (_results.any(
+                        (r) => r.isTv || !_series.any((p) => p.id == r.id),
+                      ))
                         const Padding(
                           padding: EdgeInsets.only(top: 8),
-                          child: Text('More results', style: TextStyle(color: Palette.muted)),
+                          child: Text(
+                            'More results',
+                            style: TextStyle(color: Palette.muted),
+                          ),
                         ),
                     ],
                     for (final s in _results)
-                      if (_series.isEmpty || s.isTv || !_series.any((p) => p.id == s.id)) _row(s),
+                      if (_series.isEmpty ||
+                          s.isTv ||
+                          !_series.any((p) => p.id == s.id))
+                        _row(s),
                   ],
                 ),
               ),
             ] else if (!widget.app.tmdbReady)
               const Padding(
                 padding: EdgeInsets.only(top: 12),
-                child: Text('Add a TMDB key in Settings (and go online) for live suggestions.',
-                    style: TextStyle(fontSize: 12, color: Palette.muted)),
+                child: Text(
+                  'Add a TMDB key in Settings (and go online) for live suggestions.',
+                  style: TextStyle(fontSize: 12, color: Palette.muted),
+                ),
               ),
           ],
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Add')),
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('Add'),
+        ),
       ],
     );
   }
 }
-
 
 // Poster for one wishlist row, looked up through the same poster service as the library.
 class _WishThumb extends StatelessWidget {
@@ -315,7 +407,13 @@ class _WishThumb extends StatelessWidget {
           builder: (context, snap) {
             final path = snap.data;
             if (path == null) return placeholder;
-            return Image.file(File(path), width: 48, height: 72, fit: BoxFit.cover, errorBuilder: (_, __, ___) => placeholder);
+            return Image.file(
+              File(path),
+              width: 48,
+              height: 72,
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => placeholder,
+            );
           },
         ),
       ),

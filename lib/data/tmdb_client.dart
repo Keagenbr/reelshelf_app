@@ -24,23 +24,38 @@ class TmdbMatch {
   final String? overview;
   final bool anime; // TMDB genre Animation and original language Japanese
 
-  Map<String, Object?> toJson() =>
-      {'id': id, 'title': title, 'year': year, 'poster': posterPath, 'overview': overview, 'anime': anime};
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'title': title,
+    'year': year,
+    'poster': posterPath,
+    'overview': overview,
+    'anime': anime,
+  };
 
   factory TmdbMatch.fromJson(Map<String, dynamic> j) => TmdbMatch(
-        id: j['id'] as int,
-        title: j['title'] as String,
-        year: j['year'] as int?,
-        posterPath: j['poster'] as String?,
-        overview: j['overview'] as String?,
-        anime: j['anime'] == true,
-      );
+    id: j['id'] as int,
+    title: j['title'] as String,
+    year: j['year'] as int?,
+    posterPath: j['poster'] as String?,
+    overview: j['overview'] as String?,
+    anime: j['anime'] == true,
+  );
 }
 
 /// One line of the live wishlist search.
 class TmdbSuggestion {
-  const TmdbSuggestion({required this.id, required this.title, this.year, this.posterPath, required this.isTv, this.overview, this.releaseDate});
-  final String? releaseDate; // "2007-06-28", used to sort a movie series in release order
+  const TmdbSuggestion({
+    required this.id,
+    required this.title,
+    this.year,
+    this.posterPath,
+    required this.isTv,
+    this.overview,
+    this.releaseDate,
+  });
+  final String?
+  releaseDate; // "2007-06-28", used to sort a movie series in release order
   final int id;
   final String title;
   final int? year;
@@ -58,7 +73,14 @@ class MovieCollection {
 
 /// One episode of a season, as TMDB lists it.
 class TmdbEpisode {
-  const TmdbEpisode({required this.number, required this.name, this.stillPath, this.overview, this.airDate, this.runtime});
+  const TmdbEpisode({
+    required this.number,
+    required this.name,
+    this.stillPath,
+    this.overview,
+    this.airDate,
+    this.runtime,
+  });
   final int number;
   final String name;
   final String? stillPath; // thumbnail, for example "/abc.jpg"
@@ -66,17 +88,23 @@ class TmdbEpisode {
   final String? airDate;
   final int? runtime; // minutes
 
-  Map<String, Object?> toJson() =>
-      {'n': number, 'name': name, 'still': stillPath, 'overview': overview, 'air': airDate, 'runtime': runtime};
+  Map<String, Object?> toJson() => {
+    'n': number,
+    'name': name,
+    'still': stillPath,
+    'overview': overview,
+    'air': airDate,
+    'runtime': runtime,
+  };
 
   factory TmdbEpisode.fromJson(Map<String, dynamic> j) => TmdbEpisode(
-        number: (j['n'] ?? j['episode_number']) as int,
-        name: ((j['name']) as String?) ?? '',
-        stillPath: (j['still'] ?? j['still_path']) as String?,
-        overview: j['overview'] as String?,
-        airDate: (j['air'] ?? j['air_date']) as String?,
-        runtime: j['runtime'] as int?,
-      );
+    number: (j['n'] ?? j['episode_number']) as int,
+    name: ((j['name']) as String?) ?? '',
+    stillPath: (j['still'] ?? j['still_path']) as String?,
+    overview: j['overview'] as String?,
+    airDate: (j['air'] ?? j['air_date']) as String?,
+    runtime: j['runtime'] as int?,
+  );
 }
 
 /// Legal viewing options for a title in one country.
@@ -108,8 +136,10 @@ class TmdbClient {
 
   /// Every poster TMDB has for a title (English and language-neutral ones), best first.
   Future<List<String>> posterOptions(String apiKey, int id, bool isTv) async {
-    final json = await _get('/${isTv ? 'tv' : 'movie'}/$id/images',
-        {'api_key': apiKey, 'include_image_language': 'en,null'});
+    final json = await _get('/${isTv ? 'tv' : 'movie'}/$id/images', {
+      'api_key': apiKey,
+      'include_image_language': 'en,null',
+    });
     final posters = (json['posters'] as List?) ?? const [];
     return [
       for (final p in posters)
@@ -119,7 +149,9 @@ class TmdbClient {
 
   /// The poster TMDB currently lists for a title, or null when it has none.
   Future<String?> posterPathFor(String apiKey, int id, bool isTv) async {
-    final json = await _get('/${isTv ? 'tv' : 'movie'}/$id', {'api_key': apiKey});
+    final json = await _get('/${isTv ? 'tv' : 'movie'}/$id', {
+      'api_key': apiKey,
+    });
     return json['poster_path'] as String?;
   }
 
@@ -127,14 +159,36 @@ class TmdbClient {
   /// Throws on network errors so the caller can fall back to offline behaviour.
   Future<TmdbMatch?> searchMovie(String apiKey, String title, int? year) async {
     // First try with the year from the file name.
-    final withYear = await _get('/search/movie', {'api_key': apiKey, 'query': title, if (year != null) 'year': '$year'});
-    final best = _best(withYear, title, year, titleKey: 'title', dateKey: 'release_date');
+    final withYear = await _get('/search/movie', {
+      'api_key': apiKey,
+      'query': title,
+      if (year != null) 'year': '$year',
+    });
+    final best = _best(
+      withYear,
+      title,
+      year,
+      titleKey: 'title',
+      dateKey: 'release_date',
+    );
     // File names often carry a wrong year (for example "The Boss Baby (2021)" is the 2017 film).
     // When nothing with the same title came back, search again without the year.
-    if (year != null && (best == null || normalizeTitle(best.title) != normalizeTitle(title))) {
-      final noYear = await _get('/search/movie', {'api_key': apiKey, 'query': title});
-      final alt = _best(noYear, title, year, titleKey: 'title', dateKey: 'release_date');
-      if (alt != null && (best == null || normalizeTitle(alt.title) == normalizeTitle(title))) return alt;
+    if (year != null &&
+        (best == null || normalizeTitle(best.title) != normalizeTitle(title))) {
+      final noYear = await _get('/search/movie', {
+        'api_key': apiKey,
+        'query': title,
+      });
+      final alt = _best(
+        noYear,
+        title,
+        year,
+        titleKey: 'title',
+        dateKey: 'release_date',
+      );
+      if (alt != null &&
+          (best == null || normalizeTitle(alt.title) == normalizeTitle(title)))
+        return alt;
     }
     return best;
   }
@@ -142,19 +196,38 @@ class TmdbClient {
   /// Searches TV series (episodes share their series' details).
   Future<TmdbMatch?> searchTv(String apiKey, String title) async {
     final json = await _get('/search/tv', {'api_key': apiKey, 'query': title});
-    return _best(json, title, null, titleKey: 'name', dateKey: 'first_air_date');
+    return _best(
+      json,
+      title,
+      null,
+      titleKey: 'name',
+      dateKey: 'first_air_date',
+    );
   }
 
   /// Where a title can legally be streamed, rented or bought in [region] (JustWatch data via TMDB).
   /// Tries movies first, then series. Returns null when TMDB does not know the title.
-  Future<WatchInfo?> availability(String apiKey, String title, int? year, String region) async {
+  Future<WatchInfo?> availability(
+    String apiKey,
+    String title,
+    int? year,
+    String region,
+  ) async {
     for (final isTv in [false, true]) {
-      final match = isTv ? await searchTv(apiKey, title) : await searchMovie(apiKey, title, year);
+      final match = isTv
+          ? await searchTv(apiKey, title)
+          : await searchMovie(apiKey, title, year);
       if (match == null) continue;
-      final json = await _get('/${isTv ? 'tv' : 'movie'}/${match.id}/watch/providers', {'api_key': apiKey});
-      final forRegion = ((json['results'] as Map?)?[region.toUpperCase()] as Map?) ?? const {};
-      List<String> names(String key) =>
-          ((forRegion[key] as List?) ?? const []).map((p) => (p as Map)['provider_name'] as String).toList();
+      final json = await _get(
+        '/${isTv ? 'tv' : 'movie'}/${match.id}/watch/providers',
+        {'api_key': apiKey},
+      );
+      final forRegion =
+          ((json['results'] as Map?)?[region.toUpperCase()] as Map?) ??
+          const {};
+      List<String> names(String key) => ((forRegion[key] as List?) ?? const [])
+          .map((p) => (p as Map)['provider_name'] as String)
+          .toList();
       return WatchInfo(
         matchedTitle: match.title,
         stream: names('flatrate'),
@@ -171,30 +244,47 @@ class TmdbClient {
   String? proxyBase;
   String? proxyToken;
 
-  Future<Map<String, dynamic>> _get(String path, Map<String, String> params) async {
+  Future<Map<String, dynamic>> _get(
+    String path,
+    Map<String, String> params,
+  ) async {
     final hasKey = (params['api_key'] ?? '').isNotEmpty;
     final viaServer = !hasKey && proxyBase != null;
-    if (!hasKey && !viaServer) throw Exception('No TMDB key and no server to ask');
+    if (!hasKey && !viaServer)
+      throw Exception('No TMDB key and no server to ask');
     final query = {...params}..remove('api_key');
     final uri = viaServer
         ? Uri.parse('$proxyBase/tmdb$path').replace(queryParameters: query)
         : Uri.parse('$_base$path').replace(queryParameters: params);
     // A timeout stops a bad connection from freezing a scan.
     final res = await http
-        .get(uri, headers: viaServer && proxyToken != null ? {'Authorization': 'Bearer $proxyToken'} : null)
+        .get(
+          uri,
+          headers: viaServer && proxyToken != null
+              ? {'Authorization': 'Bearer $proxyToken'}
+              : null,
+        )
         .timeout(const Duration(seconds: 10));
     if (res.statusCode == 401) throw Exception('TMDB rejected the API key');
     if (res.statusCode != 200) throw Exception('TMDB error ${res.statusCode}');
     return jsonDecode(res.body) as Map<String, dynamic>;
   }
 
-  TmdbMatch? _first(Map<String, dynamic> json, {required String titleKey, required String dateKey}) =>
-      _best(json, '', null, titleKey: titleKey, dateKey: dateKey);
+  TmdbMatch? _first(
+    Map<String, dynamic> json, {
+    required String titleKey,
+    required String dateKey,
+  }) => _best(json, '', null, titleKey: titleKey, dateKey: dateKey);
 
   /// Picks the best of the first results: the same title wins, then the closest year,
   /// then TMDB's own order (most popular first). Plain "first result" picked sequels by mistake.
-  TmdbMatch? _best(Map<String, dynamic> json, String query, int? year,
-      {required String titleKey, required String dateKey}) {
+  TmdbMatch? _best(
+    Map<String, dynamic> json,
+    String query,
+    int? year, {
+    required String titleKey,
+    required String dateKey,
+  }) {
     final results = ((json['results'] as List?) ?? const []).take(10).toList();
     if (results.isEmpty) return null;
     final wanted = normalizeTitle(query);
@@ -205,13 +295,18 @@ class TmdbClient {
       final date = (r[dateKey] as String?) ?? '';
       final y = date.length >= 4 ? int.tryParse(date.substring(0, 4)) : null;
       var score = 0.0;
-      if (wanted.isNotEmpty && normalizeTitle((r[titleKey] as String?) ?? '') == wanted) score += 10; // same title
+      if (wanted.isNotEmpty &&
+          normalizeTitle((r[titleKey] as String?) ?? '') == wanted)
+        score += 10; // same title
       if (year != null && y != null) {
         final d = (year - y).abs();
         score += d == 0 ? 3 : (d == 1 ? 1.5 : 0);
       }
       score -= n * 0.1; // keep TMDB's order as the tie-breaker
-      if (score > pickScore) { pickScore = score; pick = r; }
+      if (score > pickScore) {
+        pickScore = score;
+        pick = r;
+      }
     }
     final r = pick!;
     final date = (r[dateKey] as String?) ?? '';
@@ -221,13 +316,18 @@ class TmdbClient {
       year: date.length >= 4 ? int.tryParse(date.substring(0, 4)) : null,
       posterPath: r['poster_path'] as String?,
       overview: r['overview'] as String?,
-      anime: ((r['genre_ids'] as List?)?.contains(16) ?? false) && r['original_language'] == 'ja',
+      anime:
+          ((r['genre_ids'] as List?)?.contains(16) ?? false) &&
+          r['original_language'] == 'ja',
     );
   }
 
   /// Live search for the wishlist: movies and series that match what has been typed so far.
   Future<List<TmdbSuggestion>> searchMulti(String apiKey, String query) async {
-    final json = await _get('/search/multi', {'api_key': apiKey, 'query': query});
+    final json = await _get('/search/multi', {
+      'api_key': apiKey,
+      'query': query,
+    });
     return _suggestions(json);
   }
 
@@ -244,15 +344,18 @@ class TmdbClient {
       final type = m['media_type'];
       if (type != 'movie' && type != 'tv') continue; // skip people
       final isTv = type == 'tv';
-      final date = (m[isTv ? 'first_air_date' : 'release_date'] as String?) ?? '';
-      out.add(TmdbSuggestion(
-        id: m['id'] as int,
-        title: ((m[isTv ? 'name' : 'title']) as String?) ?? '',
-        year: date.length >= 4 ? int.tryParse(date.substring(0, 4)) : null,
-        posterPath: m['poster_path'] as String?,
-        isTv: isTv,
-        overview: m['overview'] as String?,
-      ));
+      final date =
+          (m[isTv ? 'first_air_date' : 'release_date'] as String?) ?? '';
+      out.add(
+        TmdbSuggestion(
+          id: m['id'] as int,
+          title: ((m[isTv ? 'name' : 'title']) as String?) ?? '',
+          year: date.length >= 4 ? int.tryParse(date.substring(0, 4)) : null,
+          posterPath: m['poster_path'] as String?,
+          isTv: isTv,
+          overview: m['overview'] as String?,
+        ),
+      );
     }
     return out.take(8).toList();
   }
@@ -266,7 +369,10 @@ class TmdbClient {
   }
 
   /// Every film of a movie series, oldest release first (films without a date go last).
-  Future<List<TmdbSuggestion>> collectionParts(String apiKey, int collectionId) async {
+  Future<List<TmdbSuggestion>> collectionParts(
+    String apiKey,
+    int collectionId,
+  ) async {
     final json = await _get('/collection/$collectionId', {'api_key': apiKey});
     final out = <TmdbSuggestion>[];
     for (final r in (json['parts'] as List?) ?? const []) {
@@ -274,22 +380,30 @@ class TmdbClient {
       final date = (m['release_date'] as String?) ?? '';
       final title = (m['title'] as String?) ?? '';
       if (title.isEmpty) continue;
-      out.add(TmdbSuggestion(
-        id: m['id'] as int,
-        title: title,
-        year: date.length >= 4 ? int.tryParse(date.substring(0, 4)) : null,
-        posterPath: m['poster_path'] as String?,
-        isTv: false,
-        overview: m['overview'] as String?,
-        releaseDate: date.isEmpty ? null : date,
-      ));
+      out.add(
+        TmdbSuggestion(
+          id: m['id'] as int,
+          title: title,
+          year: date.length >= 4 ? int.tryParse(date.substring(0, 4)) : null,
+          posterPath: m['poster_path'] as String?,
+          isTv: false,
+          overview: m['overview'] as String?,
+          releaseDate: date.isEmpty ? null : date,
+        ),
+      );
     }
-    out.sort((a, b) => (a.releaseDate ?? '9999').compareTo(b.releaseDate ?? '9999'));
+    out.sort(
+      (a, b) => (a.releaseDate ?? '9999').compareTo(b.releaseDate ?? '9999'),
+    );
     return out;
   }
 
   /// Episode names, thumbnails and air dates for one season of a series.
-  Future<List<TmdbEpisode>> seasonEpisodes(String apiKey, int tvId, int season) async {
+  Future<List<TmdbEpisode>> seasonEpisodes(
+    String apiKey,
+    int tvId,
+    int season,
+  ) async {
     final json = await _get('/tv/$tvId/season/$season', {'api_key': apiKey});
     return [
       for (final e in (json['episodes'] as List?) ?? const [])
@@ -300,7 +414,9 @@ class TmdbClient {
   /// Downloads poster bytes, or null if it fails.
   Future<List<int>?> downloadPoster(String posterPath) async {
     try {
-      final res = await http.get(Uri.parse('$imageBase$posterPath')).timeout(const Duration(seconds: 15));
+      final res = await http
+          .get(Uri.parse('$imageBase$posterPath'))
+          .timeout(const Duration(seconds: 15));
       return res.statusCode == 200 ? res.bodyBytes : null;
     } catch (_) {
       return null;

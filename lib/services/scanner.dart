@@ -5,7 +5,18 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 class Scanner {
-  static const videoExtensions = {'.mkv', '.mp4', '.avi', '.mov', '.m4v', '.wmv', '.webm', '.ts', '.mpg', '.mpeg'};
+  static const videoExtensions = {
+    '.mkv',
+    '.mp4',
+    '.avi',
+    '.mov',
+    '.m4v',
+    '.wmv',
+    '.webm',
+    '.ts',
+    '.mpg',
+    '.mpeg',
+  };
 
   /// Returns the full paths of all videos under [folders].
   /// A folder that cannot be read (missing, no permission) is skipped, not fatal.
@@ -16,10 +27,14 @@ class Scanner {
       if (!await dir.exists()) continue;
       try {
         // handleError keeps one unreadable sub-folder from stopping the whole walk.
-        await for (final entity in dir.list(recursive: true, followLinks: false).handleError((_) {})) {
+        await for (final entity
+            in dir
+                .list(recursive: true, followLinks: false)
+                .handleError((_) {})) {
           if (entity is! File) continue;
           final name = p.basename(entity.path);
-          if (!videoExtensions.contains(p.extension(name).toLowerCase())) continue;
+          if (!videoExtensions.contains(p.extension(name).toLowerCase()))
+            continue;
           // Skip tiny "sample" clips that come inside some downloads.
           if (name.toLowerCase().contains('sample')) {
             try {

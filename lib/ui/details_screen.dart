@@ -30,7 +30,12 @@ class DetailsScreen extends StatelessWidget {
 
     // The group can disappear if its files were deleted while this screen was open.
     if (group == null) {
-      return Scaffold(appBar: AppBar(), body: const Center(child: Text('This title is no longer on the device.')));
+      return Scaffold(
+        appBar: AppBar(),
+        body: const Center(
+          child: Text('This title is no longer on the device.'),
+        ),
+      );
     }
 
     final poster = group.posterLocal;
@@ -50,14 +55,18 @@ class DetailsScreen extends StatelessWidget {
               // The title's key contains its name, so reopen the screen under the new key.
               if (newKey != null && newKey != group.key && context.mounted) {
                 Navigator.of(context).pushReplacement(
-                    MaterialPageRoute(builder: (_) => DetailsScreen(groupKey: newKey)));
+                  MaterialPageRoute(
+                    builder: (_) => DetailsScreen(groupKey: newKey),
+                  ),
+                );
               }
             },
           ),
           IconButton(
             tooltip: 'Change poster',
             icon: const Icon(Icons.image_outlined),
-            onPressed: () => showPosterSheet(context, app.posterTargetFor(group)),
+            onPressed: () =>
+                showPosterSheet(context, app.posterTargetFor(group)),
           ),
         ],
       ),
@@ -74,9 +83,12 @@ class DetailsScreen extends StatelessWidget {
                   width: 120,
                   height: 180,
                   child: poster != null
-                      ? Image.file(File(poster),
+                      ? Image.file(
+                          File(poster),
                           fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => Container(color: tintFor(group.title)))
+                          errorBuilder: (_, __, ___) =>
+                              Container(color: tintFor(group.title)),
+                        )
                       : Container(color: tintFor(group.title)),
                 ),
               ),
@@ -85,20 +97,32 @@ class DetailsScreen extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(group.title, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
+                    Text(
+                      group.title,
+                      style: const TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                     const SizedBox(height: 6),
                     Text(
                       [
                         if (group.year != null) '${group.year}',
-                        isSeries ? '${group.items.length} episodes' : (group.items.first.quality ?? 'Movie'),
+                        isSeries
+                            ? '${group.items.length} episodes'
+                            : (group.items.first.quality ?? 'Movie'),
                       ].join(' · '),
                       style: const TextStyle(color: Palette.muted),
                     ),
                     const SizedBox(height: 8),
-                    const TitleStatusChip(TitleBadge.downloaded), // every library title is on this device
+                    const TitleStatusChip(
+                      TitleBadge.downloaded,
+                    ), // every library title is on this device
                     if (isSeries)
-                      Text('${group.watchedCount} of ${group.items.length} watched',
-                          style: const TextStyle(color: Palette.muted)),
+                      Text(
+                        '${group.watchedCount} of ${group.items.length} watched',
+                        style: const TextStyle(color: Palette.muted),
+                      ),
                   ],
                 ),
               ),
@@ -106,17 +130,22 @@ class DetailsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           Text(
-            group.overview ?? 'No synopsis yet. Go online and scan again to fetch details.',
+            group.overview ??
+                'No synopsis yet. Go online and scan again to fetch details.',
             style: const TextStyle(height: 1.5, color: Color(0xFFC9CDD6)),
           ),
           const SizedBox(height: 20),
           // Main action: play the next unwatched file.
           FilledButton.icon(
-            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(52),
+            ),
             icon: const Icon(Icons.play_arrow_rounded),
-            label: Text(isSeries
-                ? 'Play S${next.season} E${next.episode}${vlc ? ' in VLC' : ''}'
-                : (vlc ? 'Play in VLC' : 'Play')),
+            label: Text(
+              isSeries
+                  ? 'Play S${next.season} E${next.episode}${vlc ? ' in VLC' : ''}'
+                  : (vlc ? 'Play in VLC' : 'Play'),
+            ),
             onPressed: () => playItem(context, next),
           ),
           const SizedBox(height: 8),
@@ -124,25 +153,38 @@ class DetailsScreen extends StatelessWidget {
           OutlinedButton.icon(
             icon: const Icon(Icons.open_in_new_rounded),
             label: const Text('Watch online'),
-            onPressed: () => openLinkedSite(context, app, group.isAnime ? SiteKind.anime : SiteKind.watch, group.title, group.year),
+            onPressed: () => openLinkedSite(
+              context,
+              app,
+              group.isAnime ? SiteKind.anime : SiteKind.watch,
+              group.title,
+              group.year,
+            ),
           ),
           const SizedBox(height: 10),
           Align(
             alignment: Alignment.centerLeft,
-            child: StatusPill(status: group.status, onSelected: (s) => app.setGroupStatus(group, s)),
+            child: StatusPill(
+              status: group.status,
+              onSelected: (s) => app.setGroupStatus(group, s),
+            ),
           ),
           // Anime is detected automatically (TMDB Animation + Japanese); this lets the user override it.
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Count as anime'),
-            subtitle: const Text('Shows this title in the Anime tab and syncs it with AniList'),
+            subtitle: const Text(
+              'Shows this title in the Anime tab and syncs it with AniList',
+            ),
             value: group.isAnime,
             onChanged: (v) => app.setGroupAnime(group, v),
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Hide from friends'),
-            subtitle: const Text('Friends who view your library will not see this title'),
+            subtitle: const Text(
+              'Friends who view your library will not see this title',
+            ),
             value: app.isHiddenFromFriends(group),
             onChanged: (v) => app.setHiddenFromFriends(group, v),
           ),
@@ -189,7 +231,10 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
     final id = widget.group.items.first.tmdbId;
     if (id == null) return;
     // One request per season (answers are cached on disk by AppState).
-    final seasons = widget.group.items.map((e) => e.season).whereType<int>().toSet();
+    final seasons = widget.group.items
+        .map((e) => e.season)
+        .whereType<int>()
+        .toSet();
     for (final s in seasons) {
       if (_info.keys.any((k) => k.startsWith('$s:'))) continue;
       final eps = await app.episodesOf(id, s);
@@ -205,16 +250,27 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
   // Poster-like thumbnail from TMDB, with a plain box when there is none or we are offline.
   Widget _thumb(LibraryItem e, {double? width, double? height}) {
     final still = _info['${e.season}:${e.episode}']?.stillPath;
-    final box = Container(width: width, height: height, color: tintFor(widget.group.title),
-        child: const Icon(Icons.movie_outlined, color: Colors.white24));
+    final box = Container(
+      width: width,
+      height: height,
+      color: tintFor(widget.group.title),
+      child: const Icon(Icons.movie_outlined, color: Colors.white24),
+    );
     if (still == null) return box;
-    return Image.network('https://image.tmdb.org/t/p/w300$still',
-        width: width, height: height, fit: BoxFit.cover, errorBuilder: (_, __, ___) => box);
+    return Image.network(
+      'https://image.tmdb.org/t/p/w300$still',
+      width: width,
+      height: height,
+      fit: BoxFit.cover,
+      errorBuilder: (_, __, ___) => box,
+    );
   }
 
   String _label(LibraryItem e) {
     final name = _info['${e.season}:${e.episode}']?.name ?? '';
-    return name.isEmpty ? 'S${e.season} E${e.episode}' : 'S${e.season} E${e.episode} · $name';
+    return name.isEmpty
+        ? 'S${e.season} E${e.episode}'
+        : 'S${e.season} E${e.episode} · $name';
   }
 
   // Shows a preview of the new file names first, and renames only after the user agrees.
@@ -230,31 +286,56 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
     ].join(', ');
     final messenger = ScaffoldMessenger.of(context);
     if (plan.renames.isEmpty) {
-      messenger.showSnackBar(SnackBar(
-          content: Text(skipped.isEmpty ? 'Nothing to rename.' : 'Nothing to rename ($skipped). Episode names need a matched title.')));
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            skipped.isEmpty
+                ? 'Nothing to rename.'
+                : 'Nothing to rename ($skipped). Episode names need a matched title.',
+          ),
+        ),
+      );
       return;
     }
     final go = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Rename ${plan.renames.length} file${plan.renames.length == 1 ? '' : 's'}?'),
+        title: Text(
+          'Rename ${plan.renames.length} file${plan.renames.length == 1 ? '' : 's'}?',
+        ),
         content: SizedBox(
           width: 520,
           child: SingleChildScrollView(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              // Show every change as "old -> new" so nothing surprising happens.
-              for (final r in plan.renames) ...[
-                Text(r.item.fileName, style: const TextStyle(fontSize: 12, color: Colors.white54)),
-                Text(r.newName, style: const TextStyle(fontSize: 13)),
-                const SizedBox(height: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Show every change as "old -> new" so nothing surprising happens.
+                for (final r in plan.renames) ...[
+                  Text(
+                    r.item.fileName,
+                    style: const TextStyle(fontSize: 12, color: Colors.white54),
+                  ),
+                  Text(r.newName, style: const TextStyle(fontSize: 13)),
+                  const SizedBox(height: 8),
+                ],
+                if (skipped.isNotEmpty)
+                  Text(
+                    'Skipped: $skipped',
+                    style: const TextStyle(fontSize: 12, color: Colors.white54),
+                  ),
               ],
-              if (skipped.isNotEmpty) Text('Skipped: $skipped', style: const TextStyle(fontSize: 12, color: Colors.white54)),
-            ]),
+            ),
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Rename files')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Rename files'),
+          ),
         ],
       ),
     );
@@ -263,7 +344,11 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
     final n = await app.applyEpisodeRenames(plan.renames);
     if (!mounted) return;
     setState(() => _renaming = false);
-    messenger.showSnackBar(SnackBar(content: Text('Renamed $n file${n == 1 ? '' : 's'} with episode names')));
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text('Renamed $n file${n == 1 ? '' : 's'} with episode names'),
+      ),
+    );
   }
 
   @override
@@ -276,114 +361,188 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
 
     Widget body;
     if (view == 'grid') {
-      body = LayoutBuilder(builder: (ctx, c) {
-        final cols = (c.maxWidth / 220).floor().clamp(1, 6);
-        return GridView.count(
-          crossAxisCount: cols,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          crossAxisSpacing: 12,
-          mainAxisSpacing: 12,
-          childAspectRatio: 1.15,
-          children: [
-            for (final e in items)
-              Card(
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: () => playItem(context, e),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Expanded(child: SizedBox(width: double.infinity, child: _thumb(e))),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(8, 6, 4, 6),
-                      child: Row(children: [
-                        Expanded(child: Text(_label(e), maxLines: 2, overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 12))),
-                        Checkbox(value: e.watched, visualDensity: VisualDensity.compact,
-                            onChanged: (v) => app.setWatched(e, v ?? false)),
-                      ]),
+      body = LayoutBuilder(
+        builder: (ctx, c) {
+          final cols = (c.maxWidth / 220).floor().clamp(1, 6);
+          return GridView.count(
+            crossAxisCount: cols,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            crossAxisSpacing: 12,
+            mainAxisSpacing: 12,
+            childAspectRatio: 1.15,
+            children: [
+              for (final e in items)
+                Card(
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => playItem(context, e),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: _thumb(e),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(8, 6, 4, 6),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  _label(e),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                              ),
+                              Checkbox(
+                                value: e.watched,
+                                visualDensity: VisualDensity.compact,
+                                onChanged: (v) => app.setWatched(e, v ?? false),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                  ]),
+                  ),
                 ),
-              ),
-          ],
-        );
-      });
+            ],
+          );
+        },
+      );
     } else if (view == 'compact') {
-      body = Column(children: [
-        for (final e in items)
-          ListTile(
-            dense: true,
-            contentPadding: EdgeInsets.zero,
-            leading: Checkbox(value: e.watched, onChanged: (v) => app.setWatched(e, v ?? false)),
-            title: Text(_label(e), maxLines: 1, overflow: TextOverflow.ellipsis),
-            trailing: IconButton(
+      body = Column(
+        children: [
+          for (final e in items)
+            ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Checkbox(
+                value: e.watched,
+                onChanged: (v) => app.setWatched(e, v ?? false),
+              ),
+              title: Text(
+                _label(e),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: IconButton(
                 tooltip: 'Play episode',
                 icon: const Icon(Icons.play_arrow_rounded),
-                onPressed: () => playItem(context, e)),
-          ),
-      ]);
+                onPressed: () => playItem(context, e),
+              ),
+            ),
+        ],
+      );
     } else {
       // List view: thumbnail on the left, name and file beneath.
-      body = Column(children: [
-        for (final e in items)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Row(children: [
-              ClipRRect(borderRadius: BorderRadius.circular(8), child: _thumb(e, width: 128, height: 72)),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(_label(e), maxLines: 2, overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w600)),
-                  Text(e.fileName, maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12, color: Palette.muted)),
-                ]),
+      body = Column(
+        children: [
+          for (final e in items)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: _thumb(e, width: 128, height: 72),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _label(e),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        Text(
+                          e.fileName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Palette.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Checkbox(
+                    value: e.watched,
+                    onChanged: (v) => app.setWatched(e, v ?? false),
+                  ),
+                  IconButton(
+                    tooltip: 'Play episode',
+                    icon: const Icon(Icons.play_arrow_rounded),
+                    onPressed: () => playItem(context, e),
+                  ),
+                ],
               ),
-              Checkbox(value: e.watched, onChanged: (v) => app.setWatched(e, v ?? false)),
-              IconButton(
-                  tooltip: 'Play episode',
-                  icon: const Icon(Icons.play_arrow_rounded),
-                  onPressed: () => playItem(context, e)),
-            ]),
-          ),
-      ]);
+            ),
+        ],
+      );
     }
 
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: side),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          const Expanded(child: Text('Episodes', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
-          // "Change view" picks list, grid or compact and remembers the choice.
-          PopupMenuButton<String>(
-            tooltip: 'Change view',
-            onSelected: app.setEpisodeView,
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'list', child: Text('List with thumbnails')),
-              PopupMenuItem(value: 'grid', child: Text('Grid')),
-              PopupMenuItem(value: 'compact', child: Text('Compact')),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Episodes',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                ),
+              ),
+              // "Change view" picks list, grid or compact and remembers the choice.
+              PopupMenuButton<String>(
+                tooltip: 'Change view',
+                onSelected: app.setEpisodeView,
+                itemBuilder: (_) => const [
+                  PopupMenuItem(
+                    value: 'list',
+                    child: Text('List with thumbnails'),
+                  ),
+                  PopupMenuItem(value: 'grid', child: Text('Grid')),
+                  PopupMenuItem(value: 'compact', child: Text('Compact')),
+                ],
+                child: const Padding(
+                  padding: EdgeInsets.all(8),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.view_agenda_outlined, size: 18),
+                      SizedBox(width: 6),
+                      Text('Change view'),
+                    ],
+                  ),
+                ),
+              ),
             ],
-            child: const Padding(
-              padding: EdgeInsets.all(8),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(Icons.view_agenda_outlined, size: 18),
-                SizedBox(width: 6),
-                Text('Change view'),
-              ]),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: _renaming ? null : () => _rename(app),
+              icon: const Icon(Icons.drive_file_rename_outline, size: 18),
+              label: Text(
+                _renaming ? 'Renaming...' : 'Rename files with episode names',
+              ),
             ),
           ),
-        ]),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            onPressed: _renaming ? null : () => _rename(app),
-            icon: const Icon(Icons.drive_file_rename_outline, size: 18),
-            label: Text(_renaming ? 'Renaming...' : 'Rename files with episode names'),
-          ),
-        ),
-        const SizedBox(height: 8),
-        body,
-      ]),
+          const SizedBox(height: 8),
+          body,
+        ],
+      ),
     );
   }
 }
@@ -404,15 +563,30 @@ class _MatchCard extends StatelessWidget {
             Row(
               children: [
                 const Expanded(
-                    child: Text('Matched from file', style: TextStyle(fontWeight: FontWeight.w600))),
-                Text('${(item.confidence * 100).round()}% match',
-                    style: const TextStyle(color: Palette.teal, fontWeight: FontWeight.w600)),
+                  child: Text(
+                    'Matched from file',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                Text(
+                  '${(item.confidence * 100).round()}% match',
+                  style: const TextStyle(
+                    color: Palette.teal,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 8),
-            Text(item.fileName, style: const TextStyle(fontSize: 12, color: Palette.muted)),
+            Text(
+              item.fileName,
+              style: const TextStyle(fontSize: 12, color: Palette.muted),
+            ),
             const SizedBox(height: 8),
-            Text(item.path, style: const TextStyle(fontSize: 12, color: Palette.muted)),
+            Text(
+              item.path,
+              style: const TextStyle(fontSize: 12, color: Palette.muted),
+            ),
           ],
         ),
       ),

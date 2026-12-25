@@ -28,11 +28,13 @@ class PosterTarget {
     this.tmdbId,
   });
 
-  final String key; // same key the library groups use, so overrides line up with the grid
+  final String
+  key; // same key the library groups use, so overrides line up with the grid
   final String title;
   final int? year;
   final bool isTv;
-  final int? tmdbId; // known for matched library titles, null for wishlist titles
+  final int?
+  tmdbId; // known for matched library titles, null for wishlist titles
 }
 
 class PosterService {
@@ -94,20 +96,29 @@ class PosterService {
       final j = jsonDecode(cached) as Map<String, dynamic>;
       return j.isEmpty ? null : (id: j['id'] as int, isTv: j['tv'] as bool);
     }
-    var match = t.isTv ? await _tmdb.searchTv(apiKey, t.title) : await _tmdb.searchMovie(apiKey, t.title, t.year);
+    var match = t.isTv
+        ? await _tmdb.searchTv(apiKey, t.title)
+        : await _tmdb.searchMovie(apiKey, t.title, t.year);
     var isTv = t.isTv;
     if (match == null && !t.isTv) {
       // A wishlist title does not say whether it is a movie or a series, so try series too.
       match = await _tmdb.searchTv(apiKey, t.title);
       isTv = true;
     }
-    await _db.cachePut(cacheKey, jsonEncode(match == null ? {} : {'id': match.id, 'tv': isTv}));
+    await _db.cachePut(
+      cacheKey,
+      jsonEncode(match == null ? {} : {'id': match.id, 'tv': isTv}),
+    );
     return match == null ? null : (id: match.id, isTv: isTv);
   }
 
   /// The poster to show for a title that is not in the library (wishlist info screen).
   /// Order: hand-picked poster, saved default, then a download when [allowNetwork] is true.
-  Future<String?> posterForTitle(String apiKey, PosterTarget t, {required bool allowNetwork}) async {
+  Future<String?> posterForTitle(
+    String apiKey,
+    PosterTarget t, {
+    required bool allowNetwork,
+  }) async {
     final overrides = await _db.allPosterOverrides();
     if (overrides[t.key] != null) return overrides[t.key];
     // Offline: use the answer we already have, if any.
@@ -119,7 +130,8 @@ class PosterService {
         if (saved != null) return saved;
       }
     }
-    if (!allowNetwork) return null; // allowNetwork already means a key or the server proxy is available
+    if (!allowNetwork)
+      return null; // allowNetwork already means a key or the server proxy is available
     final r = await resolve(apiKey, t);
     if (r == null) return null;
     final posterPath = await _tmdb.posterPathFor(apiKey, r.id, r.isTv);
@@ -164,7 +176,11 @@ class PosterService {
 
   // Saves a hand-picked poster under a unique name (so Flutter never shows a stale cached image)
   // and removes the previous one.
-  Future<String> _saveOverride(String key, List<int> bytes, String extension) async {
+  Future<String> _saveOverride(
+    String key,
+    List<int> bytes,
+    String extension,
+  ) async {
     final old = (await _db.allPosterOverrides())[key];
     final name = 'custom_${DateTime.now().millisecondsSinceEpoch}$extension';
     final file = File(p.join((await _folder()).path, name));
@@ -178,7 +194,8 @@ class PosterService {
     try {
       final f = File(path);
       // Only delete files this service made, never a user's own picture.
-      if (p.basename(path).startsWith('custom_') && await f.exists()) await f.delete();
+      if (p.basename(path).startsWith('custom_') && await f.exists())
+        await f.delete();
     } catch (_) {
       // A file that cannot be deleted is harmless.
     }

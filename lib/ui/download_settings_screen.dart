@@ -15,13 +15,23 @@ class DownloadSettingsScreen extends StatelessWidget {
   const DownloadSettingsScreen({super.key});
 
   Widget _section(String text) => Padding(
-        padding: const EdgeInsets.only(top: 20, bottom: 8),
-        child: Text(text, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Palette.muted)),
-      );
+    padding: const EdgeInsets.only(top: 20, bottom: 8),
+    child: Text(
+      text,
+      style: const TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+        color: Palette.muted,
+      ),
+    ),
+  );
 
   // One slider that snaps to [_speedSteps]. [kb] is the current value, [onChanged] gets the new one.
   Widget _speedSlider(String label, int kb, void Function(int) onChanged) {
-    final index = _speedSteps.indexOf(kb).clamp(0, _speedSteps.length - 1).toInt();
+    final index = _speedSteps
+        .indexOf(kb)
+        .clamp(0, _speedSteps.length - 1)
+        .toInt();
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
       child: Column(
@@ -30,8 +40,13 @@ class DownloadSettingsScreen extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(label),
-              Text(formatLimit(_speedSteps[index]),
-                  style: const TextStyle(color: Palette.amber, fontWeight: FontWeight.w600)),
+              Text(
+                formatLimit(_speedSteps[index]),
+                style: const TextStyle(
+                  color: Palette.amber,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
             ],
           ),
           Slider(
@@ -61,9 +76,12 @@ class DownloadSettingsScreen extends StatelessWidget {
           Card(
             child: SwitchListTile(
               title: const Text('Only download on Wi-Fi'),
-              subtitle: const Text('Pauses on mobile data and resumes on Wi-Fi'),
+              subtitle: const Text(
+                'Pauses on mobile data and resumes on Wi-Fi',
+              ),
               value: s.dlWifiOnly,
-              onChanged: (v) => app.updateDownloadSettings((x) => x.dlWifiOnly = v),
+              onChanged: (v) =>
+                  app.updateDownloadSettings((x) => x.dlWifiOnly = v),
             ),
           ),
 
@@ -71,8 +89,16 @@ class DownloadSettingsScreen extends StatelessWidget {
           Card(
             child: Column(
               children: [
-                _speedSlider('Download limit', s.dlDownKb, (v) => app.updateDownloadSettings((x) => x.dlDownKb = v)),
-                _speedSlider('Upload limit', s.dlUpKb, (v) => app.updateDownloadSettings((x) => x.dlUpKb = v)),
+                _speedSlider(
+                  'Download limit',
+                  s.dlDownKb,
+                  (v) => app.updateDownloadSettings((x) => x.dlDownKb = v),
+                ),
+                _speedSlider(
+                  'Upload limit',
+                  s.dlUpKb,
+                  (v) => app.updateDownloadSettings((x) => x.dlUpKb = v),
+                ),
               ],
             ),
           ),
@@ -89,19 +115,23 @@ class DownloadSettingsScreen extends StatelessWidget {
                     trailing: TextButton(
                       child: const Text('Change'),
                       onPressed: () async {
-                        final path = await FilePicker.platform.getDirectoryPath();
-                        if (path != null) app.updateDownloadSettings((x) => x.dlFolder = path);
+                        final path = await FilePicker.platform
+                            .getDirectoryPath();
+                        if (path != null)
+                          app.updateDownloadSettings((x) => x.dlFolder = path);
                       },
                     ),
                     // Long press goes back to the platform default.
-                    onLongPress: () => app.updateDownloadSettings((x) => x.dlFolder = ''),
+                    onLongPress: () =>
+                        app.updateDownloadSettings((x) => x.dlFolder = ''),
                   ),
                 ),
                 SwitchListTile(
                   title: const Text('Stop seeding when finished'),
                   subtitle: const Text('Saves upload data'),
                   value: s.dlStopSeeding,
-                  onChanged: (v) => app.updateDownloadSettings((x) => x.dlStopSeeding = v),
+                  onChanged: (v) =>
+                      app.updateDownloadSettings((x) => x.dlStopSeeding = v),
                 ),
               ],
             ),

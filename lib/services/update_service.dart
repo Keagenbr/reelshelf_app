@@ -1,0 +1,123 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+import 'package:package_info_plus/package_info_plus.dart';
+
+/// Checks published GitHub Releases. It never downloads or installs code silently.
+class UpdateInfo {
+  const UpdateInfo({
+    required this.currentVersion,
+    required this.latestVersion,
+    required this.releaseUrl,
+    this.downloadUrl,
+  });
+
+  final String currentVersion;
+  final String latestVersion;
+  final String releaseUrl;
+  final String? downloadUrl;
+
+  bool get available =>
+      UpdateService.compareVersions(latestVersion, currentVersion) > 0;
+}
+
+class UpdateService {
+  static const _releaseApi =
+      'https://api.github.com/repos/Keagenbr/reelshelf_app/releases/latest';
+
+  static Future<UpdateInfo> check({http.Client? client}) async {
+    final package = await PackageInfo.fromPlatform();
+    final ownClient = client ?? http.Client();
+
+    try {
+      final response = await ownClient
+          .get(
+            Uri.parse(_releaseApi),
+            headers: const {
+              'Accept': 'application/vnd.github+json',
+              'User-Agent': 'Reelshelf-App-Update-Checker',
+              'X-GitHub-Api-Version': '2022-11-28',
+            },
+          )
+          .timeout(const Duration(seconds: 12));
+
+      if (response.statusCode == 404) {
+        throw const FormatException(
+          'No published stable release is available yet.',
+        );
+      }
+      if (response.statusCode == 403 || response.statusCode == 429) {
+        throw const HttpException(
+          'GitHub rate limit reached. Try checking again later.',
+        );
+      }
+      if (response.statusCode != 200) {
+        throw HttpException('GitHub returned HTTP ${response.statusCode}.');
+      }
+
+      final release = jsonDecode(response.body) as Map<String, dynamic>;
+      final tag = (release['tag_name'] as String?)?.trim();
+      final releaseUrl = release['html_url'] as String?;
+      if (tag == null || tag.isEmpty || releaseUrl == null) {
+        throw const FormatException('GitHub returned an invalid release.');
+      }
+
+      final assets = (release['assets'] as List? ?? const [])
+          .whereType<Map>()
+          .toList();
+      final assetName = _assetNameForPlatform();
+      String? downloadUrl;
+      if (assetName != null) {
+        for (final asset in assets) {
+          if (asset['name'] == assetName &&
+              asset['browser_download_url'] is String) {
+            downloadUrl = asset['browser_download_url'] as String;
+            break;
+          }
+        }
+      }
+
+      return UpdateInfo(
+        currentVersion: package.version,
+        latestVersion: _cleanVersion(tag),
+        releaseUrl: releaseUrl,
+        downloadUrl: downloadUrl,
+      );
+    } finally {
+      if (client == null) ownClient.close();
+    }
+  }
+
+  static String? _assetNameForPlatform() {
+    if (Platform.isAndroid) return 'Reelshelf-android.apk';
+    if (Platform.isWindows) return 'Reelshelf-windows.zip';
+    if (Platform.isLinux) return 'Reelshelf-linux.tar.gz';
+    return null;
+  }
+
+  static String _cleanVersion(String value) =>
+      value.trim().replaceFirst(RegExp(r'^[vV]'), '');
+
+  /// Numeric semantic-version comparison; ignores build metadata and prerelease text.
+  /// Returns a negative number, zero, or a positive number.
+  static int compareVersions(String left, String right) {
+    List<int> parts(String value) {
+      final core = _cleanVersion(value).split('+').first.split('-').first;
+      final numbers = RegExp(
+        r'\d+',
+      ).allMatches(core).map((match) => int.parse(match.group(0)!)).toList();
+      return numbers.isEmpty ? [0] : numbers;
+    }
+
+    final a = parts(left);
+    final b = parts(right);
+    final length = a.length > b.length ? a.length : b.length;
+    for (var i = 0; i < length; i++) {
+      final av = i < a.length ? a[i] : 0;
+      final bv = i < b.length ? b[i] : 0;
+      if (av != bv) return av.compareTo(bv);
+    }
+    return 0;
+  }
+}

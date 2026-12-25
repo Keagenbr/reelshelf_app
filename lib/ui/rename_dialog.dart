@@ -24,8 +24,11 @@ Future<String?> showRenameDialog(BuildContext context, TitleGroup group) async {
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setState) {
         // A live example of what the files will be called, built from the first episode or the movie.
-        final sample = app.renamedFileNameFor(group.items.first, name.text.trim().isEmpty ? '...' : name.text.trim(),
-            isSeries ? null : int.tryParse(year.text.trim()) ?? group.year);
+        final sample = app.renamedFileNameFor(
+          group.items.first,
+          name.text.trim().isEmpty ? '...' : name.text.trim(),
+          isSeries ? null : int.tryParse(year.text.trim()) ?? group.year,
+        );
         return AlertDialog(
           title: Text(isSeries ? 'Rename series' : 'Rename movie'),
           content: SingleChildScrollView(
@@ -43,23 +46,33 @@ Future<String?> showRenameDialog(BuildContext context, TitleGroup group) async {
                   TextField(
                     controller: year,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Year (optional)'),
+                    decoration: const InputDecoration(
+                      labelText: 'Year (optional)',
+                    ),
                     onChanged: (_) => setState(() {}),
                   ),
                 if (isSeries)
                   const Padding(
                     padding: EdgeInsets.only(top: 8),
-                    child: Text('All episodes get this name. Season and episode numbers stay as they are.',
-                        style: TextStyle(fontSize: 12, color: Palette.muted)),
+                    child: Text(
+                      'All episodes get this name. Season and episode numbers stay as they are.',
+                      style: TextStyle(fontSize: 12, color: Palette.muted),
+                    ),
                   ),
                 const SizedBox(height: 8),
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
                   controlAffinity: ListTileControlAffinity.leading,
                   value: canLookUp && lookUp,
-                  onChanged: canLookUp ? (v) => setState(() => lookUp = v ?? false) : null,
+                  onChanged: canLookUp
+                      ? (v) => setState(() => lookUp = v ?? false)
+                      : null,
                   title: const Text('Look up details for the new name'),
-                  subtitle: Text(canLookUp ? 'Fetches the synopsis and poster from TMDB' : 'Needs TMDB lookups, an API key and internet'),
+                  subtitle: Text(
+                    canLookUp
+                        ? 'Fetches the synopsis and poster from TMDB'
+                        : 'Needs TMDB lookups, an API key and internet',
+                  ),
                 ),
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
@@ -67,14 +80,24 @@ Future<String?> showRenameDialog(BuildContext context, TitleGroup group) async {
                   value: renameFiles,
                   onChanged: (v) => setState(() => renameFiles = v ?? false),
                   title: const Text('Also rename the files on disk'),
-                  subtitle: Text(renameFiles ? 'Example: $sample' : 'Off: only the name inside Reelshelf changes'),
+                  subtitle: Text(
+                    renameFiles
+                        ? 'Example: $sample'
+                        : 'Off: only the name inside Reelshelf changes',
+                  ),
                 ),
               ],
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Rename')),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Rename'),
+            ),
           ],
         );
       },
@@ -95,7 +118,9 @@ Future<String?> showRenameDialog(BuildContext context, TitleGroup group) async {
     lookUp: canLookUp && lookUp,
   );
   if (context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result.message)));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(result.message)));
   }
   return result.newKey;
 }

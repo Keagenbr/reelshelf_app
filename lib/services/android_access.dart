@@ -10,11 +10,15 @@ class AndroidAccess {
   static Future<bool> ensureVideoAccess() async {
     if (!Platform.isAndroid) return true;
     // Android 11+ needs "All files access" to read files by path; older versions use the storage permission.
-    if (await Permission.manageExternalStorage.isGranted || await Permission.videos.isGranted) return true;
-    final all = await Permission.manageExternalStorage.request(); // opens the system settings page
+    if (await Permission.manageExternalStorage.isGranted ||
+        await Permission.videos.isGranted)
+      return true;
+    final all = await Permission.manageExternalStorage
+        .request(); // opens the system settings page
     if (all.isGranted) return true;
     final videos = await Permission.videos.request(); // Android 13+
     if (videos.isGranted) return true;
-    return (await Permission.storage.request()).isGranted; // Android 12 and older
+    return (await Permission.storage.request())
+        .isGranted; // Android 12 and older
   }
 }

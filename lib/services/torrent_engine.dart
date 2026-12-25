@@ -23,7 +23,8 @@ class TorrentSnapshot {
   });
 
   final int id;
-  final String stateLabel; // the library's own text, for example "Downloading" or "Seeding"
+  final String
+  stateLabel; // the library's own text, for example "Downloading" or "Seeding"
   final double progress; // 0.0 to 1.0
   final int downRate; // bytes per second
   final int upRate;
@@ -59,14 +60,17 @@ abstract class TorrentEngine {
 /// Stand-in used when the real engine is not installed. Starting it fails with a readable message,
 /// which DownloadManager shows in the app, so nothing else needs to special-case it.
 class UnavailableEngine implements TorrentEngine {
-  static const message = 'The torrent engine is not included in this build. See "Turn on downloads" in the README.';
+  static const message =
+      'The torrent engine is not included in this build. See "Turn on downloads" in the README.';
 
   @override
-  Future<void> start(String defaultSavePath) async => throw const _EngineMissing();
+  Future<void> start(String defaultSavePath) async =>
+      throw const _EngineMissing();
   @override
   Stream<List<TorrentSnapshot>> get updates => const Stream.empty();
   @override
-  Future<int> addMagnet(String magnet, String savePath) async => throw const _EngineMissing();
+  Future<int> addMagnet(String magnet, String savePath) async =>
+      throw const _EngineMissing();
   @override
   void pause(int id) {}
   @override

@@ -19,7 +19,8 @@ String? magnetInfoHash(String magnet) {
   final uri = Uri.tryParse(magnet.trim());
   if (uri == null) return null;
   for (final xt in uri.queryParametersAll['xt'] ?? const <String>[]) {
-    if (xt.toLowerCase().startsWith('urn:btih:')) return xt.substring(9).toLowerCase();
+    if (xt.toLowerCase().startsWith('urn:btih:'))
+      return xt.substring(9).toLowerCase();
   }
   return null;
 }
@@ -45,11 +46,15 @@ String magnetFromTorrentBytes(Uint8List data) {
   try {
     final top = _TopLevel.read(data);
     // The info hash is the SHA-1 of the exact bytes of the "info" entry, not of a re-encoding.
-    final hash = sha1.convert(data.sublist(top.infoStart, top.infoEnd)).toString();
+    final hash = sha1
+        .convert(data.sublist(top.infoStart, top.infoEnd))
+        .toString();
 
     final info = top.info;
     final nameBytes = info['name'];
-    final name = nameBytes is Uint8List ? utf8.decode(nameBytes, allowMalformed: true) : null;
+    final name = nameBytes is Uint8List
+        ? utf8.decode(nameBytes, allowMalformed: true)
+        : null;
 
     // Collect trackers: the main one first, then the tiers of the announce-list. No duplicates.
     final trackers = <String>[];
@@ -68,7 +73,8 @@ String magnetFromTorrentBytes(Uint8List data) {
     }
 
     final buffer = StringBuffer('magnet:?xt=urn:btih:$hash');
-    if (name != null && name.isNotEmpty) buffer.write('&dn=${Uri.encodeQueryComponent(name)}');
+    if (name != null && name.isNotEmpty)
+      buffer.write('&dn=${Uri.encodeQueryComponent(name)}');
     for (final t in trackers.take(20)) {
       buffer.write('&tr=${Uri.encodeQueryComponent(t)}');
     }
@@ -127,8 +133,12 @@ _Parsed _parse(Uint8List d, int i) {
     if (colon < 0) throw TorrentFormatException('Broken string in torrent.');
     final length = int.parse(ascii.decode(d.sublist(i, colon)));
     final start = colon + 1;
-    if (start + length > d.length) throw TorrentFormatException('Torrent file is cut short.');
-    return _Parsed(Uint8List.sublistView(d, start, start + length), start + length);
+    if (start + length > d.length)
+      throw TorrentFormatException('Torrent file is cut short.');
+    return _Parsed(
+      Uint8List.sublistView(d, start, start + length),
+      start + length,
+    );
   }
   throw TorrentFormatException('Unexpected byte in torrent.');
 }
@@ -143,7 +153,8 @@ class _TopLevel {
   Map<String, Object?> get info => root['info'] as Map<String, Object?>;
 
   factory _TopLevel.read(Uint8List d) {
-    if (d.isEmpty || d[0] != 0x64) throw TorrentFormatException('This is not a valid .torrent file.');
+    if (d.isEmpty || d[0] != 0x64)
+      throw TorrentFormatException('This is not a valid .torrent file.');
     final map = <String, Object?>{};
     var pos = 1;
     int? infoStart;

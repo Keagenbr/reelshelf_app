@@ -21,7 +21,8 @@ class ParsedName {
   final double confidence; // 0.0 to 1.0
 
   // Anything with a season and episode number is a series episode.
-  MediaKind get kind => (season != null && episode != null) ? MediaKind.episode : MediaKind.movie;
+  MediaKind get kind =>
+      (season != null && episode != null) ? MediaKind.episode : MediaKind.movie;
 }
 
 /// One video file on the device (a movie, or one episode of a series).
@@ -66,47 +67,48 @@ class LibraryItem {
   int addedAt; // milliseconds since epoch
   double confidence;
   bool needsReview;
-  bool anime; // TMDB says Animation + Japanese (the user can override it per title)
+  bool
+  anime; // TMDB says Animation + Japanese (the user can override it per title)
 
   // Convert to a row for SQLite.
   Map<String, Object?> toMap() => {
-        'id': id,
-        'path': path,
-        'file_name': fileName,
-        'title': title,
-        'year': year,
-        'kind': kind.name,
-        'season': season,
-        'episode': episode,
-        'quality': quality,
-        'tmdb_id': tmdbId,
-        'poster_local': posterLocal,
-        'overview': overview,
-        'added_at': addedAt,
-        'confidence': confidence,
-        'needs_review': needsReview ? 1 : 0,
-        'anime': anime ? 1 : 0,
-      };
+    'id': id,
+    'path': path,
+    'file_name': fileName,
+    'title': title,
+    'year': year,
+    'kind': kind.name,
+    'season': season,
+    'episode': episode,
+    'quality': quality,
+    'tmdb_id': tmdbId,
+    'poster_local': posterLocal,
+    'overview': overview,
+    'added_at': addedAt,
+    'confidence': confidence,
+    'needs_review': needsReview ? 1 : 0,
+    'anime': anime ? 1 : 0,
+  };
 
   // Build an item back from a SQLite row.
   factory LibraryItem.fromMap(Map<String, Object?> m) => LibraryItem(
-        id: m['id'] as int?,
-        path: m['path'] as String,
-        fileName: m['file_name'] as String,
-        title: m['title'] as String,
-        year: m['year'] as int?,
-        kind: m['kind'] == 'episode' ? MediaKind.episode : MediaKind.movie,
-        season: m['season'] as int?,
-        episode: m['episode'] as int?,
-        quality: m['quality'] as String?,
-        tmdbId: m['tmdb_id'] as int?,
-        posterLocal: m['poster_local'] as String?,
-        overview: m['overview'] as String?,
-        addedAt: m['added_at'] as int? ?? 0,
-        confidence: (m['confidence'] as num?)?.toDouble() ?? 0.6,
-        needsReview: (m['needs_review'] as int? ?? 0) == 1,
-        anime: (m['anime'] as int? ?? 0) == 1,
-      );
+    id: m['id'] as int?,
+    path: m['path'] as String,
+    fileName: m['file_name'] as String,
+    title: m['title'] as String,
+    year: m['year'] as int?,
+    kind: m['kind'] == 'episode' ? MediaKind.episode : MediaKind.movie,
+    season: m['season'] as int?,
+    episode: m['episode'] as int?,
+    quality: m['quality'] as String?,
+    tmdbId: m['tmdb_id'] as int?,
+    posterLocal: m['poster_local'] as String?,
+    overview: m['overview'] as String?,
+    addedAt: m['added_at'] as int? ?? 0,
+    confidence: (m['confidence'] as num?)?.toDouble() ?? 0.6,
+    needsReview: (m['needs_review'] as int? ?? 0) == 1,
+    anime: (m['anime'] as int? ?? 0) == 1,
+  );
 }
 
 /// All files that belong to one title: a single movie, or every episode of a series.
@@ -116,8 +118,10 @@ class TitleGroup {
   final String key;
   final String title;
   final MediaKind kind;
-  final List<LibraryItem> items; // series items are sorted by season then episode
-  bool isAnime = false; // set by AppState: the user's override, else what TMDB said
+  final List<LibraryItem>
+  items; // series items are sorted by season then episode
+  bool isAnime =
+      false; // set by AppState: the user's override, else what TMDB said
 
   int? get year => items.first.year;
 
@@ -185,53 +189,57 @@ class WishlistEntry {
   bool deleted;
 
   Map<String, Object?> toMap() => {
-        'uid': uid,
-        'title': title,
-        'year': year,
-        'status': status.name,
-        'created_at': createdAt,
-        'updated_at': updatedAt,
-        'deleted': deleted ? 1 : 0,
-      };
+    'uid': uid,
+    'title': title,
+    'year': year,
+    'status': status.name,
+    'created_at': createdAt,
+    'updated_at': updatedAt,
+    'deleted': deleted ? 1 : 0,
+  };
 
   factory WishlistEntry.fromMap(Map<String, Object?> m) => WishlistEntry(
-        uid: m['uid'] as String,
-        title: m['title'] as String,
-        year: m['year'] as int?,
-        status: WishStatus.values.firstWhere(
-          (s) => s.name == m['status'],
-          orElse: () => WishStatus.wanted,
-        ),
-        createdAt: m['created_at'] as int? ?? 0,
-        updatedAt: m['updated_at'] as int? ?? 0,
-        deleted: (m['deleted'] as int? ?? 0) == 1,
-      );
+    uid: m['uid'] as String,
+    title: m['title'] as String,
+    year: m['year'] as int?,
+    status: WishStatus.values.firstWhere(
+      (s) => s.name == m['status'],
+      orElse: () => WishStatus.wanted,
+    ),
+    createdAt: m['created_at'] as int? ?? 0,
+    updatedAt: m['updated_at'] as int? ?? 0,
+    deleted: (m['deleted'] as int? ?? 0) == 1,
+  );
 
   // Shape used by the server API.
   Map<String, Object?> toApi() => {
-        'uid': uid,
-        'title': title,
-        'year': year,
-        'status': status.name,
-        'updatedAt': updatedAt,
-        'deleted': deleted,
-      };
+    'uid': uid,
+    'title': title,
+    'year': year,
+    'status': status.name,
+    'updatedAt': updatedAt,
+    'deleted': deleted,
+  };
 
   factory WishlistEntry.fromApi(Map<String, dynamic> j) => WishlistEntry(
-        uid: j['uid'] as String,
-        title: j['title'] as String,
-        year: j['year'] as int?,
-        status: WishStatus.values.firstWhere((s) => s.name == j['status'], orElse: () => WishStatus.wanted),
-        createdAt: j['updatedAt'] as int,
-        updatedAt: j['updatedAt'] as int,
-        deleted: j['deleted'] == true,
-      );
+    uid: j['uid'] as String,
+    title: j['title'] as String,
+    year: j['year'] as int?,
+    status: WishStatus.values.firstWhere(
+      (s) => s.name == j['status'],
+      orElse: () => WishStatus.wanted,
+    ),
+    createdAt: j['updatedAt'] as int,
+    updatedAt: j['updatedAt'] as int,
+    deleted: j['deleted'] == true,
+  );
 }
 
 /// One "watched" flag, keyed by title so it follows the user between devices.
 class WatchedFlag {
   // [watched] is the old yes/no form; [status] is the new one (see LibraryItem.status).
-  const WatchedFlag(this.key, bool watched, this.updatedAt, {int? status}) : status = status ?? (watched ? 1 : 0);
+  const WatchedFlag(this.key, bool watched, this.updatedAt, {int? status})
+    : status = status ?? (watched ? 1 : 0);
 
   final String key;
   final int status;
@@ -240,5 +248,9 @@ class WatchedFlag {
 }
 
 /// Names of the watch statuses, in the order they are offered in menus.
-const watchStatusOptions = <int, String>{2: 'To watch', 3: 'Watching', 1: 'Watched'};
+const watchStatusOptions = <int, String>{
+  2: 'To watch',
+  3: 'Watching',
+  1: 'Watched',
+};
 String watchStatusLabel(int s) => watchStatusOptions[s] ?? 'Set status';

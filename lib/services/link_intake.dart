@@ -22,7 +22,8 @@ class LinkIntake extends ChangeNotifier {
     for (final arg in launchArgs) {
       if (isMagnet(arg)) {
         _add(arg);
-      } else if (arg.toLowerCase().endsWith('.torrent') && await File(arg).exists()) {
+      } else if (arg.toLowerCase().endsWith('.torrent') &&
+          await File(arg).exists()) {
         try {
           _add(magnetFromTorrentBytes(await File(arg).readAsBytes()));
         } on TorrentFormatException {
@@ -39,7 +40,10 @@ class LinkIntake extends ChangeNotifier {
       // Platforms without an initial link simply have none.
     }
     try {
-      _sub = links.uriLinkStream.listen((uri) => _add(uri.toString()), onError: (_) {});
+      _sub = links.uriLinkStream.listen(
+        (uri) => _add(uri.toString()),
+        onError: (_) {},
+      );
     } catch (_) {
       // Platforms without link support simply never deliver links.
     }

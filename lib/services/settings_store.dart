@@ -50,7 +50,10 @@ class SettingsStore {
     var id = _p.getString('deviceId');
     if (id == null || id.length < 8) {
       final r = Random.secure();
-      id = List.generate(24, (_) => 'abcdefghijklmnopqrstuvwxyz0123456789'[r.nextInt(36)]).join();
+      id = List.generate(
+        24,
+        (_) => 'abcdefghijklmnopqrstuvwxyz0123456789'[r.nextInt(36)],
+      ).join();
       _p.setString('deviceId', id);
     }
     return id;
@@ -64,14 +67,17 @@ class SettingsStore {
   // Titles the user moved into or out of Anime by hand: group key -> true (anime) or false (not anime).
   Map<String, bool> get animeOverrides {
     try {
-      final m = jsonDecode(_p.getString('animeOverrides') ?? '{}') as Map<String, dynamic>;
+      final m =
+          jsonDecode(_p.getString('animeOverrides') ?? '{}')
+              as Map<String, dynamic>;
       return m.map((k, v) => MapEntry(k, v == true));
     } catch (_) {
       return {};
     }
   }
 
-  set animeOverrides(Map<String, bool> v) => _p.setString('animeOverrides', jsonEncode(v));
+  set animeOverrides(Map<String, bool> v) =>
+      _p.setString('animeOverrides', jsonEncode(v));
 
   // How the episode list is drawn on a series page: list, grid or compact.
   String get episodeView => _p.getString('episodeView') ?? 'list';
@@ -114,9 +120,13 @@ class SettingsStore {
   }
 
   set profile(UserProfile v) => _p.setString(
-        'profile',
-        jsonEncode({'data': v.dataJson(), 'shareSources': v.shareSources, 'updatedAt': v.updatedAt}),
-      );
+    'profile',
+    jsonEncode({
+      'data': v.dataJson(),
+      'shareSources': v.shareSources,
+      'updatedAt': v.updatedAt,
+    }),
+  );
 
   /// Signing out: forget everything that belongs to the account. Device settings stay.
   Future<void> clearAccountData() async {

@@ -10,11 +10,17 @@ import 'status_pill.dart';
 import 'theme.dart';
 
 class PosterTile extends StatefulWidget {
-  const PosterTile({super.key, required this.group, required this.onTap, required this.onSetStatus});
+  const PosterTile({
+    super.key,
+    required this.group,
+    required this.onTap,
+    required this.onSetStatus,
+  });
 
   final TitleGroup group;
   final VoidCallback onTap;
-  final ValueChanged<int> onSetStatus; // 1 watched, 2 to watch, 3 watching, 0 clear
+  final ValueChanged<int>
+  onSetStatus; // 1 watched, 2 to watch, 3 watching, 0 clear
 
   @override
   State<PosterTile> createState() => _PosterTileState();
@@ -59,7 +65,13 @@ class _PosterTileState extends State<PosterTile> {
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(color: Colors.white12),
-                  boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 12, offset: Offset(0, 4))],
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Colors.black54,
+                      blurRadius: 12,
+                      offset: Offset(0, 4),
+                    ),
+                  ],
                 ),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(16),
@@ -67,7 +79,11 @@ class _PosterTileState extends State<PosterTile> {
                     fit: StackFit.expand,
                     children: [
                       if (poster != null)
-                        Image.file(File(poster), fit: BoxFit.cover, errorBuilder: (_, __, ___) => fallback)
+                        Image.file(
+                          File(poster),
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => fallback,
+                        )
                       else
                         fallback,
                       // Dark fade at the bottom so the chips and the pill stay readable on any poster.
@@ -91,13 +107,22 @@ class _PosterTileState extends State<PosterTile> {
                           top: 8,
                           right: 8,
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
                             decoration: BoxDecoration(
                               color: Colors.black54,
                               borderRadius: BorderRadius.circular(999),
                               border: Border.all(color: Colors.white24),
                             ),
-                            child: Text(_badge!, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                            child: Text(
+                              _badge!,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                           ),
                         ),
                       // Status icon, bottom-right, when the pill is not showing.
@@ -105,7 +130,11 @@ class _PosterTileState extends State<PosterTile> {
                         Positioned(
                           bottom: 8,
                           right: 8,
-                          child: Icon(statusIcon(status), size: 22, color: statusColor(status)),
+                          child: Icon(
+                            statusIcon(status),
+                            size: 22,
+                            color: statusColor(status),
+                          ),
                         ),
                       // Hover: a pill-sized dropdown at the bottom of the card.
                       if (showPill)
@@ -121,8 +150,10 @@ class _PosterTileState extends State<PosterTile> {
                                 status: status,
                                 compact: true,
                                 onSelected: widget.onSetStatus,
-                                onOpened: () => setState(() => _menuOpen = true),
-                                onClosed: () => setState(() => _menuOpen = false),
+                                onOpened: () =>
+                                    setState(() => _menuOpen = true),
+                                onClosed: () =>
+                                    setState(() => _menuOpen = false),
                               ),
                             ),
                           ),
@@ -134,7 +165,9 @@ class _PosterTileState extends State<PosterTile> {
             ),
             const SizedBox(height: 8),
             Text(
-              group.kind == MediaKind.episode ? '${group.items.length} episodes' : (group.year?.toString() ?? ''),
+              group.kind == MediaKind.episode
+                  ? '${group.items.length} episodes'
+                  : (group.year?.toString() ?? ''),
               style: const TextStyle(fontSize: 12, color: Palette.muted),
             ),
           ],

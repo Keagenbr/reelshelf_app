@@ -42,9 +42,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _section(String text) => Padding(
-        padding: const EdgeInsets.only(top: 20, bottom: 8),
-        child: Text(text, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Palette.muted)),
-      );
+    padding: const EdgeInsets.only(top: 20, bottom: 8),
+    child: Text(
+      text,
+      style: const TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+        color: Palette.muted,
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -54,16 +61,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
-        const Text('Settings', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700)),
+        const Text(
+          'Settings',
+          style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700),
+        ),
 
         // First-time steps in one place: server, TMDB key, folders, permissions, VLC.
         Card(
           child: ListTile(
             leading: const Icon(Icons.checklist_rounded, color: Palette.amber),
             title: const Text('Setup checklist'),
-            subtitle: const Text('API key, folders, permissions and the player'),
+            subtitle: const Text(
+              'API key, folders, permissions and the player',
+            ),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SetupScreen())),
+            onTap: () => Navigator.of(
+              context,
+            ).push(MaterialPageRoute(builder: (_) => const SetupScreen())),
           ),
         ),
 
@@ -72,9 +86,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: ListTile(
             leading: const Icon(Icons.person_outline),
             title: Text('Profile and link sources'),
-            subtitle: Text('Signed in as ${context.watch<AuthState>().username}'),
+            subtitle: Text(
+              'Signed in as ${context.watch<AuthState>().username}',
+            ),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ProfileScreen())),
+            onTap: () => Navigator.of(
+              context,
+            ).push(MaterialPageRoute(builder: (_) => const ProfileScreen())),
           ),
         ),
 
@@ -85,10 +103,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: ListTile(
               leading: const Icon(Icons.download_rounded),
               title: const Text('Wi-Fi only, speed limits, folder'),
-              subtitle: Text(s.dlWifiOnly ? 'Wi-Fi only is on' : 'Wi-Fi only is off'),
+              subtitle: Text(
+                s.dlWifiOnly ? 'Wi-Fi only is on' : 'Wi-Fi only is off',
+              ),
               trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.of(context)
-                  .push(MaterialPageRoute(builder: (_) => const DownloadSettingsScreen())),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const DownloadSettingsScreen(),
+                ),
+              ),
             ),
           ),
         ],
@@ -108,7 +131,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ListTile(
                 leading: const Icon(Icons.add, color: Palette.amber),
-                title: const Text('Add folder', style: TextStyle(color: Palette.amber, fontWeight: FontWeight.w600)),
+                title: const Text(
+                  'Add folder',
+                  style: TextStyle(
+                    color: Palette.amber,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
                 onTap: () async {
                   // Opens the system folder picker.
                   final path = await FilePicker.platform.getDirectoryPath();
@@ -136,31 +165,47 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               SwitchListTile(
                 title: const Text('Offline mode'),
-                subtitle: const Text('Cached details only, filename match on device'),
+                subtitle: const Text(
+                  'Cached details only, filename match on device',
+                ),
                 value: s.offlineMode,
                 onChanged: (v) => app.updateSettings((x) => x.offlineMode = v),
               ),
               ListTile(
                 title: const Text('Refresh all posters'),
-                subtitle: Text(app.postersRefreshing
-                    ? 'Updating ${app.postersDone} of ${app.postersTotal}...'
-                    : 'Download the current poster for every title. Posters you picked yourself stay.'),
+                subtitle: Text(
+                  app.postersRefreshing
+                      ? 'Updating ${app.postersDone} of ${app.postersTotal}...'
+                      : 'Download the current poster for every title. Posters you picked yourself stay.',
+                ),
                 trailing: app.postersRefreshing
-                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
                     : const Icon(Icons.refresh),
                 onTap: app.postersRefreshing ? null : app.refreshAllPosters,
               ),
               ListTile(
                 title: const Text('Refresh cached data'),
-                subtitle: Text(app.cacheRefreshing
-                    ? 'Looking up ${app.cacheDone} of ${app.cacheTotal}...'
-                    : app.cacheRefreshMessage ??
-                        'Forget all saved TMDB answers, look up unmatched titles again and update every poster. '
-                            'Matches you confirmed or typed stay.'),
+                subtitle: Text(
+                  app.cacheRefreshing
+                      ? 'Looking up ${app.cacheDone} of ${app.cacheTotal}...'
+                      : app.cacheRefreshMessage ??
+                            'Forget all saved TMDB answers, look up unmatched titles again and update every poster. '
+                                'Matches you confirmed or typed stay.',
+                ),
                 trailing: app.cacheRefreshing
-                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
                     : const Icon(Icons.cleaning_services_outlined),
-                onTap: (app.cacheRefreshing || app.postersRefreshing) ? null : app.refreshCachedData,
+                onTap: (app.cacheRefreshing || app.postersRefreshing)
+                    ? null
+                    : app.refreshCachedData,
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
@@ -189,8 +234,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 RadioListTile<String>(
                   value: 'vlc',
                   title: const Text('Use VLC'),
-                  subtitle: Text(_vlcFound ? 'VLC detected on this device' : 'VLC not found, you will be asked',
-                      style: TextStyle(color: _vlcFound ? Palette.teal : Palette.amber)),
+                  subtitle: Text(
+                    _vlcFound
+                        ? 'VLC detected on this device'
+                        : 'VLC not found, you will be asked',
+                    style: TextStyle(
+                      color: _vlcFound ? Palette.teal : Palette.amber,
+                    ),
+                  ),
                 ),
                 const RadioListTile<String>(
                   value: 'ask',

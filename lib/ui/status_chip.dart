@@ -14,10 +14,22 @@ class BadgeStyle {
   final String label;
 
   static BadgeStyle of(TitleBadge b) => switch (b) {
-        TitleBadge.want => const BadgeStyle(AppIcons.bookmark, Palette.amber, 'Want to download'),
-        TitleBadge.downloading => const BadgeStyle(AppIcons.download, Palette.teal, 'Downloading'),
-        TitleBadge.downloaded => const BadgeStyle(AppIcons.watched, Color(0xFF7BD88F), 'Downloaded'),
-      };
+    TitleBadge.want => const BadgeStyle(
+      AppIcons.bookmark,
+      Palette.amber,
+      'Want to download',
+    ),
+    TitleBadge.downloading => const BadgeStyle(
+      AppIcons.download,
+      Palette.teal,
+      'Downloading',
+    ),
+    TitleBadge.downloaded => const BadgeStyle(
+      AppIcons.watched,
+      Color(0xFF7BD88F),
+      'Downloaded',
+    ),
+  };
 }
 
 class TitleStatusChip extends StatelessWidget {
@@ -38,7 +50,14 @@ class TitleStatusChip extends StatelessWidget {
         children: [
           Icon(s.icon, size: 16, color: s.color),
           const SizedBox(width: 6),
-          Text(s.label, style: TextStyle(color: s.color, fontSize: 12, fontWeight: FontWeight.w600)),
+          Text(
+            s.label,
+            style: TextStyle(
+              color: s.color,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
         ],
       ),
     );

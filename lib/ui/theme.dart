@@ -24,10 +24,17 @@ ThemeData buildTheme() {
       surface: Palette.surface,
       onSurface: Palette.text,
     ),
-    textTheme: base.textTheme.apply(bodyColor: Palette.text, displayColor: Palette.text),
+    textTheme: base.textTheme.apply(
+      bodyColor: Palette.text,
+      displayColor: Palette.text,
+    ),
     appBarTheme: const AppBarTheme(backgroundColor: Palette.bg, elevation: 0),
-    filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(shape: const StadiumBorder())),
-    outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(shape: const StadiumBorder())),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(shape: const StadiumBorder()),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(shape: const StadiumBorder()),
+    ),
     cardTheme: CardThemeData(
       elevation: 0,
       color: Palette.surface,
@@ -36,16 +43,24 @@ ThemeData buildTheme() {
         side: const BorderSide(color: Palette.border),
       ),
     ),
-    navigationBarTheme: const NavigationBarThemeData(backgroundColor: Palette.bg),
-    navigationRailTheme: const NavigationRailThemeData(backgroundColor: Color(0xFF14171D)),
+    navigationBarTheme: const NavigationBarThemeData(
+      backgroundColor: Palette.bg,
+    ),
+    navigationRailTheme: const NavigationRailThemeData(
+      backgroundColor: Color(0xFF14171D),
+    ),
   );
 }
 
 /// A stable dark tint for titles that have no poster yet.
 Color tintFor(String title) {
   const tints = [
-    Color(0xFF5A4A1F), Color(0xFF1F4D4A), Color(0xFF2B3A67),
-    Color(0xFF5B2A3A), Color(0xFF3D2B5E), Color(0xFF4A2F1F),
+    Color(0xFF5A4A1F),
+    Color(0xFF1F4D4A),
+    Color(0xFF2B3A67),
+    Color(0xFF5B2A3A),
+    Color(0xFF3D2B5E),
+    Color(0xFF4A2F1F),
   ];
   return tints[title.hashCode.abs() % tints.length];
 }

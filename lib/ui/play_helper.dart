@@ -27,7 +27,9 @@ Future<void> playItem(BuildContext context, LibraryItem item) async {
 
   // VLC failed: let the user pick another player instead of giving up.
   if (error != null && choice == 'vlc' && context.mounted) {
-    messenger.showSnackBar(SnackBar(content: Text('$error Choose another player.')));
+    messenger.showSnackBar(
+      SnackBar(content: Text('$error Choose another player.')),
+    );
     final picked = await _askWhichPlayer(context);
     if (picked != null) error = await PlayerLauncher.play(item.path, picked);
   }
@@ -41,18 +43,27 @@ Future<String?> _askWhichPlayer(BuildContext context) async {
     builder: (ctx) => SimpleDialog(
       title: const Text('Open with'),
       children: [
-        SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'vlc'), child: const Text('VLC')),
         SimpleDialogOption(
-            onPressed: () => Navigator.pop(ctx, 'system'), child: const Text('System default player')),
+          onPressed: () => Navigator.pop(ctx, 'vlc'),
+          child: const Text('VLC'),
+        ),
+        SimpleDialogOption(
+          onPressed: () => Navigator.pop(ctx, 'system'),
+          child: const Text('System default player'),
+        ),
         if (Platform.isWindows || Platform.isLinux)
           SimpleDialogOption(
-              onPressed: () => Navigator.pop(ctx, 'browse'), child: const Text('Choose a program...')),
+            onPressed: () => Navigator.pop(ctx, 'browse'),
+            child: const Text('Choose a program...'),
+          ),
       ],
     ),
   );
   if (choice != 'browse') return choice;
   // Desktop only: let the user pick any player executable.
-  final result = await FilePicker.platform.pickFiles(dialogTitle: 'Choose a video player');
+  final result = await FilePicker.platform.pickFiles(
+    dialogTitle: 'Choose a video player',
+  );
   final path = result?.files.single.path;
   return path == null ? null : 'custom:$path';
 }

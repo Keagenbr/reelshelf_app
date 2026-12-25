@@ -43,15 +43,25 @@ class ApiClient {
     if (url.isEmpty) throw ApiException('Enter the server address');
     if (!url.contains('://')) url = 'https://$url';
     final uri = Uri.tryParse(url);
-    if (uri == null || uri.host.isEmpty) throw ApiException('That server address is not valid');
-    final local = const {'localhost', '127.0.0.1', '10.0.2.2'}.contains(uri.host);
+    if (uri == null || uri.host.isEmpty)
+      throw ApiException('That server address is not valid');
+    final local = const {
+      'localhost',
+      '127.0.0.1',
+      '10.0.2.2',
+    }.contains(uri.host);
     if (uri.scheme != 'https' && !(uri.scheme == 'http' && local)) {
       throw ApiException('The server address must start with https://');
     }
     return url.replaceAll(RegExp(r'/+$'), '');
   }
 
-  Future<Map<String, dynamic>> _send(String method, String path, {Object? body, bool auth = true}) async {
+  Future<Map<String, dynamic>> _send(
+    String method,
+    String path, {
+    Object? body,
+    bool auth = true,
+  }) async {
     final uri = Uri.parse('$baseUrl$path');
     final headers = {
       'Content-Type': 'application/json',
@@ -61,9 +71,13 @@ class ApiClient {
     try {
       final request = http.Request(method, uri)..headers.addAll(headers);
       if (body != null) request.body = jsonEncode(body);
-      res = await http.Response.fromStream(await request.send().timeout(const Duration(seconds: 20)));
+      res = await http.Response.fromStream(
+        await request.send().timeout(const Duration(seconds: 20)),
+      );
     } catch (_) {
-      throw ApiException('Cannot reach the server. Check the address and your connection.');
+      throw ApiException(
+        'Cannot reach the server. Check the address and your connection.',
+      );
     }
     Map<String, dynamic> data = {};
     try {
@@ -73,38 +87,77 @@ class ApiClient {
     }
     if (res.statusCode == 401 && auth) onUnauthorized?.call();
     if (res.statusCode >= 400) {
-      throw ApiException((data['error'] as String?) ?? 'Server error (${res.statusCode})', status: res.statusCode);
+      throw ApiException(
+        (data['error'] as String?) ?? 'Server error (${res.statusCode})',
+        status: res.statusCode,
+      );
     }
     return data;
   }
 
   // ---- Accounts ----
 
-  Future<Map<String, dynamic>> signup(String username, String password, String inviteCode, String device) =>
-      _send('POST', '/auth/signup',
-          auth: false,
-          body: {'username': username, 'password': password, 'inviteCode': inviteCode, 'device': device});
+  Future<Map<String, dynamic>> signup(
+    String username,
+    String password,
+    String inviteCode,
+    String device,
+  ) => _send(
+    'POST',
+    '/auth/signup',
+    auth: false,
+    body: {
+      'username': username,
+      'password': password,
+      'inviteCode': inviteCode,
+      'device': device,
+    },
+  );
 
-  Future<Map<String, dynamic>> login(String username, String password, String device) =>
-      _send('POST', '/auth/login', auth: false, body: {'username': username, 'password': password, 'device': device});
+  Future<Map<String, dynamic>> login(
+    String username,
+    String password,
+    String device,
+  ) => _send(
+    'POST',
+    '/auth/login',
+    auth: false,
+    body: {'username': username, 'password': password, 'device': device},
+  );
 
   /// Change the password. Needs the current one. The server ends every other session and
   /// returns a fresh token for this device, which the caller must store.
-  Future<String> changePassword(String current, String next, String device) async {
-    final data = await _send('POST', '/auth/password',
-        body: {'currentPassword': current, 'newPassword': next, 'device': device});
+  Future<String> changePassword(
+    String current,
+    String next,
+    String device,
+  ) async {
+    final data = await _send(
+      'POST',
+      '/auth/password',
+      body: {'currentPassword': current, 'newPassword': next, 'device': device},
+    );
     return data['token'] as String;
   }
 
   /// Upload this computer's library list (replaces the previous upload from the same device).
-  Future<void> putLibrary({required String deviceId, required String deviceName, required List<Map<String, Object?>> items}) =>
-      _send('PUT', '/library', body: {'deviceId': deviceId, 'deviceName': deviceName, 'items': items});
-
+  Future<void> putLibrary({
+    required String deviceId,
+    required String deviceName,
+    required List<Map<String, Object?>> items,
+  }) => _send(
+    'PUT',
+    '/library',
+    body: {'deviceId': deviceId, 'deviceName': deviceName, 'items': items},
+  );
 
   /// The libraries other devices uploaded (for example the computer's), as raw rows.
   Future<List<Map<String, dynamic>>> deviceLibraries() async {
     final data = await _send('GET', '/library');
-    return [for (final d in data['devices'] as List) Map<String, dynamic>.from(d as Map)];
+    return [
+      for (final d in data['devices'] as List)
+        Map<String, dynamic>.from(d as Map),
+    ];
   }
 
   Future<void> logout() async {
@@ -117,7 +170,11 @@ class ApiClient {
 
   /// Admin only. Returns a single-use invite code.
   Future<String> createInvite({bool makeAdmin = false}) async {
-    final data = await _send('POST', '/admin/invites', body: {'days': 7, 'makeAdmin': makeAdmin});
+    final data = await _send(
+      'POST',
+      '/admin/invites',
+      body: {'days': 7, 'makeAdmin': makeAdmin},
+    );
     return data['code'] as String;
   }
 
@@ -128,12 +185,29 @@ class ApiClient {
     List<WishlistEntry> wishlist = const [],
     List<WatchedFlag> watched = const [],
   }) async {
-    final data = await _send('POST', '/sync', body: {
-      if (profile != null)
-        'profile': {'data': profile.dataJson(), 'shareSources': profile.shareSources, 'updatedAt': profile.updatedAt},
-      'wishlist': wishlist.map((w) => w.toApi()).toList(),
-      'watched': watched.map((w) => {'key': w.key, 'watched': w.watched, 'status': w.status, 'updatedAt': w.updatedAt}).toList(),
-    });
+    final data = await _send(
+      'POST',
+      '/sync',
+      body: {
+        if (profile != null)
+          'profile': {
+            'data': profile.dataJson(),
+            'shareSources': profile.shareSources,
+            'updatedAt': profile.updatedAt,
+          },
+        'wishlist': wishlist.map((w) => w.toApi()).toList(),
+        'watched': watched
+            .map(
+              (w) => {
+                'key': w.key,
+                'watched': w.watched,
+                'status': w.status,
+                'updatedAt': w.updatedAt,
+              },
+            )
+            .toList(),
+      },
+    );
     final p = data['profile'] as Map<String, dynamic>;
     return SyncResult(
       UserProfile.fromData(
@@ -141,10 +215,18 @@ class ApiClient {
         shareSources: p['shareSources'] == true,
         updatedAt: p['updatedAt'] as int,
       ),
-      (data['wishlist'] as List).map((e) => WishlistEntry.fromApi(e as Map<String, dynamic>)).toList(),
+      (data['wishlist'] as List)
+          .map((e) => WishlistEntry.fromApi(e as Map<String, dynamic>))
+          .toList(),
       (data['watched'] as List)
-          .map((e) => WatchedFlag(e['key'] as String, e['watched'] == true, e['updatedAt'] as int,
-              status: e['status'] is int ? e['status'] as int : null))
+          .map(
+            (e) => WatchedFlag(
+              e['key'] as String,
+              e['watched'] == true,
+              e['updatedAt'] as int,
+              status: e['status'] is int ? e['status'] as int : null,
+            ),
+          )
           .toList(),
     );
   }
@@ -153,13 +235,21 @@ class ApiClient {
 
   /// The link sources a friend chose to share. Throws a 404 ApiException when they are not sharing.
   Future<List<LinkSource>> friendSources(String username) async {
-    final data = await _send('GET', '/users/${Uri.encodeComponent(username.trim())}/sources');
-    return (data['sources'] as List).map((e) => LinkSource.fromJson(e as Map<String, dynamic>)).toList();
+    final data = await _send(
+      'GET',
+      '/users/${Uri.encodeComponent(username.trim())}/sources',
+    );
+    return (data['sources'] as List)
+        .map((e) => LinkSource.fromJson(e as Map<String, dynamic>))
+        .toList();
   }
 
   /// A friend's library (titles only). Throws a 404 ApiException when they are not sharing.
   Future<List<FriendTitle>> friendLibrary(String username) async {
-    final data = await _send('GET', '/users/${Uri.encodeComponent(username.trim())}/library');
+    final data = await _send(
+      'GET',
+      '/users/${Uri.encodeComponent(username.trim())}/library',
+    );
     return [
       for (final e in data['items'] as List)
         FriendTitle(
@@ -167,14 +257,19 @@ class ApiClient {
           year: e['year'] as int?,
           isTv: e['isTv'] == true,
           count: (e['count'] as int?) ?? 1,
-        )
+        ),
     ];
   }
 }
 
 /// One title in a friend's library.
 class FriendTitle {
-  const FriendTitle({required this.title, this.year, required this.isTv, required this.count});
+  const FriendTitle({
+    required this.title,
+    this.year,
+    required this.isTv,
+    required this.count,
+  });
   final String title;
   final int? year;
   final bool isTv;
@@ -183,7 +278,14 @@ class FriendTitle {
 
 /// A title that lives on another of your devices (view only here).
 class RemoteTitle {
-  const RemoteTitle({required this.title, this.year, required this.isTv, required this.anime, required this.count, required this.device});
+  const RemoteTitle({
+    required this.title,
+    this.year,
+    required this.isTv,
+    required this.anime,
+    required this.count,
+    required this.device,
+  });
   final String title;
   final int? year;
   final bool isTv;

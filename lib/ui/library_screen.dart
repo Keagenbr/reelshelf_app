@@ -39,7 +39,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   void _open(TitleGroup g) {
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => DetailsScreen(groupKey: g.key)));
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => DetailsScreen(groupKey: g.key)));
   }
 
   @override
@@ -61,7 +63,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
         entries.add(g);
       } else if (done.add(c.id)) {
         // Oldest film first inside the series.
-        final members = byCol[c.id]!..sort((a, b) => (a.year ?? 9999).compareTo(b.year ?? 9999));
+        final members = byCol[c.id]!
+          ..sort((a, b) => (a.year ?? 9999).compareTo(b.year ?? 9999));
         entries.add(SeriesEntry(c, members));
       }
     }
@@ -73,7 +76,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             (_filter == 'movie' && !t.isTv) ||
             (_filter == 'series' && t.isTv) ||
             (_filter == 'anime' && t.anime))
-          t
+          t,
     ];
 
     return CustomScrollView(
@@ -88,9 +91,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Library', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700)),
-                      Text('${app.groups.length} titles · ${app.lastScanLabel}${app.settings.offlineMode ? ' · Offline mode' : ''}',
-                          style: const TextStyle(color: Palette.muted, fontSize: 13)),
+                      const Text(
+                        'Library',
+                        style: TextStyle(
+                          fontSize: 30,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(
+                        '${app.groups.length} titles · ${app.lastScanLabel}${app.settings.offlineMode ? ' · Offline mode' : ''}',
+                        style: const TextStyle(
+                          color: Palette.muted,
+                          fontSize: 13,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -100,7 +114,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   onPressed: () => openFriendLibrary(context),
                 ),
                 if (app.scanning)
-                  const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
+                  const SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
                 else
                   IconButton(
                     tooltip: 'Scan folders now',
@@ -153,7 +171,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       final msg = await app.refreshAnime();
                       messenger.showSnackBar(SnackBar(content: Text(msg)));
                     } catch (e) {
-                      messenger.showSnackBar(SnackBar(content: Text('Refresh failed: ${'$e'.replaceFirst('Exception: ', '')}')));
+                      messenger.showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            'Refresh failed: ${'$e'.replaceFirst('Exception: ', '')}',
+                          ),
+                        ),
+                      );
                     }
                   },
                 ),
@@ -165,7 +189,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
           const SliverToBoxAdapter(
             child: Padding(
               padding: EdgeInsets.fromLTRB(20, 12, 20, 8),
-              child: Text('Up next', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+              child: Text(
+                'Up next',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+              ),
             ),
           ),
           SliverToBoxAdapter(
@@ -180,7 +207,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       padding: const EdgeInsets.only(right: 12),
                       child: ActionChip(
                         avatar: const Icon(Icons.play_arrow_rounded),
-                        label: Text('${g.title} · S${g.nextUnwatched?.season} E${g.nextUnwatched?.episode}'),
+                        label: Text(
+                          '${g.title} · S${g.nextUnwatched?.season} E${g.nextUnwatched?.episode}',
+                        ),
                         onPressed: () => _open(g),
                       ),
                     ),
@@ -215,20 +244,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 crossAxisSpacing: 12,
                 childAspectRatio: 0.52,
               ),
-              delegate: SliverChildBuilderDelegate(
-                (context, i) {
-                  final e = entries[i];
-                  if (e is SeriesEntry) return SeriesTile(entry: e);
-                  final g = e as TitleGroup;
-                  return PosterTile(
-                    group: g,
-                    onTap: () => _open(g),
-                    // Hover menu: mark the whole title (every episode of a series) watched or unwatched.
-                    onSetStatus: (s) => app.setGroupStatus(g, s),
-                  );
-                },
-                childCount: entries.length,
-              ),
+              delegate: SliverChildBuilderDelegate((context, i) {
+                final e = entries[i];
+                if (e is SeriesEntry) return SeriesTile(entry: e);
+                final g = e as TitleGroup;
+                return PosterTile(
+                  group: g,
+                  onTap: () => _open(g),
+                  // Hover menu: mark the whole title (every episode of a series) watched or unwatched.
+                  onSetStatus: (s) => app.setGroupStatus(g, s),
+                );
+              }, childCount: entries.length),
             ),
           ),
         // Titles that live on your other devices (for example the computer): shown here, view only.
@@ -236,21 +262,23 @@ class _LibraryScreenState extends State<LibraryScreen> {
           const SliverToBoxAdapter(
             child: Padding(
               padding: EdgeInsets.fromLTRB(20, 8, 20, 4),
-              child: Text('On your other devices (view only)', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+              child: Text(
+                'On your other devices (view only)',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+              ),
             ),
           ),
           SliverList(
-            delegate: SliverChildBuilderDelegate(
-              (context, n) {
-                final t = remote[n];
-                return ListTile(
-                  leading: Icon(t.isTv ? Icons.tv_rounded : Icons.movie_rounded),
-                  title: Text(t.title),
-                  subtitle: Text('${t.isTv ? '${t.count} episode${t.count == 1 ? '' : 's'}' : (t.year ?? '')} · ${t.device}'),
-                );
-              },
-              childCount: remote.length,
-            ),
+            delegate: SliverChildBuilderDelegate((context, n) {
+              final t = remote[n];
+              return ListTile(
+                leading: Icon(t.isTv ? Icons.tv_rounded : Icons.movie_rounded),
+                title: Text(t.title),
+                subtitle: Text(
+                  '${t.isTv ? '${t.count} episode${t.count == 1 ? '' : 's'}' : (t.year ?? '')} · ${t.device}',
+                ),
+              );
+            }, childCount: remote.length),
           ),
         ],
       ],

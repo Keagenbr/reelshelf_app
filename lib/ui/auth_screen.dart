@@ -50,7 +50,12 @@ class _AuthScreenState extends State<AuthScreen> {
     });
     try {
       if (_signUp) {
-        await auth.signUp(_server.text, _user.text, _password.text, _invite.text);
+        await auth.signUp(
+          _server.text,
+          _user.text,
+          _password.text,
+          _invite.text,
+        );
       } else {
         await auth.signIn(_server.text, _user.text, _password.text);
       }
@@ -75,10 +80,18 @@ class _AuthScreenState extends State<AuthScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Text('Reelshelf', style: TextStyle(fontSize: 34, fontWeight: FontWeight.w700)),
+                    const Text(
+                      'Reelshelf',
+                      style: TextStyle(
+                        fontSize: 34,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                     const SizedBox(height: 4),
                     Text(
-                      _signUp ? 'Create your account' : 'Sign in to your private server',
+                      _signUp
+                          ? 'Create your account'
+                          : 'Sign in to your private server',
                       style: const TextStyle(color: Palette.muted),
                     ),
                     const SizedBox(height: 24),
@@ -97,22 +110,36 @@ class _AuthScreenState extends State<AuthScreen> {
                       controller: _user,
                       autocorrect: false,
                       autofillHints: const [AutofillHints.username],
-                      decoration: const InputDecoration(labelText: 'Username', border: OutlineInputBorder()),
+                      decoration: const InputDecoration(
+                        labelText: 'Username',
+                        border: OutlineInputBorder(),
+                      ),
                     ),
                     const SizedBox(height: 12),
                     TextField(
                       controller: _password,
                       obscureText: _hidePassword,
-                      autofillHints: [_signUp ? AutofillHints.newPassword : AutofillHints.password],
+                      autofillHints: [
+                        _signUp
+                            ? AutofillHints.newPassword
+                            : AutofillHints.password,
+                      ],
                       onSubmitted: (_) => _busy ? null : _submit(),
                       decoration: InputDecoration(
                         labelText: 'Password',
                         helperText: _signUp ? 'At least 12 characters' : null,
                         border: const OutlineInputBorder(),
                         suffixIcon: IconButton(
-                          tooltip: _hidePassword ? 'Show password' : 'Hide password',
-                          icon: Icon(_hidePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                          onPressed: () => setState(() => _hidePassword = !_hidePassword),
+                          tooltip: _hidePassword
+                              ? 'Show password'
+                              : 'Hide password',
+                          icon: Icon(
+                            _hidePassword
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                          ),
+                          onPressed: () =>
+                              setState(() => _hidePassword = !_hidePassword),
                         ),
                       ),
                     ),
@@ -131,14 +158,25 @@ class _AuthScreenState extends State<AuthScreen> {
                     ],
                     if (_error != null) ...[
                       const SizedBox(height: 12),
-                      Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                      Text(
+                        _error!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
                     ],
                     const SizedBox(height: 20),
                     FilledButton(
-                      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(52),
+                      ),
                       onPressed: _busy ? null : _submit,
                       child: _busy
-                          ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
+                          ? const SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
                           : Text(_signUp ? 'Create account' : 'Sign in'),
                     ),
                     const SizedBox(height: 8),
@@ -146,10 +184,14 @@ class _AuthScreenState extends State<AuthScreen> {
                       onPressed: _busy
                           ? null
                           : () => setState(() {
-                                _signUp = !_signUp;
-                                _error = null;
-                              }),
-                      child: Text(_signUp ? 'I already have an account' : 'I have an invite code'),
+                              _signUp = !_signUp;
+                              _error = null;
+                            }),
+                      child: Text(
+                        _signUp
+                            ? 'I already have an account'
+                            : 'I have an invite code',
+                      ),
                     ),
                   ],
                 ),

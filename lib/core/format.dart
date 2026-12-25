@@ -11,7 +11,9 @@ String formatBytes(num bytes) {
     unit++;
   }
   // Whole bytes and large numbers need no decimals; the rest get one.
-  final text = (unit == 0 || value >= 100) ? value.toStringAsFixed(0) : value.toStringAsFixed(1);
+  final text = (unit == 0 || value >= 100)
+      ? value.toStringAsFixed(0)
+      : value.toStringAsFixed(1);
   return '$text ${units[unit]}';
 }
 

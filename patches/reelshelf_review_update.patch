@@ -1,0 +1,217 @@
+diff --git a/pubspec.yaml b/pubspec.yaml
+index 0000000..0000000 100644
+--- a/pubspec.yaml
++++ b/pubspec.yaml
+@@ -23,6 +23,7 @@ dependencies:
+   file_picker: ^8.0.0            # folder picker and "choose player" picker
+   shared_preferences: ^2.2.3     # small settings (folders, API key, toggles)
+   flutter_secure_storage: ^9.2.2 # keeps the login token in the system keychain
++  package_info_plus: ^10.2.2     # installed app version for update checks
+   url_launcher: ^6.3.0           # opens link sources in the browser
+   connectivity_plus: ^6.0.3      # tells Wi-Fi from mobile data for the Wi-Fi-only rule
+   app_links: ^6.3.0              # receives magnet links opened from other apps
+diff --git a/lib/services/anilist_service.dart b/lib/services/anilist_service.dart
+index 0000000..0000000 100644
+--- a/lib/services/anilist_service.dart
++++ b/lib/services/anilist_service.dart
+@@ -150,6 +150,9 @@ class AniSyncResult {
+-  AniSyncResult(this.pulled, this.pushed, this.unmatched, this.truncated);
++  AniSyncResult(this.pulled, this.pushed, this.unmatched, this.truncated,
++      {this.localUnits = 0, this.matchedEntries = 0});
+   final int pulled;
+   final int pushed;
+   final List<String> unmatched;
+   final bool truncated;
++  final int localUnits;
++  final int matchedEntries;
+ }
+@@ -209,5 +211,6 @@ Future<AniSyncResult> runAniListSync({
+   var pulled = 0, pushed = 0, searches = 0;
++  var matchedEntries = 0;
+   var truncated = false;
+   final unmatched = <String>[];
+
+   for (final u in units) {
+@@ -218,3 +221,4 @@ Future<AniSyncResult> runAniListSync({
+     var media = _pickMedia(u, listed);
+     final entry = media == null ? null : byMedia[media['id']];
++    if (entry != null) matchedEntries++;
+     final rows = [for (final e in u.eps) (key: e.key, ep: e.ep, cur: watched[e.key] ?? const AniStatus(0, 0))];
+@@ -286,4 +290,5 @@ Future<AniSyncResult> runAniListSync({
+   }
+   if (writes.isNotEmpty) await writeWatched(writes);
+-  return AniSyncResult(pulled, pushed, unmatched.take(15).toList(), truncated);
++  return AniSyncResult(pulled, pushed, unmatched.take(15).toList(), truncated,
++      localUnits: units.length, matchedEntries: matchedEntries);
+ }
+diff --git a/lib/state/app_state.dart b/lib/state/app_state.dart
+index 0000000..0000000 100644
+--- a/lib/state/app_state.dart
++++ b/lib/state/app_state.dart
+@@ -62,14 +62,14 @@ class AppState extends ChangeNotifier {
+-  /// Pulls anime watch status from a public AniList profile (read only; nothing is written to AniList).
++  /// Pulls matching AniList statuses into this device's local library.
++  /// Do not gate matching on TMDB's anime classification: it can be missing or incorrect.
+   Future<AniSyncResult> syncAniList(String token, int aniUserId) async {
+     final files = [
+       for (final g in groups)
+-        if (g.isAnime)
+-          for (final i in g.items)
+-            AniLocalFile(
+-              title: i.title,
+-              year: i.year,
+-              season: i.kind == MediaKind.episode ? (i.season ?? 1) : null,
+-              episode: i.episode,
+-              watchKey: watchKey(i),
+-            ),
++        for (final i in g.items)
++          AniLocalFile(
++            title: i.title,
++            year: i.year,
++            season: i.kind == MediaKind.episode ? (i.season ?? 1) : null,
++            episode: i.episode,
++            watchKey: watchKey(i),
++          ),
+     ];
+diff --git a/lib/ui/profile_screen.dart b/lib/ui/profile_screen.dart
+index 0000000..0000000 100644
+--- a/lib/ui/profile_screen.dart
++++ b/lib/ui/profile_screen.dart
+@@ -360,3 +360,10 @@ class _AniListCardState extends State<_AniListCard> {
+       final r = await context.read<AppState>().syncAniList('', _userId!);
+       if (!mounted) return;
+-      setState(() => _message = 'Updated ${r.pulled} watch status${r.pulled == 1 ? '' : 'es'}${r.unmatched.isNotEmpty ? ', ${r.unmatched.length} not found on AniList' : ''}.');
++      final summary = 'Checked ${r.localUnits} local title groups; '
++          'matched ${r.matchedEntries} AniList entries and updated '
++          '${r.pulled} local watch status${r.pulled == 1 ? '' : 'es'}.';
++      final unmatched = r.unmatched.isEmpty
++          ? ''
++          : ' Unmatched examples: ${r.unmatched.take(5).join(', ')}.';
++      final limit = r.truncated ? ' AniList request limits were reached; try again later.' : '';
++      setState(() => _message = '$summary$unmatched$limit');
+diff --git a/lib/ui/library_screen.dart b/lib/ui/library_screen.dart
+index 0000000..0000000 100644
+--- a/lib/ui/library_screen.dart
++++ b/lib/ui/library_screen.dart
+@@ -45,6 +45,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
+     final app = context.watch<AppState>();
+     final shown = app.groups.where(_matches).toList();
++    final upNext = app.upNext.where(_matches).toList();
+ 
+     // Films of the same movie series become ONE entry (a SeriesEntry); everything else stays a TitleGroup.
+     final byCol = <int, List<TitleGroup>>{};
+@@ -138,7 +139,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
+         ),
+         // "Up next": series you started but have not finished.
+-        if (app.upNext.isNotEmpty) ...[
++        if (upNext.isNotEmpty) ...[
+@@ -154,7 +155,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
+                 scrollDirection: Axis.horizontal,
+                 padding: const EdgeInsets.symmetric(horizontal: 20),
+                 children: [
+-                  for (final g in app.upNext)
++                  for (final g in upNext)
+                     Padding(
+                       padding: const EdgeInsets.only(right: 12),
+diff --git a/lib/ui/settings_screen.dart b/lib/ui/settings_screen.dart
+index 0000000..0000000 100644
+--- a/lib/ui/settings_screen.dart
++++ b/lib/ui/settings_screen.dart
+@@ -1,10 +1,12 @@
+ // Screen 5: folders, offline mode, TMDB key and the preferred player.
+
+ import 'package:file_picker/file_picker.dart';
+ import 'package:flutter/material.dart';
+ import 'package:provider/provider.dart';
++import 'package:url_launcher/url_launcher.dart';
+
+ import '../services/player_launcher.dart';
++import '../services/update_service.dart';
+ import '../state/download_manager.dart';
+ import '../state/app_state.dart';
+ import '../state/auth_state.dart';
+@@ -24,5 +27,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
+   final _keyController = TextEditingController();
+   bool _vlcFound = true;
++  bool _checkingUpdate = false;
++  String? _updateMessage;
++  UpdateInfo? _updateInfo;
+
+   @override
+   void initState() {
+@@ -35,6 +40,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
+     PlayerLauncher.vlcDetected().then((v) {
+       if (mounted) setState(() => _vlcFound = v);
+     });
++    _checkForUpdates();
+   }
+
+   @override
+@@ -48,3 +54,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
+     super.dispose();
+   }
+
++  Future<void> _checkForUpdates() async {
++    if (_checkingUpdate) return;
++    setState(() {
++      _checkingUpdate = true;
++      _updateMessage = 'Checking GitHub for the latest release...';
++    });
++    try {
++      final info = await UpdateService.check();
++      if (!mounted) return;
++      setState(() {
++        _updateInfo = info;
++        _updateMessage = info.available
++            ? 'Version ${info.latestVersion} is available (installed: ${info.currentVersion}).'
++            : 'You are up to date (${info.currentVersion}).';
++      });
++    } catch (e) {
++      if (!mounted) return;
++      setState(() => _updateMessage =
++          'Could not check for updates: ${e.toString().replaceFirst('Exception: ', '')}');
++    } finally {
++      if (mounted) setState(() => _checkingUpdate = false);
++    }
++  }
++
++  Future<void> _openUpdate() async {
++    final info = _updateInfo;
++    if (info == null) return;
++    final target = Uri.tryParse(info.downloadUrl ?? info.releaseUrl);
++    if (target == null || !target.hasScheme || target.scheme != 'https') return;
++    await launchUrl(target, mode: LaunchMode.externalApplication);
++  }
++
+@@ -94,3 +130,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
+         ),
+
++        _section('APP UPDATE'),
++        Card(
++          child: ListTile(
++            leading: Icon(
++              _updateInfo?.available == true
++                  ? Icons.system_update_alt
++                  : Icons.system_update,
++              color: _updateInfo?.available == true ? Palette.teal : null,
++            ),
++            title: const Text('Reelshelf update'),
++            subtitle: Text(_updateMessage ?? 'Update status has not been checked.'),
++            trailing: _checkingUpdate
++                ? const SizedBox(
++                    width: 20,
++                    height: 20,
++                    child: CircularProgressIndicator(strokeWidth: 2),
++                  )
++                : _updateInfo?.available == true
++                    ? const Icon(Icons.download)
++                    : IconButton(
++                        tooltip: 'Check again',
++                        onPressed: _checkForUpdates,
++                        icon: const Icon(Icons.refresh),
++                      ),
++            onTap: _updateInfo?.available == true ? _openUpdate : null,
++          ),
++        ),
++
+         _section('DETAILS AND POSTERS'),

@@ -23,10 +23,10 @@ class DownloadManager extends ChangeNotifier {
     required SettingsStore settings,
     required Future<void> Function() onFinished,
     TorrentEngine? engine,
-  })  : _db = db,
-        _settings = settings,
-        _onFinished = onFinished,
-        _engine = engine ?? createTorrentEngine();
+  }) : _db = db,
+       _settings = settings,
+       _onFinished = onFinished,
+       _engine = engine ?? createTorrentEngine();
 
   final AppDatabase _db;
   final SettingsStore _settings;
@@ -49,7 +49,8 @@ class DownloadManager extends ChangeNotifier {
   // When each record was last written to the database, so progress is saved every few seconds, not every tick.
   final Map<int, int> _lastSaved = {};
 
-  bool get networkAllowed => downloadsAllowed(wifiOnly: _settings.dlWifiOnly, metered: _metered);
+  bool get networkAllowed =>
+      downloadsAllowed(wifiOnly: _settings.dlWifiOnly, metered: _metered);
 
   // ---- Start-up ----
 
@@ -73,7 +74,9 @@ class DownloadManager extends ChangeNotifier {
       applyLimits();
       // The engine forgets everything when the app closes, so add unfinished downloads again.
       // It checks the files already on disk and carries on where it stopped.
-      for (final r in records.where((r) => r.active && r.status != DownloadStatus.paused)) {
+      for (final r in records.where(
+        (r) => r.active && r.status != DownloadStatus.paused,
+      )) {
         await _attach(r);
       }
     } catch (e) {
@@ -102,7 +105,10 @@ class DownloadManager extends ChangeNotifier {
   Future<String> defaultFolder() async {
     if (_settings.dlFolder.isNotEmpty) return _settings.dlFolder;
     final downloads = await getDownloadsDirectory();
-    return p.join((downloads ?? await getApplicationDocumentsDirectory()).path, 'Reelshelf');
+    return p.join(
+      (downloads ?? await getApplicationDocumentsDirectory()).path,
+      'Reelshelf',
+    );
   }
 
   // ---- Lookups for the UI ----
@@ -117,8 +123,12 @@ class DownloadManager extends ChangeNotifier {
 
   /// True while a download for this title is running, waiting, or still being shared.
   /// Renaming its files then would break the engine's link to them. [normalizedTitle] comes from normalizeTitle().
-  bool busyWith(String normalizedTitle, String Function(String) normalize) => records.any(
-      (r) => normalize(r.title) == normalizedTitle && (r.active || r.engineId != null));
+  bool busyWith(String normalizedTitle, String Function(String) normalize) =>
+      records.any(
+        (r) =>
+            normalize(r.title) == normalizedTitle &&
+            (r.active || r.engineId != null),
+      );
 
   // ---- Actions ----
 
@@ -130,12 +140,14 @@ class DownloadManager extends ChangeNotifier {
     required String magnet,
     String? folder,
   }) async {
-    if (!supported) throw StateError('Downloads are not available on this platform.');
+    if (!supported)
+      throw StateError('Downloads are not available on this platform.');
     if (engineError != null) throw StateError(engineError!);
 
     final hash = magnetInfoHash(magnet);
     for (final r in records) {
-      if (r.active && hash != null && magnetInfoHash(r.magnet) == hash) return r;
+      if (r.active && hash != null && magnetInfoHash(r.magnet) == hash)
+        return r;
     }
 
     final savePath = folder ?? await defaultFolder();
@@ -170,7 +182,9 @@ class DownloadManager extends ChangeNotifier {
       r.status = DownloadStatus.waitingForWifi;
     } else if (r.engineId != null) {
       _engine.resume(r.engineId!);
-      r.status = r.totalBytes > 0 ? DownloadStatus.downloading : DownloadStatus.fetchingInfo;
+      r.status = r.totalBytes > 0
+          ? DownloadStatus.downloading
+          : DownloadStatus.fetchingInfo;
     } else {
       await _attach(r);
       return;
@@ -180,7 +194,8 @@ class DownloadManager extends ChangeNotifier {
 
   /// Stops a download and removes its record. Files already written stay unless [deleteFiles] is true.
   Future<void> cancel(DownloadRecord r, {bool deleteFiles = false}) async {
-    if (r.engineId != null) _engine.remove(r.engineId!, deleteFiles: deleteFiles);
+    if (r.engineId != null)
+      _engine.remove(r.engineId!, deleteFiles: deleteFiles);
     r.engineId = null;
     if (r.id != null) await _db.deleteDownload(r.id!);
     _lastSaved.remove(r.id);
@@ -222,7 +237,9 @@ class DownloadManager extends ChangeNotifier {
       } else if (allowed && r.status == DownloadStatus.waitingForWifi) {
         if (r.engineId != null) {
           _engine.resume(r.engineId!);
-          r.status = r.totalBytes > 0 ? DownloadStatus.downloading : DownloadStatus.fetchingInfo;
+          r.status = r.totalBytes > 0
+              ? DownloadStatus.downloading
+              : DownloadStatus.fetchingInfo;
           await _save(r, notify: false);
         } else {
           await _attach(r);
@@ -243,7 +260,9 @@ class DownloadManager extends ChangeNotifier {
     }
     try {
       r.engineId = await _engine.addMagnet(r.magnet, r.savePath);
-      r.status = r.totalBytes > 0 ? DownloadStatus.downloading : DownloadStatus.fetchingInfo;
+      r.status = r.totalBytes > 0
+          ? DownloadStatus.downloading
+          : DownloadStatus.fetchingInfo;
       r.error = null;
     } catch (e) {
       r.status = DownloadStatus.error;
@@ -284,13 +303,17 @@ class DownloadManager extends ChangeNotifier {
   }
 
   Future<void> _complete(DownloadRecord r) async {
-    r.status = DownloadStatus.completed; // set first so later updates skip this record
+    r.status =
+        DownloadStatus.completed; // set first so later updates skip this record
     r.progress = 1.0;
     r.doneBytes = r.totalBytes;
     r.downRate = 0;
     r.upRate = 0;
     if (_settings.dlStopSeeding && r.engineId != null) {
-      _engine.remove(r.engineId!, deleteFiles: false); // stop sharing, keep the files
+      _engine.remove(
+        r.engineId!,
+        deleteFiles: false,
+      ); // stop sharing, keep the files
       r.engineId = null;
     }
     await _save(r);

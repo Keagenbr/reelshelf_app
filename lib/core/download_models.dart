@@ -55,47 +55,51 @@ class DownloadRecord {
   int peers = 0;
 
   /// Still needs attention (not finished and not failed).
-  bool get active => status != DownloadStatus.completed && status != DownloadStatus.error;
+  bool get active =>
+      status != DownloadStatus.completed && status != DownloadStatus.error;
 
   /// Whether the engine should be moving data for this download right now.
-  bool get running => status == DownloadStatus.fetchingInfo || status == DownloadStatus.downloading;
+  bool get running =>
+      status == DownloadStatus.fetchingInfo ||
+      status == DownloadStatus.downloading;
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'wish_uid': wishUid,
-        'title': title,
-        'year': year,
-        'magnet': magnet,
-        'save_path': savePath,
-        'status': status.name,
-        'progress': progress,
-        'total_bytes': totalBytes,
-        'done_bytes': doneBytes,
-        'error': error,
-        'created_at': createdAt,
-        'updated_at': updatedAt,
-      };
+    'id': id,
+    'wish_uid': wishUid,
+    'title': title,
+    'year': year,
+    'magnet': magnet,
+    'save_path': savePath,
+    'status': status.name,
+    'progress': progress,
+    'total_bytes': totalBytes,
+    'done_bytes': doneBytes,
+    'error': error,
+    'created_at': createdAt,
+    'updated_at': updatedAt,
+  };
 
   factory DownloadRecord.fromMap(Map<String, Object?> m) => DownloadRecord(
-        id: m['id'] as int?,
-        wishUid: m['wish_uid'] as String?,
-        title: m['title'] as String,
-        year: m['year'] as int?,
-        magnet: m['magnet'] as String,
-        savePath: m['save_path'] as String,
-        status: DownloadStatus.values.firstWhere(
-          (s) => s.name == m['status'],
-          orElse: () => DownloadStatus.error,
-        ),
-        progress: (m['progress'] as num?)?.toDouble() ?? 0,
-        totalBytes: m['total_bytes'] as int? ?? 0,
-        doneBytes: m['done_bytes'] as int? ?? 0,
-        error: m['error'] as String?,
-        createdAt: m['created_at'] as int? ?? 0,
-        updatedAt: m['updated_at'] as int? ?? 0,
-      );
+    id: m['id'] as int?,
+    wishUid: m['wish_uid'] as String?,
+    title: m['title'] as String,
+    year: m['year'] as int?,
+    magnet: m['magnet'] as String,
+    savePath: m['save_path'] as String,
+    status: DownloadStatus.values.firstWhere(
+      (s) => s.name == m['status'],
+      orElse: () => DownloadStatus.error,
+    ),
+    progress: (m['progress'] as num?)?.toDouble() ?? 0,
+    totalBytes: m['total_bytes'] as int? ?? 0,
+    doneBytes: m['done_bytes'] as int? ?? 0,
+    error: m['error'] as String?,
+    createdAt: m['created_at'] as int? ?? 0,
+    updatedAt: m['updated_at'] as int? ?? 0,
+  );
 }
 
 /// Whether downloads may use the current network. Pure function so it is easy to test.
 /// [wifiOnly] is the user's setting; [metered] is true when the device is on mobile data only.
-bool downloadsAllowed({required bool wifiOnly, required bool metered}) => !wifiOnly || !metered;
+bool downloadsAllowed({required bool wifiOnly, required bool metered}) =>
+    !wifiOnly || !metered;

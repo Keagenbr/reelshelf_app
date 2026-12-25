@@ -32,7 +32,8 @@ class MetadataService {
     // a wrong year would make TMDB return nothing for the corrected title.
     final searchYear = overrideQuery == null ? item.year : null;
     // The cache key means every episode of one series shares one lookup.
-    final cacheKey = 'v2:${isTv ? 'tv' : 'movie'}:${normalizeTitle(query)}:${isTv ? '' : (searchYear ?? '')}';
+    final cacheKey =
+        'v2:${isTv ? 'tv' : 'movie'}:${normalizeTitle(query)}:${isTv ? '' : (searchYear ?? '')}';
 
     TmdbMatch? match;
     var haveAnswer = false;
@@ -41,10 +42,15 @@ class MetadataService {
     final cached = await _db.cacheGet(cacheKey);
     if (cached != null) {
       final decoded = jsonDecode(cached);
-      match = decoded is Map<String, dynamic> && decoded.isNotEmpty ? TmdbMatch.fromJson(decoded) : null;
+      match = decoded is Map<String, dynamic> && decoded.isNotEmpty
+          ? TmdbMatch.fromJson(decoded)
+          : null;
       haveAnswer = true;
       // Answers saved before the anime flag existed are looked up again when we are online.
-      if (decoded is Map && decoded.isNotEmpty && !decoded.containsKey('anime') && allowNetwork) {
+      if (decoded is Map &&
+          decoded.isNotEmpty &&
+          !decoded.containsKey('anime') &&
+          allowNetwork) {
         haveAnswer = false;
       }
     }
@@ -74,8 +80,13 @@ class MetadataService {
     }
 
     // 3. Score the match: same title and a close year means high confidence.
-    final titleScore = normalizeTitle(match.title) == normalizeTitle(query) ? 1.0 : 0.6;
-    final yearOk = item.year == null || match.year == null || (item.year! - match.year!).abs() <= 1;
+    final titleScore = normalizeTitle(match.title) == normalizeTitle(query)
+        ? 1.0
+        : 0.6;
+    final yearOk =
+        item.year == null ||
+        match.year == null ||
+        (item.year! - match.year!).abs() <= 1;
     final score = titleScore * (yearOk ? 1.0 : 0.7);
 
     item.anime = match.anime;
@@ -91,7 +102,11 @@ class MetadataService {
       item.confidence = 1.0;
     }
     if (allowNetwork && match.posterPath != null) {
-      item.posterLocal = await _posters.fetchStandard(match.posterPath!, match.id, isTv);
+      item.posterLocal = await _posters.fetchStandard(
+        match.posterPath!,
+        match.id,
+        isTv,
+      );
     } else {
       item.posterLocal ??= await _posters.existingStandard(match.id, isTv);
     }
