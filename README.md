@@ -147,7 +147,7 @@ npx wrangler d1 execute reelshelf --remote --file=schema.sql
 npx wrangler deploy
 ```
 
-The first adds the tables (your computer's library list, the AniList link). The second publishes the new server and web app.
+The first adds the tables (your computer's library list). The second publishes the new server and web app.
 
 ## Android app and web app
 
@@ -178,7 +178,7 @@ A device can still use its own key (Settings), which is used instead of the serv
 ## Anime tab and AniList
 
 - The **Anime** tab holds titles TMDB lists as Animation with Japanese original language. Any title can be moved in or out: the "Count as anime" switch on its page (desktop) or its ⋮ menu (phone). Press Settings > Refresh cached data once so the existing library gets flagged.
-- **AniList two-way sync.** On anilist.co open Settings > Developer > Create new client and set its Redirect URL to `https://YOUR-SERVER/anilist-link`. In the web app open Profile > AniList, paste the Client ID and tap Connect. After that, "Sync AniList now" (web or desktop Profile) pulls your AniList progress and pushes newer local progress. The newest change wins per title. Only titles marked anime take part, and the desktop app must have synced its library list first.
+- **AniList (public profile, read only).** In the web app open Settings > Profile > Connect AniList and enter your AniList user name (your list must be public: AniList Settings > Anime & Manga, "Private" off). No login or token is needed and nothing is written to AniList. The Library > Anime tab then shows your Watching, Plan to watch and Watched anime with covers; a download icon marks the ones you already have as files, and tapping one opens an info card with details and the trailer. The desktop and Android apps have the same box in Profile and pull your AniList progress into their watch status. AniList is called from your device, never from the server, because AniList blocks shared Cloudflare Workers addresses. If you linked AniList with an older version, run `npx wrangler d1 execute reelshelf --remote --file=schema.sql` once: it deletes the old server-side token table.
 
 ## Episode names and live wishlist search
 

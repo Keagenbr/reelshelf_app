@@ -101,3 +101,7 @@ dialog.info{width:min(560px,calc(100vw - 20px))}
 
 .dl{display:flex;flex-wrap:wrap;gap:8px}
 .dl .btn{display:inline-flex;align-items:center;gap:6px;text-decoration:none}
+
+/* AniList section */
+.badge.dl{left:6px;right:auto;background:var(--acc);color:#111;display:inline-flex;align-items:center;opacity:1}
+.tabs.aft{flex-wrap:wrap}

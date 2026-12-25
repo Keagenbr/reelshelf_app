@@ -1,6 +1,7 @@
 // Small client for The Movie Database (TMDB) search API.
 // Docs: https://developer.themoviedb.org/reference/search-movie
 
+import '../core/filename_parser.dart';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -125,15 +126,23 @@ class TmdbClient {
   /// Searches movies. Returns null when TMDB has no result.
   /// Throws on network errors so the caller can fall back to offline behaviour.
   Future<TmdbMatch?> searchMovie(String apiKey, String title, int? year) async {
-    final params = {'api_key': apiKey, 'query': title, if (year != null) 'year': '$year'};
-    final json = await _get('/search/movie', params);
-    return _first(json, titleKey: 'title', dateKey: 'release_date');
+    // First try with the year from the file name.
+    final withYear = await _get('/search/movie', {'api_key': apiKey, 'query': title, if (year != null) 'year': '$year'});
+    final best = _best(withYear, title, year, titleKey: 'title', dateKey: 'release_date');
+    // File names often carry a wrong year (for example "The Boss Baby (2021)" is the 2017 film).
+    // When nothing with the same title came back, search again without the year.
+    if (year != null && (best == null || normalizeTitle(best.title) != normalizeTitle(title))) {
+      final noYear = await _get('/search/movie', {'api_key': apiKey, 'query': title});
+      final alt = _best(noYear, title, year, titleKey: 'title', dateKey: 'release_date');
+      if (alt != null && (best == null || normalizeTitle(alt.title) == normalizeTitle(title))) return alt;
+    }
+    return best;
   }
 
   /// Searches TV series (episodes share their series' details).
   Future<TmdbMatch?> searchTv(String apiKey, String title) async {
     final json = await _get('/search/tv', {'api_key': apiKey, 'query': title});
-    return _first(json, titleKey: 'name', dateKey: 'first_air_date');
+    return _best(json, title, null, titleKey: 'name', dateKey: 'first_air_date');
   }
 
   /// Where a title can legally be streamed, rented or bought in [region] (JustWatch data via TMDB).
@@ -179,10 +188,32 @@ class TmdbClient {
     return jsonDecode(res.body) as Map<String, dynamic>;
   }
 
-  TmdbMatch? _first(Map<String, dynamic> json, {required String titleKey, required String dateKey}) {
-    final results = (json['results'] as List?) ?? const [];
+  TmdbMatch? _first(Map<String, dynamic> json, {required String titleKey, required String dateKey}) =>
+      _best(json, '', null, titleKey: titleKey, dateKey: dateKey);
+
+  /// Picks the best of the first results: the same title wins, then the closest year,
+  /// then TMDB's own order (most popular first). Plain "first result" picked sequels by mistake.
+  TmdbMatch? _best(Map<String, dynamic> json, String query, int? year,
+      {required String titleKey, required String dateKey}) {
+    final results = ((json['results'] as List?) ?? const []).take(10).toList();
     if (results.isEmpty) return null;
-    final r = results.first as Map<String, dynamic>;
+    final wanted = normalizeTitle(query);
+    Map<String, dynamic>? pick;
+    var pickScore = -1.0;
+    for (var n = 0; n < results.length; n++) {
+      final r = results[n] as Map<String, dynamic>;
+      final date = (r[dateKey] as String?) ?? '';
+      final y = date.length >= 4 ? int.tryParse(date.substring(0, 4)) : null;
+      var score = 0.0;
+      if (wanted.isNotEmpty && normalizeTitle((r[titleKey] as String?) ?? '') == wanted) score += 10; // same title
+      if (year != null && y != null) {
+        final d = (year - y).abs();
+        score += d == 0 ? 3 : (d == 1 ? 1.5 : 0);
+      }
+      score -= n * 0.1; // keep TMDB's order as the tie-breaker
+      if (score > pickScore) { pickScore = score; pick = r; }
+    }
+    final r = pick!;
     final date = (r[dateKey] as String?) ?? '';
     return TmdbMatch(
       id: r['id'] as int,
