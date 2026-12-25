@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:provider/provider.dart';
 
 import '../core/link_sources.dart';
+import '../data/api_client.dart';
 import '../services/anilist_service.dart';
 import '../state/app_state.dart';
 import '../state/auth_state.dart';
