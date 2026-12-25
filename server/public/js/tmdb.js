@@ -20,17 +20,27 @@ export function makeTmdb(db, getKey, fetchImpl = (...a) => fetch(...a), proxyGet
     return res.json();
   }
 
-  // Pick the first search hit, scored by how well the title/year agree. Below 0.75 means "needs review".
+  // Pick the best of the first hits: same title first, then the closest year, then TMDB's own order.
+  // Below 0.75 confidence means "needs review".
   function pick(json, titleKey, dateKey, wantTitle, wantYear) {
-    const r = (json.results ?? [])[0];
-    if (!r) return null;
-    let conf = normalizeTitle(r[titleKey] ?? '') === normalizeTitle(wantTitle) ? 1.0 : 0.6;
+    const list = (json.results ?? []).slice(0, 10);
+    if (!list.length) return null;
+    const want = normalizeTitle(wantTitle);
+    let r = list[0], best = -1;
+    list.forEach((x, n) => {
+      const y = parseInt((x[dateKey] ?? '').slice(0, 4), 10);
+      let sc = normalizeTitle(x[titleKey] ?? '') === want ? 10 : 0;
+      if (wantYear && y) { const d = Math.abs(y - wantYear); sc += d === 0 ? 3 : d === 1 ? 1.5 : 0; }
+      sc -= n * 0.1;
+      if (sc > best) { best = sc; r = x; }
+    });
+    let conf = normalizeTitle(r[titleKey] ?? '') === want ? 1.0 : 0.6;
     const y = parseInt((r[dateKey] ?? '').slice(0, 4), 10);
     if (wantYear && y && Math.abs(y - wantYear) > 1) conf *= 0.7;
     return { id: r.id, title: r[titleKey], year: y || null, posterPath: safePath(r.poster_path), confidence: conf, needsReview: conf < 0.75 };
   }
 
-  const matchKey = (title, year, isTv) => `${isTv ? 'tv' : 'movie'}:${normalizeTitle(title)}:${year ?? ''}`;
+  const matchKey = (title, year, isTv) => `v2:${isTv ? 'tv' : 'movie'}:${normalizeTitle(title)}:${year ?? ''}`;
   // Cached answers only (no network), so the library can group quickly while drawing.
   const cachedMatch = async (title, year, isTv) => (await db.get('tmdb', matchKey(title, year, isTv)))?.value;
   const cachedCollection = async (movieId) => (await db.get('tmdb', `col:${movieId}`))?.value; // undefined = not looked up yet
@@ -78,10 +88,17 @@ export function makeTmdb(db, getKey, fetchImpl = (...a) => fetch(...a), proxyGet
     const ck = matchKey(title, year, isTv);
     const cached = await db.get('tmdb', ck);
     if (cached) return cached.value;
-    const json = isTv
-      ? await get('/search/tv', { query: title })
-      : await get('/search/movie', { query: title, ...(year ? { year } : {}) });
-    const value = isTv ? pick(json, 'name', 'first_air_date', title, year) : pick(json, 'title', 'release_date', title, year);
+    let value;
+    if (isTv) {
+      value = pick(await get('/search/tv', { query: title }), 'name', 'first_air_date', title, year);
+    } else {
+      value = pick(await get('/search/movie', { query: title, ...(year ? { year } : {}) }), 'title', 'release_date', title, year);
+      // A wrong year in a file name (e.g. "The Boss Baby (2021)") can hide the right film: search again without it.
+      if (year && (!value || normalizeTitle(value.title) !== normalizeTitle(title))) {
+        const alt = pick(await get('/search/movie', { query: title }), 'title', 'release_date', title, year);
+        if (alt && (!value || normalizeTitle(alt.title) === normalizeTitle(title))) value = alt;
+      }
+    }
     await db.put('tmdb', ck, { value, at: Date.now() });
     return value;
   }

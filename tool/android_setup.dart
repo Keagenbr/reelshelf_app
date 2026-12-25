@@ -56,6 +56,27 @@ Future<void> main() async {
     xml = xml.replaceFirst('<application', '<application\n        android:allowBackup="false"');
   }
 
+  // 4b. Plugins that compile against an old SDK break the build: force SDK 36 for every plugin module.
+  final rootGradle = File('android/build.gradle.kts');
+  if (rootGradle.existsSync()) {
+    var g = rootGradle.readAsStringSync();
+    if (!g.contains('reelshelf-compile-sdk')) {
+      g = g.replaceFirst('subprojects {\n    project.evaluationDependsOn', '''// reelshelf-compile-sdk: force every plugin module to compile against SDK 36.
+subprojects {
+    afterEvaluate {
+        if (project.hasProperty("android")) {
+            project.extensions.configure<com.android.build.gradle.BaseExtension>("android") {
+                compileSdkVersion(36)
+            }
+        }
+    }
+}
+subprojects {
+    project.evaluationDependsOn''');
+      rootGradle.writeAsStringSync(g);
+    }
+  }
+
   // 5. Let Android show the app name nicely.
   xml = xml.replaceFirst(RegExp(r'android:label="[^"]*"'), 'android:label="Reelshelf"');
 

@@ -36,9 +36,21 @@ String watchKey(LibraryItem i) => i.kind == MediaKind.episode
 
 /// The key of the title group a file belongs to: one per movie, one per series.
 /// Also used as the key for hand-picked posters.
-String groupKeyOf(LibraryItem i) => i.kind == MediaKind.episode
+String groupKeyOf(LibraryItem i) {
+  // Files TMDB says are the same film/series share one key (one tile), even when their names
+  // or years differ (for example "The Boss Baby (2021)" and "The Boss Baby (2017)").
+  final canon = i.tmdbId == null ? null : _canonKeys['${i.kind.name}:${i.tmdbId}'];
+  if (canon != null) return canon;
+  return _rawKeyOf(i);
+}
+
+String _rawKeyOf(LibraryItem i) => i.kind == MediaKind.episode
     ? 'tv:${normalizeTitle(i.title)}'
     : 'movie:${normalizeTitle(i.title)}:${i.year ?? ''}';
+
+/// "movie:<tmdbId>" / "episode:<tmdbId>" -> the one group key used for all files with that id.
+/// Rebuilt every time the library is grouped.
+final Map<String, String> _canonKeys = {};
 
 /// What renaming a title did: the message to show, and the title's new key
 /// (the details screen needs it because the key contains the name).
@@ -283,6 +295,15 @@ class AppState extends ChangeNotifier {
 
   // One group per movie, and one per series (all its episodes together).
   List<TitleGroup> _buildGroups(List<LibraryItem> all) {
+    // Pick one stable key per TMDB id (the alphabetically first name), so duplicates merge.
+    _canonKeys.clear();
+    for (final i in all) {
+      if (i.tmdbId == null) continue;
+      final k = '${i.kind.name}:${i.tmdbId}';
+      final raw = _rawKeyOf(i);
+      final cur = _canonKeys[k];
+      if (cur == null || raw.compareTo(cur) < 0) _canonKeys[k] = raw;
+    }
     final map = <String, List<LibraryItem>>{};
     for (final i in all) {
       map.putIfAbsent(groupKeyOf(i), () => []).add(i);
