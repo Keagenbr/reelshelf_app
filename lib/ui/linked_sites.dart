@@ -59,10 +59,7 @@ Future<void> openLinkedSite(
     name: 'site',
     url: template,
   ).build(title, year, app.profile.region);
-  final ok = await launchUrl(
-    uri,
-    mode: LaunchMode.externalApplication,
-  ).catchError((_) => false);
+  final ok = await BrowserLauncher.open(uri, app.settings.browser); // the browser chosen in Profile
   if (!ok)
     messenger.showSnackBar(
       const SnackBar(content: Text('Could not open the site')),
