@@ -1,0 +1,88 @@
+// Downloads and installs an update the person chose to install.
+//  Windows / Linux: downloads the release file, checks its SHA-256 against GitHub's, then a small script
+//                   replaces the app files after the app closes and starts the app again.
+//  Android:         Android does not let an app install itself silently, so the APK is opened in the
+//                   browser's download and the person taps it to install.
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:http/http.dart' as http;
+
+import 'browser_launcher.dart';
+import 'update_service.dart';
+
+class UpdateInstaller {
+  // Only files from this project's own releases are ever downloaded.
+  static const _allowedPrefix = 'https://github.com/Keagenbr/reelshelf_app/releases/download/';
+
+  /// Starts the update. [onProgress] gets 0..1 while downloading. Returns a message for the person,
+  /// or null when the app is about to close and restart itself.
+  static Future<String?> install(UpdateInfo info, void Function(double) onProgress) async {
+    final url = info.downloadUrl;
+    if (url == null || !url.startsWith(_allowedPrefix)) {
+      // No file for this platform: open the release page instead.
+      await BrowserLauncher.open(Uri.parse(info.releaseUrl), 'system');
+      return 'Opened the release page. Download the file for your platform there.';
+    }
+    if (Platform.isAndroid) {
+      final ok = await BrowserLauncher.open(Uri.parse(url), 'system');
+      return ok
+          ? 'The download started. When it finishes, open the downloaded file and tap Install.'
+          : 'Could not open the download.';
+    }
+    if (!Platform.isWindows && !Platform.isLinux) return 'Updating is not supported on this system.';
+
+    // 1. Download to a temporary folder.
+    final dir = await Directory.systemTemp.createTemp('reelshelf_update_');
+    final file = File('${dir.path}${Platform.pathSeparator}${url.split('/').last}');
+    final client = http.Client();
+    try {
+      final res = await client.send(http.Request('GET', Uri.parse(url)));
+      if (res.statusCode != 200) return 'The download failed (HTTP ${res.statusCode}).';
+      final total = res.contentLength ?? 0;
+      var got = 0;
+      final sink = file.openWrite();
+      await for (final chunk in res.stream) {
+        sink.add(chunk);
+        got += chunk.length;
+        if (total > 0) onProgress(got / total);
+      }
+      await sink.close();
+    } catch (e) {
+      return 'The download failed: $e';
+    } finally {
+      client.close();
+    }
+
+    // 2. Check the file is the one GitHub published.
+    final want = info.sha256;
+    if (want != null) {
+      final got = (await sha256.bind(file.openRead()).first).toString();
+      if (got.toLowerCase() != want.toLowerCase()) {
+        await dir.delete(recursive: true);
+        return 'The downloaded file did not match the published checksum, so it was not installed.';
+      }
+    }
+
+    // 3. A script waits for this app to close, copies the new files over it and starts it again.
+    final exe = Platform.resolvedExecutable;
+    final appDir = File(exe).parent.path;
+    if (Platform.isWindows) {
+      final script = File('${dir.path}\\update.cmd');
+      String q(String v) => v.replaceAll("'", "''"); // PowerShell single quotes
+      await script.writeAsString('@echo off\r\n'
+          'timeout /t 3 /nobreak >nul\r\n'
+          'powershell -NoProfile -Command "Expand-Archive -LiteralPath \'${q(file.path)}\' -DestinationPath \'${q(appDir)}\' -Force"\r\n'
+          'start "" "$exe"\r\n');
+      await Process.start('cmd', ['/c', script.path], mode: ProcessStartMode.detached);
+    } else {
+      final script = File('${dir.path}/update.sh');
+      await script.writeAsString('#!/bin/sh\nsleep 3\ntar -xzf "${file.path}" -C "$appDir"\nnohup "$exe" >/dev/null 2>&1 &\n');
+      await Process.run('chmod', ['+x', script.path]);
+      await Process.start('/bin/sh', [script.path], mode: ProcessStartMode.detached);
+    }
+    exit(0); // the script takes over from here
+  }
+}

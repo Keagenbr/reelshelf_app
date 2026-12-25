@@ -438,3 +438,106 @@ Future<AniSyncResult> runAniListSync({
   if (writes.isNotEmpty) await writeWatched(writes);
   return AniSyncResult(pulled, pushed, unmatched.take(15).toList(), truncated);
 }
+
+
+// ---------- The whole public list, for the Anime tab ----------
+
+const _publicListQuery =
+    r'''query($n:String){ MediaListCollection(userName:$n,type:ANIME){ lists{ entries{
+  mediaId status progress score updatedAt
+  media{ id format episodes seasonYear genres description(asHtml:false) trailer{ id site }
+    coverImage{ large } title{romaji english native} synonyms } } } } }''';
+
+/// One anime on someone's AniList.
+class AniEntry {
+  const AniEntry({
+    required this.id,
+    required this.status,
+    required this.progress,
+    required this.score,
+    required this.updatedAt,
+    required this.title,
+    required this.names,
+    this.cover,
+    this.episodes,
+    this.year,
+    this.genres = const [],
+    this.description = '',
+    this.trailer,
+  });
+
+  final int id;
+  final String status; // CURRENT, REPEATING, PLANNING, COMPLETED, ...
+  final int progress;
+  final num score;
+  final int updatedAt;
+  final String title;
+  final List<String> names; // every title and synonym, for matching local files
+  final String? cover;
+  final int? episodes;
+  final int? year;
+  final List<String> genres;
+  final String description;
+  final String? trailer; // YouTube video id
+
+  /// "watching", "planning" or "watched": the three groups shown in the app.
+  String get group => const {'CURRENT': 'watching', 'REPEATING': 'watching', 'PLANNING': 'planning', 'COMPLETED': 'watched'}[status] ?? 'other';
+
+  Map<String, Object?> toJson() => {
+        'id': id, 'status': status, 'progress': progress, 'score': score, 'updatedAt': updatedAt, 'title': title,
+        'names': names, 'cover': cover, 'episodes': episodes, 'year': year, 'genres': genres,
+        'description': description, 'trailer': trailer,
+      };
+
+  factory AniEntry.fromJson(Map<String, dynamic> j) => AniEntry(
+        id: j['id'] as int,
+        status: j['status'] as String,
+        progress: (j['progress'] as int?) ?? 0,
+        score: (j['score'] as num?) ?? 0,
+        updatedAt: (j['updatedAt'] as int?) ?? 0,
+        title: j['title'] as String,
+        names: [for (final n in (j['names'] as List? ?? const [])) '$n'],
+        cover: j['cover'] as String?,
+        episodes: j['episodes'] as int?,
+        year: j['year'] as int?,
+        genres: [for (final n in (j['genres'] as List? ?? const [])) '$n'],
+        description: (j['description'] as String?) ?? '',
+        trailer: j['trailer'] as String?,
+      );
+}
+
+/// Reads a public AniList profile: every anime with its status. No login, nothing is written to AniList.
+Future<List<AniEntry>> fetchAniList(String userName, [http.Client? client]) async {
+  final d = await aniListQuery('', _publicListQuery, {'n': userName}, client);
+  final byId = <int, AniEntry>{};
+  for (final list in ((d['MediaListCollection'] as Map?)?['lists'] as List? ?? const [])) {
+    for (final e in (list['entries'] as List)) {
+      final m = (e['media'] as Map).cast<String, dynamic>();
+      final t = (m['title'] as Map).cast<String, dynamic>();
+      final title = (t['english'] ?? t['romaji'] ?? t['native'] ?? '') as String;
+      final cover = ((m['coverImage'] as Map?)?['large']) as String?;
+      final tr = m['trailer'] as Map?;
+      byId[m['id'] as int] = AniEntry(
+        id: m['id'] as int,
+        status: e['status'] as String,
+        progress: (e['progress'] as int?) ?? 0,
+        score: (e['score'] as num?) ?? 0,
+        updatedAt: (e['updatedAt'] as int?) ?? 0,
+        title: title,
+        names: [
+          for (final n in [t['english'], t['romaji'], t['native'], ...(m['synonyms'] as List? ?? const [])])
+            if (n is String && n.isNotEmpty) n
+        ],
+        // Only covers from AniList's own image host are ever loaded.
+        cover: cover != null && cover.startsWith('https://s4.anilist.co/') ? cover : null,
+        episodes: m['episodes'] as int?,
+        year: m['seasonYear'] as int?,
+        genres: [for (final g in (m['genres'] as List? ?? const [])) '$g'],
+        description: ((m['description'] as String?) ?? '').replaceAll(RegExp(r'<[^>]*>'), '').trim(),
+        // Only a YouTube id of the expected shape is kept.
+        trailer: tr != null && tr['site'] == 'youtube' && RegExp(r'^[\w-]{6,20}$').hasMatch('${tr['id']}') ? '${tr['id']}' : null,
+      );
+    }
+  }
+  return byId.values.toList()..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+}

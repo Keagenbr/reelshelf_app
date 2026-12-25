@@ -50,6 +50,32 @@ class PlayerLauncher {
     }
   }
 
+  /// Plays several files as one playlist (desktop VLC or a chosen program take them all at once).
+  /// Players that take one file at a time (system default, Android) get the first file.
+  static Future<String?> playMany(List<String> paths, String choice) async {
+    if (paths.isEmpty) return null;
+    if (paths.length == 1 || choice == 'system' || !(Platform.isWindows || Platform.isLinux)) {
+      return play(paths.first, choice);
+    }
+    try {
+      if (choice.startsWith('custom:')) {
+        await Process.start(choice.substring(7), paths, mode: ProcessStartMode.detached);
+        return null;
+      }
+      final candidates = Platform.isWindows ? _windowsVlc : _linuxVlc;
+      for (final exe in [...candidates, 'vlc']) {
+        if (exe != 'vlc' && !File(exe).existsSync()) continue;
+        try {
+          await Process.start(exe, paths, mode: ProcessStartMode.detached);
+          return null;
+        } catch (_) {/* try the next place */}
+      }
+      return 'VLC was not found.';
+    } catch (e) {
+      return 'Could not start the player: $e';
+    }
+  }
+
   static Future<String?> _vlc(String path) async {
     if (Platform.isWindows || Platform.isLinux) {
       final candidates = Platform.isWindows ? _windowsVlc : _linuxVlc;

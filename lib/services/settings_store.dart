@@ -32,6 +32,14 @@ class SettingsStore {
   bool get autoScan => _p.getBool('autoScan') ?? true;
   set autoScan(bool v) => _p.setBool('autoScan', v);
 
+  // Browser that opens the linked sites (Watch now, Download): 'system' or a program path (desktop only).
+  String get browser => _p.getString('browser') ?? 'system';
+  set browser(String v) => _p.setString('browser', v);
+
+  // The last AniList list that was read (JSON), so the Anime tab also works offline.
+  String get aniCache => _p.getString('aniCache') ?? '';
+  set aniCache(String v) => _p.setString('aniCache', v);
+
   // 'vlc' or 'ask'.
   String get player => _p.getString('player') ?? 'vlc';
   set player(String v) => _p.setString('player', v);

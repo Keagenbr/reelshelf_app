@@ -26,6 +26,7 @@ import '../services/android_access.dart';
 import '../services/metadata_service.dart';
 import '../services/poster_service.dart';
 import '../services/scanner.dart';
+import '../services/update_service.dart';
 import '../services/settings_store.dart';
 import 'download_manager.dart';
 
@@ -134,6 +135,8 @@ class AppState extends ChangeNotifier {
     ); // starting the torrent engine can take a moment
     if (_api != null) syncNow(); // login finished before the database was ready
     if (settings.autoScan) scan(); // fire and forget
+    _loadAniCache();
+    if (!settings.offlineMode) unawaited(checkUpdate()); // quiet: only shows a banner when there is something new
   }
 
   @override
@@ -765,6 +768,7 @@ class AppState extends ChangeNotifier {
       settings.lastSync = started;
       await _publishLibrary(api);
       await loadRemoteLibrary();
+      if (aniEntries.isEmpty) unawaited(loadAniEntries().catchError((_) {})); // list from the shared AniList name
     } on ApiException catch (e) {
       syncError =
           e.message; // offline is fine: the next change or restart tries again
@@ -834,6 +838,111 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  // ---- Continue Watching ----
+
+  /// Series that were started but not finished (an episode watched, or marked Watching), newest first.
+  List<TitleGroup> get continueWatching {
+    final list = groups
+        .where((g) =>
+            g.kind == MediaKind.episode &&
+            !g.allWatched &&
+            (g.watchedCount > 0 || g.items.any((i) => i.status == 3)))
+        .toList();
+    list.sort((a, b) => lastPlayed(b).compareTo(lastPlayed(a)));
+    return list;
+  }
+
+  /// When an episode of [g] was last played or marked (milliseconds), 0 if never.
+  int lastPlayed(TitleGroup g) {
+    var t = 0;
+    for (final i in g.items) {
+      final u = _watched[watchKey(i)]?.updatedAt ?? 0;
+      if (u > t) t = u;
+    }
+    return t;
+  }
+
+  /// The playlist: the next unwatched episode and every episode after it.
+  List<LibraryItem> playlistFrom(TitleGroup g) {
+    final n = g.items.indexWhere((x) => !x.watched);
+    return n < 0 ? [] : g.items.sublist(n);
+  }
+
+  /// An episode that was played but not (known to be) finished is kept as "Watching".
+  Future<void> markStarted(LibraryItem item) => item.watched ? Future.value() : _setStatusMany([item], 3);
+
+  // ---- AniList list (the Anime tab) ----
+  List<AniEntry> aniEntries = [];
+  String aniUser = '';
+  int aniAt = 0; // when the list was read (milliseconds)
+
+  void _loadAniCache() {
+    try {
+      if (settings.aniCache.isEmpty) return;
+      final j = jsonDecode(settings.aniCache) as Map<String, dynamic>;
+      aniUser = (j['user'] as String?) ?? '';
+      aniAt = (j['at'] as int?) ?? 0;
+      aniEntries = [for (final e in (j['entries'] as List)) AniEntry.fromJson((e as Map).cast<String, dynamic>())];
+    } catch (_) {
+      aniEntries = []; // a damaged cache is simply read again
+    }
+  }
+
+  /// Reads the public AniList list for the name in the profile (or the one saved on this device).
+  Future<void> loadAniEntries() async {
+    var name = profile.anilistUser;
+    if (name.isEmpty) name = await const FlutterSecureStorage().read(key: 'anilist_name') ?? '';
+    if (name.isEmpty) return;
+    aniEntries = await fetchAniList(name);
+    aniUser = name;
+    aniAt = DateTime.now().millisecondsSinceEpoch;
+    settings.aniCache = jsonEncode({'user': name, 'at': aniAt, 'entries': [for (final e in aniEntries) e.toJson()]});
+    notifyListeners();
+  }
+
+  /// True when a local anime title matches this AniList entry (shows the "downloaded" badge).
+  bool aniDownloaded(AniEntry e) {
+    final wanted = {for (final n in e.names) aniNorm(n)}..remove('');
+    for (final g in groups) {
+      if (!g.isAnime) continue;
+      final t = aniNorm(g.title);
+      if (t.isEmpty) continue;
+      if (wanted.contains(t)) return true;
+      for (final w in wanted) {
+        if (w.length >= 6 && (t.startsWith(w) || w.startsWith(t))) return true;
+      }
+    }
+    return false;
+  }
+
+  // ---- App updates ----
+  UpdateInfo? update;
+  bool checkingUpdate = false;
+  bool updateDismissed = false;
+  String? updateError;
+
+  /// Looks for a newer release on GitHub. [manual] shows errors; the start-up check stays quiet.
+  Future<void> checkUpdate({bool manual = false}) async {
+    if (checkingUpdate) return;
+    checkingUpdate = true;
+    updateError = null;
+    if (manual) updateDismissed = false;
+    notifyListeners();
+    try {
+      update = await UpdateService.check();
+    } catch (e) {
+      if (manual) updateError = '$e'.replaceFirst('Exception: ', '');
+    } finally {
+      checkingUpdate = false;
+      notifyListeners();
+    }
+  }
+
+  void dismissUpdate() {
+    updateDismissed = true;
+    notifyListeners();
+  }
+
   /// "Refresh" on the anime list: re-reads the public AniList profile and the other devices' libraries.
   Future<String> refreshAnime() async {
     const storage = FlutterSecureStorage();
@@ -847,10 +956,12 @@ class AppState extends ChangeNotifier {
       await storage.write(key: 'anilist_name', value: '${user['name']}');
     }
     await loadRemoteLibrary();
-    if (id == null)
+    if (id == null && profile.anilistUser.isEmpty) {
       return 'Connect AniList in Profile to update your anime list.';
-    final r = await syncAniList('', id);
-    return 'Updated ${r.pulled} watch status${r.pulled == 1 ? '' : 'es'} from AniList.';
+    }
+    await loadAniEntries(); // the covers and lists shown in the Anime tab
+    final r = id == null ? null : await syncAniList('', id);
+    return 'AniList list updated (${aniEntries.length} anime)${r == null ? '' : ', ${r.pulled} watch status${r.pulled == 1 ? '' : 'es'} changed'}.';
   }
 
   /// Upload the list of files on this computer so the web app on a phone can show it.

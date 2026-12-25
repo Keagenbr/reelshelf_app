@@ -1,4 +1,6 @@
-// Screen 1: the library grid with filters and an "Up next" row.
+// Screen 1: the library grid with filters and a "Continue Watching" row.
+
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -6,11 +8,14 @@ import 'package:provider/provider.dart';
 import '../core/models.dart';
 import '../data/api_client.dart';
 import '../state/app_state.dart';
+import 'anime_section.dart';
 import 'details_screen.dart';
 import 'friend_library_screen.dart';
+import 'play_helper.dart';
 import 'poster_tile.dart';
 import 'series_tile.dart';
 import 'theme.dart';
+import 'update_ui.dart';
 
 class LibraryScreen extends StatefulWidget {
   const LibraryScreen({super.key});
@@ -132,6 +137,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             ),
           ),
         ),
+        const SliverToBoxAdapter(child: UpdateBanner()),
         // Filter chips.
         SliverToBoxAdapter(
           child: Padding(
@@ -184,33 +190,29 @@ class _LibraryScreenState extends State<LibraryScreen> {
               ),
             ),
           ),
-        // "Up next": series you started but have not finished.
-        if (app.upNext.isNotEmpty) ...[
+        // Continue Watching: series you started but have not finished. Tap plays the next episode
+        // and queues the rest as a playlist; the ... button opens the title page.
+        if (app.continueWatching.isNotEmpty) ...[
           const SliverToBoxAdapter(
             child: Padding(
               padding: EdgeInsets.fromLTRB(20, 12, 20, 8),
-              child: Text(
-                'Up next',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-              ),
+              child: Text('Continue Watching', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
             ),
           ),
           SliverToBoxAdapter(
             child: SizedBox(
-              height: 74,
+              height: 230,
               child: ListView(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 children: [
-                  for (final g in app.upNext)
+                  for (final g in app.continueWatching)
                     Padding(
                       padding: const EdgeInsets.only(right: 12),
-                      child: ActionChip(
-                        avatar: const Icon(Icons.play_arrow_rounded),
-                        label: Text(
-                          '${g.title} · S${g.nextUnwatched?.season} E${g.nextUnwatched?.episode}',
-                        ),
-                        onPressed: () => _open(g),
+                      child: _ContinueCard(
+                        group: g,
+                        onPlay: () => playContinue(context, g),
+                        onOpen: () => _open(g),
                       ),
                     ),
                 ],
@@ -219,7 +221,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
         ],
         // Empty state or the poster grid.
-        if (app.ready && entries.isEmpty && remote.isEmpty)
+        if (app.ready && entries.isEmpty && remote.isEmpty && !(_filter == 'anime' && app.aniEntries.isNotEmpty))
           const SliverFillRemaining(
             hasScrollBody: false,
             child: Center(
@@ -257,6 +259,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
               }, childCount: entries.length),
             ),
           ),
+        // Anime tab: the lists from the public AniList profile.
+        if (_filter == 'anime') const SliverToBoxAdapter(child: AniListSection()),
         // Titles that live on your other devices (for example the computer): shown here, view only.
         if (remote.isNotEmpty) ...[
           const SliverToBoxAdapter(
@@ -282,6 +286,71 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
         ],
       ],
+    );
+  }
+}
+
+
+/// One "Continue Watching" card: poster, progress bar, next episode and when it was last played.
+class _ContinueCard extends StatelessWidget {
+  const _ContinueCard({required this.group, required this.onPlay, required this.onOpen});
+  final TitleGroup group;
+  final VoidCallback onPlay;
+  final VoidCallback onOpen;
+
+  String _ago(int ms) {
+    if (ms == 0) return '';
+    final d = DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(ms));
+    if (d.inMinutes < 1) return 'just now';
+    if (d.inHours < 1) return '${d.inMinutes} min ago';
+    if (d.inDays < 1) return '${d.inHours} h ago';
+    return '${d.inDays} d ago';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.read<AppState>();
+    final next = group.nextUnwatched;
+    final poster = group.posterLocal;
+    final fallback = Container(color: tintFor(group.title), alignment: Alignment.center, child: const Icon(Icons.movie_rounded, color: Colors.white24, size: 34));
+    final played = _ago(app.lastPlayed(group));
+    return SizedBox(
+      width: 120,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onPlay,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: Stack(fit: StackFit.expand, children: [
+                if (poster != null) Image.file(File(poster), fit: BoxFit.cover, errorBuilder: (_, __, ___) => fallback) else fallback,
+                const Align(alignment: Alignment.center, child: CircleAvatar(backgroundColor: Colors.black54, child: Icon(Icons.play_arrow_rounded, color: Colors.white))),
+                Positioned(
+                  top: 2,
+                  right: 2,
+                  child: IconButton(tooltip: 'Open title', iconSize: 18, color: Colors.white, icon: const Icon(Icons.more_vert_rounded), onPressed: onOpen),
+                ),
+                // Progress: episodes finished out of all episodes.
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: LinearProgressIndicator(value: group.items.isEmpty ? 0 : group.watchedCount / group.items.length, minHeight: 4),
+                ),
+              ]),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(group.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+          Text(
+            '${next == null ? '' : 'S${next.season} E${next.episode}'}${played.isEmpty ? '' : ' · $played'}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Palette.muted, fontSize: 11),
+          ),
+        ]),
+      ),
     );
   }
 }

@@ -26,6 +26,7 @@ dependencies:
   lucide_icons_flutter: '>=1.1.0'  # Lucide outline icons (same family as the web app); used only through lib/ui/app_icons.dart
   permission_handler: ^11.3.1    # asks for access to the phone's videos (Android)
   open_filex: ^4.5.0             # opens a video in the phone's player (Android)
+  package_info_plus: ^8.0.0      # the installed app version, for the update check
 
 dev_dependencies:
   flutter_test:

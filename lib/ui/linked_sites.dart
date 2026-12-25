@@ -3,9 +3,9 @@
 // The app never loads these sites itself.
 
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../core/link_sources.dart';
+import '../services/browser_launcher.dart';
 import '../state/app_state.dart';
 
 /// Which linked site a button uses.

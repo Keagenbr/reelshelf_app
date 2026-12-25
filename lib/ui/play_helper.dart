@@ -36,6 +36,27 @@ Future<void> playItem(BuildContext context, LibraryItem item) async {
   if (error != null) messenger.showSnackBar(SnackBar(content: Text(error)));
 }
 
+/// Plays the next unwatched episode of [g] and queues the ones after it as a playlist.
+/// The first episode is marked "Watching" so it shows in Continue Watching until it is marked watched.
+Future<void> playContinue(BuildContext context, TitleGroup g) async {
+  final app = context.read<AppState>();
+  final messenger = ScaffoldMessenger.of(context);
+  final list = app.playlistFrom(g);
+  if (list.isEmpty) return;
+  var choice = app.settings.player;
+  if (choice == 'ask') {
+    final picked = await _askWhichPlayer(context);
+    if (picked == null) return;
+    choice = picked;
+  }
+  final error = await PlayerLauncher.playMany([for (final i in list) i.path], choice);
+  if (error != null) {
+    messenger.showSnackBar(SnackBar(content: Text(error)));
+    return;
+  }
+  await app.markStarted(list.first);
+}
+
 // A small dialog listing the players the user can pick.
 Future<String?> _askWhichPlayer(BuildContext context) async {
   final choice = await showDialog<String>(

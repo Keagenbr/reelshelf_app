@@ -11,6 +11,7 @@ import '../state/auth_state.dart';
 import 'download_settings_screen.dart';
 import 'profile_screen.dart';
 import 'setup_screen.dart';
+import 'update_ui.dart';
 import 'theme.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -221,6 +222,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
             ],
+          ),
+        ),
+
+        _section('APP'),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.system_update_alt_rounded),
+            title: Text(
+              app.update == null
+                  ? 'Check for updates'
+                  : (app.update!.available ? 'Update available: ${app.update!.latestVersion}' : 'You have the latest version (${app.update!.currentVersion})'),
+            ),
+            subtitle: Text(app.checkingUpdate ? 'Checking...' : (app.updateError ?? 'Downloads from the project releases on GitHub')),
+            trailing: (app.update?.available ?? false)
+                ? FilledButton(onPressed: () => showUpdateDialog(context, app.update!), child: const Text('Update'))
+                : OutlinedButton(onPressed: app.checkingUpdate ? null : () => app.checkUpdate(manual: true), child: const Text('Check')),
           ),
         ),
 

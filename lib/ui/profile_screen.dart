@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../core/link_sources.dart';
 import '../data/api_client.dart';
 import '../services/anilist_service.dart';
+import '../services/browser_launcher.dart';
 import '../state/app_state.dart';
 import '../state/auth_state.dart';
 import 'theme.dart';
@@ -877,6 +878,19 @@ class _SitesCard extends StatelessWidget {
               p.animeSite,
               (v) => app.updateProfile(p.copyWith(animeSite: v)),
             ),
+            // Which browser opens these sites (desktop only; Android uses its default browser).
+            if (BrowserLauncher.detect().isNotEmpty)
+              DropdownButtonFormField<String>(
+                value: (app.settings.browser == 'system' || BrowserLauncher.detect().any((b) => b.path == app.settings.browser))
+                    ? app.settings.browser
+                    : 'system',
+                decoration: const InputDecoration(labelText: 'Open sites in'),
+                items: [
+                  const DropdownMenuItem(value: 'system', child: Text('System default browser')),
+                  for (final b in BrowserLauncher.detect()) DropdownMenuItem(value: b.path, child: Text(b.name)),
+                ],
+                onChanged: (v) => app.updateSettings((x) => x.browser = v ?? 'system'),
+              ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Let friends view my library'),

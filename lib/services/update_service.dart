@@ -4,19 +4,21 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 
-/// Checks published GitHub Releases. It never downloads or installs code silently.
+/// Checks published GitHub Releases. Nothing is downloaded or installed until the person taps Update.
 class UpdateInfo {
   const UpdateInfo({
     required this.currentVersion,
     required this.latestVersion,
     required this.releaseUrl,
     this.downloadUrl,
+    this.sha256,
   });
 
   final String currentVersion;
   final String latestVersion;
   final String releaseUrl;
   final String? downloadUrl;
+  final String? sha256; // from GitHub ("sha256:..."), used to check the download
 
   bool get available =>
       UpdateService.compareVersions(latestVersion, currentVersion) > 0;
@@ -68,11 +70,14 @@ class UpdateService {
           .toList();
       final assetName = _assetNameForPlatform();
       String? downloadUrl;
+      String? sha256;
       if (assetName != null) {
         for (final asset in assets) {
           if (asset['name'] == assetName &&
               asset['browser_download_url'] is String) {
             downloadUrl = asset['browser_download_url'] as String;
+            final d = asset['digest'];
+            if (d is String && d.startsWith('sha256:')) sha256 = d.substring(7);
             break;
           }
         }
@@ -83,6 +88,7 @@ class UpdateService {
         latestVersion: _cleanVersion(tag),
         releaseUrl: releaseUrl,
         downloadUrl: downloadUrl,
+        sha256: sha256,
       );
     } finally {
       if (client == null) ownClient.close();
