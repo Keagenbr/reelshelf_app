@@ -21,7 +21,8 @@ jobs:
       - name: Set the app version from the tag
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
-        run: sed -i "s/^version:.*/version: ${GITHUB_REF_NAME#v}+${GITHUB_RUN_NUMBER}/" pubspec.yaml
+        run: |
+          sed -i "s/^version:.*/version: ${GITHUB_REF_NAME#v}+${GITHUB_RUN_NUMBER}/" pubspec.yaml
       - run: flutter pub get
       - run: flutter build windows --release
       # Zip the whole Release folder: the .exe needs the DLLs and data next to it.
@@ -42,7 +43,8 @@ jobs:
       - name: Set the app version from the tag
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
-        run: sed -i "s/^version:.*/version: ${GITHUB_REF_NAME#v}+${GITHUB_RUN_NUMBER}/" pubspec.yaml
+        run: |
+          sed -i "s/^version:.*/version: ${GITHUB_REF_NAME#v}+${GITHUB_RUN_NUMBER}/" pubspec.yaml
       - run: flutter pub get
       - run: flutter build linux --release
       - run: tar -czf Reelshelf-linux.tar.gz -C build/linux/x64/release/bundle .
@@ -60,7 +62,8 @@ jobs:
       - name: Set the app version from the tag
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
-        run: sed -i "s/^version:.*/version: ${GITHUB_REF_NAME#v}+${GITHUB_RUN_NUMBER}/" pubspec.yaml
+        run: |
+          sed -i "s/^version:.*/version: ${GITHUB_REF_NAME#v}+${GITHUB_RUN_NUMBER}/" pubspec.yaml
       - run: flutter pub get
       # Creates the android/ folder and adds the permissions the app needs.
       - run: dart run tool/android_setup.dart
