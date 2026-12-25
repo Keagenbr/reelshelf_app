@@ -20,6 +20,7 @@ import '../core/user_profile.dart';
 import '../data/api_client.dart';
 import '../data/database.dart';
 import '../data/tmdb_client.dart';
+import '../services/anilist_service.dart';
 import '../services/android_access.dart';
 import '../services/metadata_service.dart';
 import '../services/poster_service.dart';
@@ -35,9 +36,21 @@ String watchKey(LibraryItem i) => i.kind == MediaKind.episode
 
 /// The key of the title group a file belongs to: one per movie, one per series.
 /// Also used as the key for hand-picked posters.
-String groupKeyOf(LibraryItem i) => i.kind == MediaKind.episode
+String groupKeyOf(LibraryItem i) {
+  // Files TMDB says are the same film/series share one key (one tile), even when their names
+  // or years differ (for example "The Boss Baby (2021)" and "The Boss Baby (2017)").
+  final canon = i.tmdbId == null ? null : _canonKeys['${i.kind.name}:${i.tmdbId}'];
+  if (canon != null) return canon;
+  return _rawKeyOf(i);
+}
+
+String _rawKeyOf(LibraryItem i) => i.kind == MediaKind.episode
     ? 'tv:${normalizeTitle(i.title)}'
     : 'movie:${normalizeTitle(i.title)}:${i.year ?? ''}';
+
+/// "movie:<tmdbId>" / "episode:<tmdbId>" -> the one group key used for all files with that id.
+/// Rebuilt every time the library is grouped.
+final Map<String, String> _canonKeys = {};
 
 /// What renaming a title did: the message to show, and the title's new key
 /// (the details screen needs it because the key contains the name).
@@ -150,6 +163,39 @@ class AppState extends ChangeNotifier {
     unawaited(_loadCollections()); // movie-series grouping fills in as lookups finish
   }
 
+  // ---- AniList (runs on this device) ----
+
+  /// Pulls anime watch status from a public AniList profile (read only; nothing is written to AniList).
+  Future<AniSyncResult> syncAniList(String token, int aniUserId) async {
+    final files = [
+      for (final g in groups)
+        if (g.isAnime)
+          for (final i in g.items)
+            AniLocalFile(
+              title: i.title,
+              year: i.year,
+              season: i.kind == MediaKind.episode ? (i.season ?? 1) : null,
+              episode: i.episode,
+              watchKey: watchKey(i),
+            ),
+    ];
+    final units = buildAniUnits(files);
+    return runAniListSync(
+      token: token,
+      aniUserId: aniUserId,
+      units: units,
+      push: false,
+      watched: {for (final f in _watched.values) f.key: AniStatus(f.status, f.updatedAt)},
+      writeWatched: (list) async {
+        final flags = [for (final w in list) WatchedFlag(w.key, false, w.updatedAt, status: w.status)];
+        for (final f in flags) { _watched[f.key] = f; }
+        await db.saveWatched(flags);
+        _scheduleSync(); // share the pulled statuses with the server and other devices
+        await _reload();
+      },
+    );
+  }
+
   // ---- Movie series (TMDB collections) ----
   // Films that belong to the same series are shown as ONE tile in the library.
   final Map<int, MovieCollection> _colByMovie = {}; // film's TMDB id -> its series (only films that have one)
@@ -249,6 +295,15 @@ class AppState extends ChangeNotifier {
 
   // One group per movie, and one per series (all its episodes together).
   List<TitleGroup> _buildGroups(List<LibraryItem> all) {
+    // Pick one stable key per TMDB id (the alphabetically first name), so duplicates merge.
+    _canonKeys.clear();
+    for (final i in all) {
+      if (i.tmdbId == null) continue;
+      final k = '${i.kind.name}:${i.tmdbId}';
+      final raw = _rawKeyOf(i);
+      final cur = _canonKeys[k];
+      if (cur == null || raw.compareTo(cur) < 0) _canonKeys[k] = raw;
+    }
     final map = <String, List<LibraryItem>>{};
     for (final i in all) {
       map.putIfAbsent(groupKeyOf(i), () => []).add(i);
