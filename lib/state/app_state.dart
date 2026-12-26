@@ -258,10 +258,38 @@ class AppState extends ChangeNotifier {
 
   /// The series this movie group belongs to, or null (also null until the lookup has finished).
   MovieCollection? collectionOfGroup(TitleGroup g) {
+    final raw = _rawCollectionOfGroup(g);
+    if (raw == null) return null;
+
+    // TMDB currently splits Hunger Games films across the original collection
+    // and a separate prequel collection. Present both as one app-level franchise.
+    if (_isHungerGamesCollection(raw)) {
+      final ids = <int>{
+        raw.id,
+        for (final c in _colByMovie.values)
+          if (_isHungerGamesCollection(c)) c.id,
+        for (final c in _colByGroup.values)
+          if (_isHungerGamesCollection(c)) c.id,
+      }.toList()
+        ..sort();
+      return MovieCollection(
+        131635, // Stable app grouping key; this is the original TMDB collection ID.
+        'The Hunger Games',
+        collectionIds: ids,
+      );
+    }
+    return raw;
+  }
+
+  // Keep the actual TMDB collection for validation and collection-cache lookups.
+  MovieCollection? _rawCollectionOfGroup(TitleGroup g) {
     if (g.kind != MediaKind.movie) return null;
     final id = g.items.first.tmdbId;
     return (id == null ? null : _colByMovie[id]) ?? _colByGroup[g.key];
   }
+
+  bool _isHungerGamesCollection(MovieCollection collection) =>
+      collection.name.toLowerCase().contains('hunger games');
 
   // Films whose TMDB id is missing or wrong are placed in their series by title instead (group key -> series).
   final Map<String, MovieCollection> _colByGroup = {};
@@ -287,7 +315,7 @@ class AppState extends ChangeNotifier {
     for (final g in List<TitleGroup>.of(groups)) {
       if (g.kind != MediaKind.movie) continue;
       final id = g.items.first.tmdbId;
-      final cur = collectionOfGroup(g);
+      final cur = _rawCollectionOfGroup(g);
       // 1. Wrong series: the series does not list this film (by id or by title).
       if (cur != null) {
         final list = parts[cur.id] ?? const <TmdbSuggestion>[];
@@ -354,6 +382,27 @@ class AppState extends ChangeNotifier {
       notifyListeners();
       _scheduleSync(); // publish the series info so other devices can group the films too
     }
+  }
+
+  /// Combines multiple TMDB collection lists into one franchise list.
+  /// Duplicate films are removed by TMDB movie ID and sorted by release date.
+  Future<List<TmdbSuggestion>> collectionPartsFor(
+    MovieCollection collection,
+  ) async {
+    final ids = collection.collectionIds.isEmpty
+        ? <int>[collection.id]
+        : collection.collectionIds;
+    final lists = await Future.wait(ids.map(collectionPartsOf));
+    final byId = <int, TmdbSuggestion>{
+      for (final part in lists.expand((parts) => parts)) part.id: part,
+    };
+    final combined = byId.values.toList()
+      ..sort(
+        (a, b) => (a.releaseDate ?? '9999').compareTo(
+          b.releaseDate ?? '9999',
+        ),
+      );
+    return combined;
   }
 
   /// The films of a series in release order (cached).

@@ -142,7 +142,7 @@ class _SeriesSheet extends StatelessWidget {
           maxHeight: MediaQuery.of(context).size.height * 0.8,
         ),
         child: FutureBuilder<List<TmdbSuggestion>>(
-          future: app.collectionPartsOf(entry.collection.id),
+          future: app.collectionPartsFor(entry.collection),
           builder: (context, snap) {
             // Films we own, found by TMDB id, or by title when the id is missing or wrong.
             TitleGroup? ownedOf(TmdbSuggestion p) {

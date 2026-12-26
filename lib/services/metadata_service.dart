@@ -33,7 +33,7 @@ class MetadataService {
     final searchYear = overrideQuery == null ? item.year : null;
     // The cache key means every episode of one series shares one lookup.
     final cacheKey =
-        'v2:${isTv ? 'tv' : 'movie'}:${normalizeTitle(query)}:${isTv ? '' : (searchYear ?? '')}';
+        'v3:${isTv ? 'tv' : 'movie'}:${normalizeTitle(query)}:${isTv ? '' : (searchYear ?? '')}';
 
     TmdbMatch? match;
     var haveAnswer = false;

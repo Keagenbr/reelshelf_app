@@ -66,9 +66,17 @@ class TmdbSuggestion {
 
 /// A movie series on TMDB (for example "Transformers Collection").
 class MovieCollection {
-  const MovieCollection(this.id, this.name);
+  const MovieCollection(
+    this.id,
+    this.name, {
+    this.collectionIds = const [],
+  });
+
   final int id;
   final String name;
+
+  // Multiple TMDB collection IDs can represent one franchise in the app.
+  final List<int> collectionIds;
 }
 
 /// One episode of a season, as TMDB lists it.
@@ -174,7 +182,11 @@ class TmdbClient {
     // File names often carry a wrong year (for example "The Boss Baby (2021)" is the 2017 film).
     // When nothing with the same title came back, search again without the year.
     if (year != null &&
-        (best == null || normalizeTitle(best.title) != normalizeTitle(title))) {
+        (best == null ||
+            _titleSimilarity(
+                  normalizeTitle(title),
+                  normalizeTitle(best.title),
+                ) < 0.9)) {
       final noYear = await _get('/search/movie', {
         'api_key': apiKey,
         'query': title,
@@ -187,7 +199,15 @@ class TmdbClient {
         dateKey: 'release_date',
       );
       if (alt != null &&
-          (best == null || normalizeTitle(alt.title) == normalizeTitle(title)))
+          (best == null ||
+              _titleSimilarity(
+                    normalizeTitle(title),
+                    normalizeTitle(alt.title),
+                  ) >
+                  _titleSimilarity(
+                    normalizeTitle(title),
+                    normalizeTitle(best.title),
+                  )))
         return alt;
     }
     return best;
@@ -276,6 +296,20 @@ class TmdbClient {
     required String dateKey,
   }) => _best(json, '', null, titleKey: titleKey, dateKey: dateKey);
 
+  /// Compares a search query with a candidate title without rewarding unrelated hits.
+  /// Exact titles rank highest; subtitle/prefix variants are accepted; otherwise require
+  /// most query words to appear in the candidate title.
+  double _titleSimilarity(String wanted, String candidate) {
+    if (wanted.isEmpty || candidate.isEmpty) return 0;
+    if (wanted == candidate) return 1;
+    if (candidate.contains(wanted) || wanted.contains(candidate)) return 0.9;
+    final wantedWords = wanted.split(' ').where((w) => w.isNotEmpty).toSet();
+    final candidateWords = candidate.split(' ').where((w) => w.isNotEmpty).toSet();
+    if (wantedWords.isEmpty) return 0;
+    final shared = wantedWords.intersection(candidateWords).length;
+    return shared / wantedWords.length;
+  }
+
   /// Picks the best of the first results: the same title wins, then the closest year,
   /// then TMDB's own order (most popular first). Plain "first result" picked sequels by mistake.
   TmdbMatch? _best(
@@ -294,10 +328,11 @@ class TmdbClient {
       final r = results[n] as Map<String, dynamic>;
       final date = (r[dateKey] as String?) ?? '';
       final y = date.length >= 4 ? int.tryParse(date.substring(0, 4)) : null;
-      var score = 0.0;
-      if (wanted.isNotEmpty &&
-          normalizeTitle((r[titleKey] as String?) ?? '') == wanted)
-        score += 10; // same title
+      final candidateTitle = normalizeTitle((r[titleKey] as String?) ?? '');
+      final similarity = _titleSimilarity(wanted, candidateTitle);
+      // Never assign an unrelated TMDB result just because it ranked first.
+      if (wanted.isNotEmpty && similarity < 0.6) continue;
+      var score = similarity * 10;
       if (year != null && y != null) {
         final d = (year - y).abs();
         score += d == 0 ? 3 : (d == 1 ? 1.5 : 0);
@@ -308,7 +343,9 @@ class TmdbClient {
         pick = r;
       }
     }
-    final r = pick!;
+    // A search with no title-relevant candidate is a genuine miss, not a match.
+    if (pick == null) return null;
+    final r = pick;
     final date = (r[dateKey] as String?) ?? '';
     return TmdbMatch(
       id: r['id'] as int,
