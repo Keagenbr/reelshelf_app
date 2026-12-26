@@ -68,3 +68,14 @@ If you change a file in `public/`, bump `CACHE` in `public/sw.js` so phones pick
 - AniList is not handled by the server. The apps read a public AniList profile directly (the web app from the browser, the Flutter apps from the device), because AniList blocks shared Cloudflare Workers addresses. Library items carry an `anime` flag, used to mark which AniList entries are downloaded.
 - `PWNED_CHECK = "off"` (environment variable) turns off the breach lookup, which otherwise fails open when the lookup service is unreachable.
 - `public/_headers` sets the security headers (CSP, frame blocking, HSTS) for the web app.
+
+
+## Friend connections migration
+
+Before deploying the updated Worker, apply the additive migration to an existing D1 database:
+
+```sh
+npx wrangler d1 execute reelshelf --remote --file=server/migrations/0002_friends.sql
+```
+
+Users generate a shareable friend code and give it to another Reelshelf account. Connecting creates a mutual relationship; it does not grant account access. A connected user can view titles only when the owner enables **Share my library** in Profile. The shared response contains titles, years, episode counts, and TMDB poster paths only—never local paths or filenames. Generating a new code invalidates the previous code.
