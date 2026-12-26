@@ -31,9 +31,15 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       _busy = true;
       _message = null;
     });
-    final msg = await UpdateInstaller.install(widget.info, (p) {
-      if (mounted) setState(() => _progress = p);
-    });
+    String? msg;
+    try {
+      msg = await UpdateInstaller.install(widget.info, (p) {
+        if (mounted) setState(() => _progress = p);
+      });
+    } catch (error) {
+      // Keep the dialog usable and show download or platform-installer errors.
+      msg = 'Could not install the update: $error';
+    }
     if (mounted) setState(() {
       _busy = false;
       _message = msg;

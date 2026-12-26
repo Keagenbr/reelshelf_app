@@ -692,7 +692,7 @@ export default {
       if (path === '/friends/code' && method === 'POST') return await myFriendCode(request, env);
       if (path === '/friends' && method === 'GET') return await friendList(request, env);
       if (path === '/friends/connect' && method === 'POST') return await connectFriend(request, env);
-      const disconnect = path.match(/^\\/friends\\/([A-Za-z0-9_.-]{3,32})$/);
+      const disconnect = path.match(/^\/friends\/([A-Za-z0-9_.-]{3,32})$/);
       if (disconnect && method === 'DELETE') return await disconnectFriend(request, env, disconnect[1]);
       if (path === '/library' && method === 'PUT') return await putLibrary(request, env);
       if (path === '/library' && method === 'GET') return await getLibrary(request, env);

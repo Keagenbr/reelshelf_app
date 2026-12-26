@@ -234,7 +234,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ? 'Check for updates'
                   : (app.update!.available ? 'Update available: ${app.update!.latestVersion}' : 'You have the latest version (${app.update!.currentVersion})'),
             ),
-            subtitle: Text(app.checkingUpdate ? 'Checking...' : (app.updateError ?? 'Downloads from the project releases on GitHub')),
+            subtitle: Text(app.checkingUpdate ? 'Checking...' : (app.updateError ?? 'Checks GitHub Releases at startup and whenever you tap Check')),
             trailing: (app.update?.available ?? false)
                 ? FilledButton(onPressed: () => showUpdateDialog(context, app.update!), child: const Text('Update'))
                 : OutlinedButton(onPressed: app.checkingUpdate ? null : () => app.checkUpdate(manual: true), child: const Text('Check')),

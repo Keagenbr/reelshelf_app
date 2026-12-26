@@ -27,6 +27,7 @@ Future<void> main() async {
   // 2. Permissions (added before <application>).
   const permissions = [
     'android.permission.INTERNET',
+    'android.permission.REQUEST_INSTALL_PACKAGES', // Open the package installer after the user approves an APK update
     'android.permission.ACCESS_NETWORK_STATE', // Wi-Fi versus mobile data
     'android.permission.READ_MEDIA_VIDEO', // Android 13+
     'android.permission.READ_EXTERNAL_STORAGE', // Android 12 and older

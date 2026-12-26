@@ -9,6 +9,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
+import 'package:open_filex/open_filex.dart';
 
 import 'browser_launcher.dart';
 import 'update_service.dart';
@@ -26,13 +27,9 @@ class UpdateInstaller {
       await BrowserLauncher.open(Uri.parse(info.releaseUrl), 'system');
       return 'Opened the release page. Download the file for your platform there.';
     }
-    if (Platform.isAndroid) {
-      final ok = await BrowserLauncher.open(Uri.parse(url), 'system');
-      return ok
-          ? 'The download started. When it finishes, open the downloaded file and tap Install.'
-          : 'Could not open the download.';
+    if (!Platform.isAndroid && !Platform.isWindows && !Platform.isLinux) {
+      return 'Updating is not supported on this system.';
     }
-    if (!Platform.isWindows && !Platform.isLinux) return 'Updating is not supported on this system.';
 
     // 1. Download to a temporary folder.
     final dir = await Directory.systemTemp.createTemp('reelshelf_update_');
@@ -64,6 +61,19 @@ class UpdateInstaller {
         await dir.delete(recursive: true);
         return 'The downloaded file did not match the published checksum, so it was not installed.';
       }
+    }
+
+    // Android cannot silently replace an installed app. Open the verified APK with
+    // the system package installer; the user confirms the installation there.
+    if (Platform.isAndroid) {
+      final result = await OpenFilex.open(
+        file.path,
+        type: 'application/vnd.android.package-archive',
+      );
+      if (result.type != ResultType.done) {
+        return 'The APK was downloaded, but Android could not open the installer: ${result.message}';
+      }
+      return 'Android opened the installer. Approve the update in the system prompt to finish.';
     }
 
     // 3. A script waits for this app to close, copies the new files over it and starts it again.
