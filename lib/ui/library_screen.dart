@@ -157,7 +157,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   ),
                 ),
                 IconButton(
-                  tooltip: 'View friend library',
+                  tooltip: 'Friends',
                   icon: const Icon(Icons.people_alt_rounded),
                   onPressed: () => openFriendLibrary(context),
                 ),

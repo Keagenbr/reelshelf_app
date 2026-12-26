@@ -244,6 +244,29 @@ class ApiClient {
         .toList();
   }
 
+  /// Generates a new friend code; a new code invalidates the previous one.
+  Future<String> myFriendCode() async {
+    final data = await _send('POST', '/friends/code');
+    return data['code'] as String;
+  }
+
+  /// Lists mutually connected accounts.
+  Future<List<FriendSummary>> friends() async {
+    final data = await _send('GET', '/friends');
+    return [for (final e in data['friends'] as List) FriendSummary.fromJson(Map<String, dynamic>.from(e as Map))];
+  }
+
+  /// Connects to the owner of a friend code.
+  Future<String> connectFriend(String code) async {
+    final data = await _send('POST', '/friends/connect', body: {'code': code});
+    return data['username'] as String;
+  }
+
+  /// Removes a mutual friend connection.
+  Future<void> disconnectFriend(String username) async {
+    await _send('DELETE', '/friends/' + Uri.encodeComponent(username));
+  }
+
   /// A friend's library (titles only). Throws a 404 ApiException when they are not sharing.
   Future<List<FriendTitle>> friendLibrary(String username) async {
     final data = await _send(
@@ -257,23 +280,39 @@ class ApiClient {
           year: e['year'] as int?,
           isTv: e['isTv'] == true,
           count: (e['count'] as int?) ?? 1,
+          posterPath: e['poster'] as String?,
         ),
     ];
   }
 }
 
 /// One title in a friend's library.
+class FriendSummary {
+  const FriendSummary({required this.username, required this.displayName, required this.sharingLibrary});
+  final String username;
+  final String displayName;
+  final bool sharingLibrary;
+
+  factory FriendSummary.fromJson(Map<String, dynamic> json) => FriendSummary(
+    username: json['username'] as String,
+    displayName: (json['displayName'] as String?) ?? '',
+    sharingLibrary: json['sharingLibrary'] == true,
+  );
+}
+
 class FriendTitle {
   const FriendTitle({
     required this.title,
     this.year,
     required this.isTv,
     required this.count,
+    this.posterPath,
   });
   final String title;
   final int? year;
   final bool isTv;
   final int count; // episodes, for a series
+  final String? posterPath; // TMDB poster path, never a local path
 }
 
 /// A title that lives on another of your devices (view only here).
