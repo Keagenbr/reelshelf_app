@@ -232,7 +232,7 @@ await test('friend library: opt-in only, titles only, hidden titles never leave 
   // The friend publishes a library but is not sharing yet.
   const put = await call('PUT', '/library', { token: friendToken, body: { deviceId: 'device-friend-1', deviceName: 'PC', items: [
     { title: 'Heat', year: 1995, watchKey: 'movie:heat:1995', file: 'Heat.1995.mkv' },
-    { title: 'The Matrix', year: 1999, watchKey: 'movie:the matrix:1999', file: 'matrix.mp4' },
+    { title: 'The Matrix', year: 1999, watchKey: 'movie:the matrix:1999', poster: '/matrix.jpg', file: 'matrix.mp4' },
     { title: 'Lucifer', season: 1, episode: 1, watchKey: 'tv:lucifer:1:1', file: 'l1.mkv' },
     { title: 'Lucifer', season: 1, episode: 2, watchKey: 'tv:lucifer:1:2', file: 'l2.mkv' },
   ] } });
@@ -253,11 +253,26 @@ await test('friend library: opt-in only, titles only, hidden titles never leave 
   assert.equal(d.anilistUser, 'Pal_1');
   assert.deepEqual(d.hidden, ['movie:heat:1995']); // malformed key dropped
 
+  // Connect using the friend's share code before reading their library.
+  const code = await call('POST', '/friends/code', { token: friendToken });
+  assert.equal(code.status, 200);
+  assert.match(code.data.code, /^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  assert.equal((await call('GET', '/users/friend/library', { token: adminToken })).status, 403);
+  const linked = await call('POST', '/friends/connect', { token: adminToken, body: { code: code.data.code.toLowerCase() } });
+  assert.equal(linked.status, 200);
+  assert.equal(linked.data.username, 'friend');
+  const list = await call('GET', '/friends', { token: adminToken });
+  assert.equal(list.status, 200);
+  assert.equal(list.data.friends[0].username, 'friend');
+
   const r = await call('GET', '/users/friend/library', { token: adminToken });
   assert.equal(r.status, 200);
   assert.deepEqual(r.data.items.map((i) => i.title), ['Lucifer', 'The Matrix']); // Heat is hidden
   assert.equal(r.data.items.find((i) => i.title === 'Lucifer').count, 2);
+  assert.equal(r.data.items.find((i) => i.title === 'The Matrix').poster, '/matrix.jpg');
   assert.ok(!JSON.stringify(r.data).includes('mkv') && !JSON.stringify(r.data).includes('mp4')); // no file names
+  assert.equal((await call('DELETE', '/friends/friend', { token: adminToken })).status, 200);
+  assert.equal((await call('GET', '/users/friend/library', { token: adminToken })).status, 403);
 });
 
 await test('password policy: length, username, repetition, common passwords', async () => {
