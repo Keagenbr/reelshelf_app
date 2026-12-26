@@ -201,6 +201,20 @@ await test('desktop publishes its library and the web app reads it back', async 
   assert.equal((await call('GET', '/library', { token: adminToken })).data.devices[0].items.length, 1);
 });
 
+await test('library snapshot keeps poster path and movie series, and drops a bad poster path', async () => {
+  const items = [
+    { title: 'Dune', year: 2021, tmdbId: 438631, poster: '/abc_DEF-1.jpg', collId: 726871, collName: 'Dune Collection', watchKey: 'movie:dune:2021' },
+    { title: 'Evil', year: 2020, tmdbId: 1, poster: 'https://evil.example/x.jpg', collId: 'x', watchKey: 'movie:evil:2020' },
+  ];
+  await call('PUT', '/library', { token: adminToken, body: { deviceId: 'desktop-poster1', deviceName: 'PC', items } });
+  const d = (await call('GET', '/library', { token: adminToken })).data.devices.find((x) => x.deviceId === 'desktop-poster1');
+  assert.equal(d.items[0].poster, '/abc_DEF-1.jpg');
+  assert.equal(d.items[0].collId, 726871);
+  assert.equal(d.items[0].collName, 'Dune Collection');
+  assert.equal(d.items[1].poster, null);
+  assert.equal(d.items[1].collId, null);
+});
+
 await test('library endpoints need a login, a valid device id, and are private per user', async () => {
   assert.equal((await call('GET', '/library')).status, 401);
   assert.equal((await call('PUT', '/library', { token: adminToken, body: { deviceId: 'x', items: [] } })).status, 400);

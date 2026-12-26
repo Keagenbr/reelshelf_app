@@ -1,5 +1,8 @@
 // Profile and link sources: account info, sites for "Find online", sharing, and importing a friend's sites.
 
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -878,19 +881,8 @@ class _SitesCard extends StatelessWidget {
               p.animeSite,
               (v) => app.updateProfile(p.copyWith(animeSite: v)),
             ),
-            // Which browser opens these sites (desktop only; Android uses its default browser).
-            if (BrowserLauncher.detect().isNotEmpty)
-              DropdownButtonFormField<String>(
-                value: (app.settings.browser == 'system' || BrowserLauncher.detect().any((b) => b.path == app.settings.browser))
-                    ? app.settings.browser
-                    : 'system',
-                decoration: const InputDecoration(labelText: 'Open sites in'),
-                items: [
-                  const DropdownMenuItem(value: 'system', child: Text('System default browser')),
-                  for (final b in BrowserLauncher.detect()) DropdownMenuItem(value: b.path, child: Text(b.name)),
-                ],
-                onChanged: (v) => app.updateSettings((x) => x.browser = v ?? 'system'),
-              ),
+            // Which browser opens these sites (all platforms).
+            const _BrowserPicker(),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Let friends view my library'),
@@ -903,6 +895,69 @@ class _SitesCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+
+/// "Open sites in": system default, a browser found on this device, or (desktop) any program the person picks.
+class _BrowserPicker extends StatefulWidget {
+  const _BrowserPicker();
+
+  @override
+  State<_BrowserPicker> createState() => _BrowserPickerState();
+}
+
+class _BrowserPickerState extends State<_BrowserPicker> {
+  List<BrowserChoice> _found = const []; // browsers detected on this device
+  static const _pickValue = '__pick__'; // menu entry that opens the file chooser
+
+  @override
+  void initState() {
+    super.initState();
+    // Detection can take a moment on Android, so it runs after the first build.
+    BrowserLauncher.detect().then((list) {
+      if (mounted) setState(() => _found = list);
+    });
+  }
+
+  // Short label for a saved choice that is not in the detected list (a program the person picked).
+  String _labelFor(String v) {
+    final name = v.split(RegExp(r'[\\/]')).last;
+    return name.isEmpty ? v : name;
+  }
+
+  Future<void> _choose(AppState app, String? v) async {
+    if (v == _pickValue) {
+      // Desktop only: let the person pick any browser program.
+      final r = await FilePicker.platform.pickFiles(dialogTitle: 'Choose a browser program', type: FileType.any);
+      final path = r?.files.single.path;
+      if (path != null) app.updateSettings((x) => x.browser = path);
+      return;
+    }
+    app.updateSettings((x) => x.browser = v ?? 'system');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    final current = app.settings.browser;
+    final desktop = Platform.isWindows || Platform.isLinux;
+    final known = current == 'system' || _found.any((b) => b.path == current);
+    return DropdownButtonFormField<String>(
+      key: ValueKey('$current:${_found.length}'), // rebuild so the shown value follows the setting
+      value: current,
+      isExpanded: true,
+      decoration: const InputDecoration(labelText: 'Open sites in'),
+      items: [
+        const DropdownMenuItem(value: 'system', child: Text('System default browser')),
+        for (final b in _found) DropdownMenuItem(value: b.path, child: Text(b.name)),
+        // A program picked by hand that is not one of the detected browsers.
+        if (!known && !current.startsWith('pkg:')) DropdownMenuItem(value: current, child: Text(_labelFor(current))),
+        if (!known && current.startsWith('pkg:')) DropdownMenuItem(value: current, child: Text(current.substring(4))),
+        if (desktop) const DropdownMenuItem(value: _pickValue, child: Text('Choose a program...')),
+      ],
+      onChanged: (v) => _choose(app, v),
     );
   }
 }

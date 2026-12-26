@@ -153,12 +153,7 @@ class AppState extends ChangeNotifier {
     // Windows and Linux: start with the user's Downloads folder; more can be added in Settings.
     final defaults = <String>[];
     if (Platform.isAndroid) {
-      // The usual places videos live on a phone.
-      defaults.addAll([
-        '/storage/emulated/0/Movies',
-        '/storage/emulated/0/Download',
-        '/storage/emulated/0/DCIM/Camera',
-      ]);
+      // The phone starts with no folders: the person adds the ones they want in Settings.
     } else {
       final downloads = await getDownloadsDirectory();
       if (downloads != null) defaults.add(downloads.path);
@@ -279,7 +274,10 @@ class AppState extends ChangeNotifier {
     } finally {
       _colBusy = false;
     }
-    if (changed) notifyListeners();
+    if (changed) {
+      notifyListeners();
+      _scheduleSync(); // publish the series info so other devices can group the films too
+    }
   }
 
   /// The films of a series in release order (cached).
@@ -813,17 +811,24 @@ class AppState extends ChangeNotifier {
               title: title,
               year: isTv ? null : year,
               isTv: isTv,
-              anime: m['anime'] == true,
+              // A manual "mark as anime" on this device (synced from the other apps) wins over the flag the other device sent.
+              anime: settings.animeOverrides[key] ?? (m['anime'] == true),
               count: 1,
               device: '${d['deviceName']}',
+              poster: m['poster'] as String?,
+              collId: m['collId'] as int?,
+              collName: m['collName'] as String?,
+              added: seen.length,
             );
           } else if (isTv) {
             seen[key] = RemoteTitle(
               title: cur.title,
               isTv: true,
-              anime: cur.anime,
+              anime: cur.anime || m['anime'] == true,
               count: cur.count + 1,
               device: cur.device,
+              poster: cur.poster ?? m['poster'] as String?,
+              added: cur.added,
             );
           }
         }
@@ -972,9 +977,36 @@ class AppState extends ChangeNotifier {
         for (final g in groups)
           for (final i in g.items) i.path: g.isAnime,
       };
+      // Poster paths and movie series (from the TMDB cache) so other devices can show thumbnails and groups.
+      final colOf = <int, MovieCollection>{};
+      final posterOf = <int, String>{};
+      var lookups = 0; // at most this many TMDB calls per upload; the rest follow on the next sync
+      for (final i in items.take(5000)) {
+        final id = i.tmdbId;
+        if (id == null || posterOf.containsKey(id)) continue;
+        final isTv = i.kind == MediaKind.episode;
+        final ck = 'pp:${isTv ? 'tv' : 'movie'}:$id';
+        var path = await db.cacheGet(ck);
+        if (path == null && _canUseTmdb && lookups < 40) {
+          lookups++;
+          try {
+            path = await tmdb.posterPathFor(settings.tmdbKey, id, isTv) ?? '';
+            await db.cachePut(ck, path);
+          } catch (_) {/* offline: try again next time */}
+        }
+        if (path != null && path.isNotEmpty) posterOf[id] = path;
+        if (!isTv) {
+          final c = _colByMovie[id];
+          if (c != null) colOf[id] = c;
+        }
+      }
       final rows = <Map<String, Object?>>[
         for (final i in items.take(5000))
           {
+            'tmdbId': i.tmdbId,
+            'poster': i.tmdbId == null ? null : posterOf[i.tmdbId],
+            'collId': i.tmdbId == null ? null : colOf[i.tmdbId]?.id,
+            'collName': i.tmdbId == null ? null : colOf[i.tmdbId]?.name,
             'title': i.title,
             'year': i.year,
             'season': i.season,

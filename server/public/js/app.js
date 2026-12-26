@@ -13,6 +13,7 @@ const db = new IdbStore();
 const $app = document.getElementById('app');
 let token = null, user = null, tmdbKey = '';
 let syncTimer = null;
+let libSort = (() => { try { return localStorage.getItem('libSort') || 'added'; } catch { return 'added'; } })(); // added | az | za | new | old
 let libTab = 'movies'; // Library tab: movies | series | anime
 let aniFilter = 'watching'; // Anime tab: which part of your AniList to show
 let animeOv = {}; // titles moved into/out of Anime by hand on this phone: key -> true/false
@@ -303,7 +304,7 @@ async function vLibrary() {
   const w = await watchedMap();
   animeOv = (await db.get('meta', 'animeOv')) ?? {};
   const tiles = [];
-  const mine = groups.filter((g) => tabOf(g.isTv, animeOv[g.key] === true) === libTab);
+  const mine = sortGroups(groups.filter((g) => tabOf(g.isTv, animeOv[g.key] === true) === libTab));
   tiles.push(...await tilesWithSeries(mine, 'L', async (g) => {
     const isAnime = animeOv[g.key] === true; // files on this phone have no anime flag, only the manual one
     const url = await posterFor(g);
@@ -322,7 +323,7 @@ async function vLibrary() {
   const hiddenSet = new Set((await sync.getProfile(db)).data.hidden ?? []);
   const counts = { movies: 0, series: 0, anime: 0 };
   for (const g of dg) counts[tabOf(g.isTv, g.anime = animeOv[g.gk] ?? g.items.some((i) => i.anime === true))]++;
-  const dmine = dg.filter((g) => tabOf(g.isTv, g.anime) === libTab);
+  const dmine = sortGroups(dg.filter((g) => tabOf(g.isTv, g.anime) === libTab));
   dtiles.push(...await tilesWithSeries(dmine, 'D', async (g) => {
     const url = await posterFor(g);
     const st = groupStatus(g.items.map((i) => w.get(i.watchKey) ?? 0));
@@ -335,8 +336,11 @@ async function vLibrary() {
       ${statusChip(st)}
       ${kebab(statusActions(st, `data-dg="${esc(g.gk)}"`).concat(animeAction(g.anime, `data-da="${esc(g.gk)}"`)).concat([{ label: `${icon(hiddenSet.has(g.gk) ? 'check' : 'x', 16)}<span>${hiddenSet.has(g.gk) ? 'Show to friends' : 'Hide from friends'}</span>`, attrs: `data-dh="${esc(g.gk)}"` }]))}</div>`;
   }));
-  const tabs = `<div class="tabs">${[['movies', 'Movies'], ['series', 'Series'], ['anime', 'Anime']]
-    .map(([k, l]) => `<button class="${libTab === k ? 'on' : ''}" data-tab="${k}">${l}${devices.length ? ` <small>${counts[k]}</small>` : ''}</button>`).join('')}</div>`;
+  // Tabs and sort menu in one bar that stays on screen: it hides while scrolling down and returns on scroll up.
+  const sorts = [['added', 'Recently added'], ['az', 'Title A-Z'], ['za', 'Title Z-A'], ['new', 'Year, newest'], ['old', 'Year, oldest']];
+  const tabs = `<div class="bar"><div class="tabs">${[['movies', 'Movies'], ['series', 'Series'], ['anime', 'Anime']]
+    .map(([k, l]) => `<button class="${libTab === k ? 'on' : ''}" data-tab="${k}">${l}${devices.length ? ` <small>${counts[k]}</small>` : ''}</button>`).join('')}</div>
+    <select id="sortsel" aria-label="Sort">${sorts.map(([k, l]) => `<option value="${k}"${libSort === k ? ' selected' : ''}>${l}</option>`).join('')}</select></div>`;
   const desk = devices.length
     ? `<input id="ls" type="search" placeholder="Search your library" autocomplete="off"><div class="grid">${dtiles.join('') || '<p class="mut">Nothing here yet.</p>'}</div>`
     : `<div class="card"><b>Your computer's library</b><p class="mut">It appears here after the desktop app syncs: open Profile in the desktop app and tap Sync now, then tap Refresh here.</p></div>`;
@@ -358,13 +362,27 @@ function groupDesktop(devices) {
     const wk = it.watchKey || '';
     const isTv = wk.startsWith('tv:') || it.season != null;
     const key = isTv ? (wk ? wk.split(':').slice(0, 2).join(':') : `tv:${normalizeTitle(it.title)}`) : (wk || `movie:${normalizeTitle(it.title)}:${it.year ?? ''}`);
-    if (!map.has(key)) map.set(key, { key: `d:${key}`, gk: key, title: it.title, year: isTv ? null : it.year, isTv, items: [], seen: new Set() });
+    if (!map.has(key)) map.set(key, { ord: map.size, key: `d:${key}`, gk: key, title: it.title, year: isTv ? null : it.year, isTv, items: [], seen: new Set() });
     const g = map.get(key);
     const id = wk || `${it.title}|${it.file}`;
     if (g.seen.has(id)) continue; // the same file listed by two computers counts once
     g.seen.add(id); g.items.push(it);
   }
   return [...map.values()].sort((a, b) => a.title.localeCompare(b.title));
+}
+
+// Orders tiles by the chosen sort. Newest additions come first by default.
+function sortGroups(list) {
+  const added = (g) => g.ord ?? Math.max(0, ...g.items.map((i) => i.addedAt ?? i.added ?? 0));
+  const y = (g) => g.year ?? 0;
+  const cmp = {
+    az: (a, b) => a.title.localeCompare(b.title),
+    za: (a, b) => b.title.localeCompare(a.title),
+    new: (a, b) => y(b) - y(a),
+    old: (a, b) => (a.year ?? 9999) - (b.year ?? 9999),
+    added: (a, b) => added(b) - added(a),
+  }[libSort] ?? (() => 0);
+  return [...list].sort(cmp);
 }
 
 // A friend's library: titles only, opened from Library > Friends. Their hidden titles never reach this page.
@@ -598,6 +616,9 @@ function bindLibraryList() {
   document.querySelectorAll('[data-af]').forEach((b) => b.onclick = () => { aniFilter = b.dataset.af; render(); });
   // Tabs.
   document.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { libTab = b.dataset.tab; render(); });
+  // Sort order (remembered on this device).
+  const ss = document.getElementById('sortsel');
+  if (ss) ss.onchange = () => { libSort = ss.value; try { localStorage.setItem('libSort', libSort); } catch { /* storage blocked: keep it for this visit */ } render(); };
   // Move a title in or out of Anime (kept on this phone; the desktop app has its own switch).
   document.querySelectorAll('[data-ga],[data-da]').forEach((b) => b.onclick = async () => {
     const k = b.dataset.ga ?? b.dataset.da;
@@ -853,4 +874,22 @@ function bindProfile() {
   if (!location.hash) location.hash = token ? '#/library' : '#/login';
   await render();
   scheduleSync(500);
+})();
+
+
+// Sticky category bar: slide it away when scrolling down, bring it back as soon as the page scrolls up.
+(() => {
+  let last = window.scrollY;
+  window.addEventListener('scroll', () => {
+    const bar = document.querySelector('.bar');
+    const y = window.scrollY;
+    if (bar) {
+      // Sit right under the page header, whatever its height is on this phone.
+      const h = document.querySelector('header');
+      if (h) bar.style.top = `${h.offsetHeight}px`;
+      if (y > last + 6 && y > 80) bar.classList.add('hide');
+      else if (y < last - 6 || y <= 80) bar.classList.remove('hide');
+    }
+    last = y;
+  }, { passive: true });
 })();

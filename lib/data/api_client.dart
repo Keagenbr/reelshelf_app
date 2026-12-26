@@ -285,7 +285,15 @@ class RemoteTitle {
     required this.anime,
     required this.count,
     required this.device,
+    this.poster,
+    this.collId,
+    this.collName,
+    this.added = 0,
   });
+  final String? poster; // TMDB poster path, shown from image.tmdb.org
+  final int? collId; // movie series this film belongs to
+  final String? collName;
+  final int added; // order the other device listed it (for sorting)
   final String title;
   final int? year;
   final bool isTv;

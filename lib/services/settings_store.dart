@@ -36,6 +36,10 @@ class SettingsStore {
   String get browser => _p.getString('browser') ?? 'system';
   set browser(String v) => _p.setString('browser', v);
 
+  // How the library is ordered: added (newest first), az, za, new (year, newest first), old (year, oldest first).
+  String get sort => _p.getString('sort') ?? 'added';
+  set sort(String v) => _p.setString('sort', v);
+
   // The last AniList list that was read (JSON), so the Anime tab also works offline.
   String get aniCache => _p.getString('aniCache') ?? '';
   set aniCache(String v) => _p.setString('aniCache', v);

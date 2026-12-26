@@ -500,6 +500,10 @@ function cleanLibraryItem(i) {
     quality: i.quality ? String(i.quality).slice(0, 12) : null,
     watchKey: String(i.watchKey ?? '').slice(0, 200),
     anime: i.anime === true, // counted as anime (used for the Anime tab and the AniList sync)
+    tmdbId: toInt(i.tmdbId), // lets other devices show the poster and group films of one series
+    poster: /^\/[A-Za-z0-9_-]{1,60}\.(jpg|png)$/.test(String(i.poster ?? '')) ? String(i.poster) : null, // TMDB poster path only
+    collId: toInt(i.collId), // TMDB movie series (collection) id
+    collName: i.collName ? String(i.collName).trim().slice(0, 100) : null,
     file: String(i.file ?? '').slice(0, 200),
   };
 }

@@ -1,6 +1,7 @@
 // Screen 1: the library grid with filters and a "Continue Watching" row.
 
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -12,6 +13,7 @@ import 'anime_section.dart';
 import 'details_screen.dart';
 import 'friend_library_screen.dart';
 import 'play_helper.dart';
+import 'remote_tiles.dart';
 import 'poster_tile.dart';
 import 'series_tile.dart';
 import 'theme.dart';
@@ -78,11 +80,46 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final remote = [
       for (final t in app.remoteTitles)
         if (_filter == 'all' ||
-            (_filter == 'movie' && !t.isTv) ||
-            (_filter == 'series' && t.isTv) ||
+            (_filter == 'movie' && !t.isTv && !t.anime) ||
+            (_filter == 'series' && t.isTv && !t.anime) ||
             (_filter == 'anime' && t.anime))
           t,
     ];
+
+    // Apply the chosen sort order to this device's tiles and to the other devices' tiles.
+    final sort = app.settings.sort;
+    int cmp(String an, int? ay, int aa, String bn, int? by, int ba) {
+      switch (sort) {
+        case 'az':
+          return an.toLowerCase().compareTo(bn.toLowerCase());
+        case 'za':
+          return bn.toLowerCase().compareTo(an.toLowerCase());
+        case 'new':
+          return (by ?? 0).compareTo(ay ?? 0);
+        case 'old':
+          return (ay ?? 9999).compareTo(by ?? 9999);
+        default:
+          return ba.compareTo(aa); // recently added first
+      }
+    }
+
+    String nameOf(Object e) => e is SeriesEntry ? e.collection.name : (e as TitleGroup).title;
+    int? yearOf(Object e) => e is SeriesEntry
+        ? e.groups.map((g) => g.year).whereType<int>().fold<int?>(null, (a, b) => a == null || b < a ? b : a)
+        : (e as TitleGroup).year;
+    int addedOf(Object e) => e is SeriesEntry
+        ? e.groups.map((g) => g.items.map((i) => i.addedAt).reduce(max)).reduce(max)
+        : (e as TitleGroup).items.map((i) => i.addedAt).reduce(max);
+    entries.sort((a, b) => cmp(nameOf(a), yearOf(a), addedOf(a), nameOf(b), yearOf(b), addedOf(b)));
+
+    String rName(Object e) => e is RemoteSeries ? e.name : (e as RemoteTitle).title;
+    int? rYear(Object e) => e is RemoteSeries
+        ? e.films.map((f) => f.year).whereType<int>().fold<int?>(null, (a, b) => a == null || b < a ? b : a)
+        : (e as RemoteTitle).year;
+    int rAdded(Object e) => e is RemoteSeries ? -e.films.map((f) => f.added).reduce(min) : -(e as RemoteTitle).added;
+    // Movie series from other devices become one tile, then the same order applies.
+    final remoteEntries = groupRemote(remote)
+      ..sort((a, b) => cmp(rName(a), rYear(a), rAdded(a), rName(b), rYear(b), rAdded(b)));
 
     return CustomScrollView(
       slivers: [
@@ -138,27 +175,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
         ),
         const SliverToBoxAdapter(child: UpdateBanner()),
-        // Filter chips.
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-            child: Wrap(
-              spacing: 8,
-              children: [
-                for (final f in const [
-                  ['all', 'All'],
-                  ['movie', 'Movies'],
-                  ['series', 'Series'],
-                  ['anime', 'Anime'],
-                  ['unwatched', 'Unwatched'],
-                ])
-                  ChoiceChip(
-                    label: Text(f[1]),
-                    selected: _filter == f[0],
-                    onSelected: (_) => setState(() => _filter = f[0]),
-                  ),
-              ],
-            ),
+        // Category chips and the sort button. Hides while scrolling down and comes back as soon as you scroll up.
+        SliverPersistentHeader(
+          floating: true,
+          delegate: _FilterBarDelegate(
+            filter: _filter,
+            sort: sort,
+            onFilter: (f) => setState(() => _filter = f),
+            onSort: (v) => app.updateSettings((x) => x.sort = v),
+            background: Theme.of(context).scaffoldBackgroundColor,
           ),
         ),
         // Anime tab: refresh the AniList list on demand.
@@ -272,17 +297,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
               ),
             ),
           ),
-          SliverList(
-            delegate: SliverChildBuilderDelegate((context, n) {
-              final t = remote[n];
-              return ListTile(
-                leading: Icon(t.isTv ? Icons.tv_rounded : Icons.movie_rounded),
-                title: Text(t.title),
-                subtitle: Text(
-                  '${t.isTv ? '${t.count} episode${t.count == 1 ? '' : 's'}' : (t.year ?? '')} · ${t.device}',
-                ),
-              );
-            }, childCount: remote.length),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+            sliver: SliverGrid(
+              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 150,
+                mainAxisSpacing: 16,
+                crossAxisSpacing: 12,
+                childAspectRatio: 0.52,
+              ),
+              delegate: SliverChildBuilderDelegate((context, n) {
+                final e = remoteEntries[n];
+                return e is RemoteSeries ? RemoteSeriesTile(series: e) : RemoteTile(title: e as RemoteTitle);
+              }, childCount: remoteEntries.length),
+            ),
           ),
         ],
       ],
@@ -353,4 +381,86 @@ class _ContinueCard extends StatelessWidget {
       ),
     );
   }
+}
+
+
+/// The category chips plus a sort menu. Used as a floating header: it slides away when scrolling down
+/// and reappears when scrolling up.
+class _FilterBarDelegate extends SliverPersistentHeaderDelegate {
+  _FilterBarDelegate({
+    required this.filter,
+    required this.sort,
+    required this.onFilter,
+    required this.onSort,
+    required this.background,
+  });
+  final String filter;
+  final String sort;
+  final ValueChanged<String> onFilter;
+  final ValueChanged<String> onSort;
+  final Color background;
+
+  static const _filters = [
+    ['all', 'All'],
+    ['movie', 'Movies'],
+    ['series', 'Series'],
+    ['anime', 'Anime'],
+    ['unwatched', 'Unwatched'],
+  ];
+  static const _sorts = [
+    ['added', 'Recently added'],
+    ['az', 'Title A-Z'],
+    ['za', 'Title Z-A'],
+    ['new', 'Year, newest first'],
+    ['old', 'Year, oldest first'],
+  ];
+
+  @override
+  double get minExtent => 56;
+  @override
+  double get maxExtent => 56;
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
+    return Container(
+      color: background, // solid, so posters never show through the bar
+      padding: const EdgeInsets.only(left: 20, right: 8),
+      child: Row(
+        children: [
+          // Chips scroll sideways so the bar always stays one line high.
+          Expanded(
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                for (final f in _filters)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Center(
+                      child: ChoiceChip(
+                        label: Text(f[1]),
+                        selected: filter == f[0],
+                        onSelected: (_) => onFilter(f[0]),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          PopupMenuButton<String>(
+            tooltip: 'Sort',
+            icon: const Icon(Icons.sort_rounded),
+            initialValue: sort,
+            onSelected: onSort,
+            itemBuilder: (_) => [
+              for (final o in _sorts) CheckedPopupMenuItem(value: o[0], checked: sort == o[0], child: Text(o[1])),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _FilterBarDelegate old) =>
+      old.filter != filter || old.sort != sort || old.background != background;
 }
