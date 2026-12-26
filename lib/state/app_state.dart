@@ -174,6 +174,7 @@ class AppState extends ChangeNotifier {
       if (custom != null) i.posterLocal = custom;
     }
     groups = _buildGroups(items);
+    unawaited(_loadFileDates());
     unawaited(
       _loadCollections(),
     ); // movie-series grouping fills in as lookups finish
@@ -220,6 +221,34 @@ class AppState extends ChangeNotifier {
     );
   }
 
+  // ---- File dates (for "Download date" sorting) ----
+  final Map<String, int> _fileDates = {}; // file path -> last modified (ms since epoch)
+
+  /// When the files of [g] were downloaded (the newest file's modified time), or 0 when unknown.
+  int downloadDateOf(TitleGroup g) {
+    var best = 0;
+    for (final i in g.items) {
+      final d = _fileDates[i.path] ?? 0;
+      if (d > best) best = d;
+    }
+    return best;
+  }
+
+  // Reads the modified time of every file once (in the background), then refreshes the screen.
+  Future<void> _loadFileDates() async {
+    var changed = false;
+    for (final i in List<LibraryItem>.of(items)) {
+      if (_fileDates.containsKey(i.path)) continue;
+      try {
+        _fileDates[i.path] = (await File(i.path).lastModified()).millisecondsSinceEpoch;
+        changed = true;
+      } catch (_) {
+        _fileDates[i.path] = 0; // file not reachable: sorts last
+      }
+    }
+    if (changed) notifyListeners();
+  }
+
   // ---- Movie series (TMDB collections) ----
   // Films that belong to the same series are shown as ONE tile in the library.
   final Map<int, MovieCollection> _colByMovie =
@@ -231,7 +260,53 @@ class AppState extends ChangeNotifier {
   MovieCollection? collectionOfGroup(TitleGroup g) {
     if (g.kind != MediaKind.movie) return null;
     final id = g.items.first.tmdbId;
-    return id == null ? null : _colByMovie[id];
+    return (id == null ? null : _colByMovie[id]) ?? _colByGroup[g.key];
+  }
+
+  // Films whose TMDB id is missing or wrong are placed in their series by title instead (group key -> series).
+  final Map<String, MovieCollection> _colByGroup = {};
+
+  /// True when [g] is the film [p] (same title, year within one).
+  bool sameFilm(TitleGroup g, TmdbSuggestion p) {
+    if (normalizeTitle(g.title) != normalizeTitle(p.title)) return false;
+    final gy = g.year, py = p.year;
+    return gy == null || py == null || (gy - py).abs() <= 1;
+  }
+
+  /// Checks every film against the real film list of its series. A film that TMDB filed under the wrong series is
+  /// moved out, and a film with no (or a wrong) id is put into the series that lists a film with its title.
+  Future<bool> _verifyCollections() async {
+    var changed = false;
+    // Distinct series known so far, with their film lists.
+    final cols = <int, MovieCollection>{
+      for (final c in _colByMovie.values) c.id: c,
+    };
+    final parts = <int, List<TmdbSuggestion>>{
+      for (final c in cols.values) c.id: await collectionPartsOf(c.id),
+    };
+    for (final g in List<TitleGroup>.of(groups)) {
+      if (g.kind != MediaKind.movie) continue;
+      final id = g.items.first.tmdbId;
+      final cur = collectionOfGroup(g);
+      // 1. Wrong series: the series does not list this film (by id or by title).
+      if (cur != null) {
+        final list = parts[cur.id] ?? const <TmdbSuggestion>[];
+        final listed = list.isEmpty || list.any((x) => x.id == id || sameFilm(g, x));
+        if (listed) continue;
+        if (id != null) _colByMovie.remove(id);
+        _colByGroup.remove(g.key);
+        changed = true;
+      }
+      // 2. No series: look for a series that lists a film with this title.
+      for (final c in cols.values) {
+        if ((parts[c.id] ?? const <TmdbSuggestion>[]).any((x) => sameFilm(g, x))) {
+          _colByGroup[g.key] = c;
+          changed = true;
+          break;
+        }
+      }
+    }
+    return changed;
   }
 
   Future<void> _loadCollections() async {
@@ -271,6 +346,7 @@ class AppState extends ChangeNotifier {
           changed = true;
         }
       }
+      if (await _verifyCollections()) changed = true;
     } finally {
       _colBusy = false;
     }

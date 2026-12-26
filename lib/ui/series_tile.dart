@@ -144,10 +144,13 @@ class _SeriesSheet extends StatelessWidget {
         child: FutureBuilder<List<TmdbSuggestion>>(
           future: app.collectionPartsOf(entry.collection.id),
           builder: (context, snap) {
-            // Films we own, found by their TMDB id.
-            final owned = {
-              for (final g in entry.groups) g.items.first.tmdbId: g,
-            };
+            // Films we own, found by TMDB id, or by title when the id is missing or wrong.
+            TitleGroup? ownedOf(TmdbSuggestion p) {
+              for (final g in entry.groups) {
+                if (g.items.first.tmdbId == p.id || app.sameFilm(g, p)) return g;
+              }
+              return null;
+            }
             final parts = snap.data ?? const <TmdbSuggestion>[];
             // Offline fallback: just the owned films, oldest first.
             final fallback = entry.groups.toList()
@@ -187,9 +190,9 @@ class _SeriesSheet extends StatelessWidget {
                       contentPadding: EdgeInsets.zero,
                       title: Text(p.title),
                       subtitle: Text(
-                        '${p.year ?? ''}${owned[p.id] != null ? ' · In your library' : ''}',
+                        '${p.year ?? ''}${ownedOf(p) != null ? ' · In your library' : ''}',
                       ),
-                      trailing: owned[p.id] != null
+                      trailing: ownedOf(p) != null
                           ? const Icon(AppIcons.chevronRight)
                           : TextButton.icon(
                               icon: const Icon(AppIcons.bookmark, size: 16),
@@ -207,8 +210,8 @@ class _SeriesSheet extends StatelessWidget {
                                 }
                               },
                             ),
-                      onTap: owned[p.id] != null
-                          ? () => _open(context, owned[p.id]!)
+                      onTap: ownedOf(p) != null
+                          ? () => _open(context, ownedOf(p)!)
                           : null,
                     ),
               ],

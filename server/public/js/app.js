@@ -337,7 +337,7 @@ async function vLibrary() {
       ${kebab(statusActions(st, `data-dg="${esc(g.gk)}"`).concat(animeAction(g.anime, `data-da="${esc(g.gk)}"`)).concat([{ label: `${icon(hiddenSet.has(g.gk) ? 'check' : 'x', 16)}<span>${hiddenSet.has(g.gk) ? 'Show to friends' : 'Hide from friends'}</span>`, attrs: `data-dh="${esc(g.gk)}"` }]))}</div>`;
   }));
   // Tabs and sort menu in one bar that stays on screen: it hides while scrolling down and returns on scroll up.
-  const sorts = [['added', 'Recently added'], ['az', 'Title A-Z'], ['za', 'Title Z-A'], ['new', 'Year, newest'], ['old', 'Year, oldest']];
+  const sorts = [['added', 'Recently added'], ['download', 'Download date'], ['release', 'Release date, newest'], ['releaseOld', 'Release date, oldest'], ['az', 'Title A-Z'], ['za', 'Title Z-A']];
   const tabs = `<div class="bar"><div class="tabs">${[['movies', 'Movies'], ['series', 'Series'], ['anime', 'Anime']]
     .map(([k, l]) => `<button class="${libTab === k ? 'on' : ''}" data-tab="${k}">${l}${devices.length ? ` <small>${counts[k]}</small>` : ''}</button>`).join('')}</div>
     <select id="sortsel" aria-label="Sort">${sorts.map(([k, l]) => `<option value="${k}"${libSort === k ? ' selected' : ''}>${l}</option>`).join('')}</select></div>`;
@@ -378,8 +378,9 @@ function sortGroups(list) {
   const cmp = {
     az: (a, b) => a.title.localeCompare(b.title),
     za: (a, b) => b.title.localeCompare(a.title),
-    new: (a, b) => y(b) - y(a),
-    old: (a, b) => (a.year ?? 9999) - (b.year ?? 9999),
+    release: (a, b) => y(b) - y(a),
+    releaseOld: (a, b) => (a.year ?? 9999) - (b.year ?? 9999),
+    download: (a, b) => added(b) - added(a), // the order the computer listed the files in
     added: (a, b) => added(b) - added(a),
   }[libSort] ?? (() => 0);
   return [...list].sort(cmp);

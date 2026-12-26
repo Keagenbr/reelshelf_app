@@ -3,7 +3,7 @@
 <p align="center">Your downloaded movies and series in one place: a library that finds posters and episode names, a wishlist, watched status, trailers, and sync between your devices.</p>
 
 <p align="center">
-  <a href="https://github.com/Keagenbr/reelshelf_app/releases/latest/download/Reelshelf-windows.zip"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white"></a>
+  <a href="https://github.com/Keagenbr/reelshelf_app/releases/latest/download/Reelshelf-Setup.exe"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white"></a>
   <a href="https://github.com/Keagenbr/reelshelf_app/releases/latest/download/Reelshelf-linux.tar.gz"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux-FCC624?style=for-the-badge&logo=linux&logoColor=black"></a>
   <a href="https://github.com/Keagenbr/reelshelf_app/releases/latest/download/Reelshelf-android.apk"><img alt="Download for Android" src="https://img.shields.io/badge/Download-Android-3DDC84?style=for-the-badge&logo=android&logoColor=white"></a>
 </p>

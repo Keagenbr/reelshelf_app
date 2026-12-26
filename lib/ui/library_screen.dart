@@ -2,6 +2,7 @@
 
 import 'dart:io';
 import 'dart:math';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -94,12 +95,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
           return an.toLowerCase().compareTo(bn.toLowerCase());
         case 'za':
           return bn.toLowerCase().compareTo(an.toLowerCase());
-        case 'new':
+        case 'release': // release date, newest first (TMDB gives the year)
           return (by ?? 0).compareTo(ay ?? 0);
-        case 'old':
+        case 'releaseOld':
           return (ay ?? 9999).compareTo(by ?? 9999);
-        default:
-          return ba.compareTo(aa); // recently added first
+        default: // 'added' (when it was added to the library) and 'download' (file date): newest first
+          return ba.compareTo(aa);
       }
     }
 
@@ -107,15 +108,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
     int? yearOf(Object e) => e is SeriesEntry
         ? e.groups.map((g) => g.year).whereType<int>().fold<int?>(null, (a, b) => a == null || b < a ? b : a)
         : (e as TitleGroup).year;
-    int addedOf(Object e) => e is SeriesEntry
-        ? e.groups.map((g) => g.items.map((i) => i.addedAt).reduce(max)).reduce(max)
-        : (e as TitleGroup).items.map((i) => i.addedAt).reduce(max);
+    // "Download date" uses the file's modified time; "Recently added" uses when the app first saw it.
+    int addedOf(Object e) {
+      final gs = e is SeriesEntry ? e.groups : [e as TitleGroup];
+      return gs
+          .map((g) => sort == 'download' ? app.downloadDateOf(g) : g.items.map((i) => i.addedAt).reduce(max))
+          .reduce(max);
+    }
     entries.sort((a, b) => cmp(nameOf(a), yearOf(a), addedOf(a), nameOf(b), yearOf(b), addedOf(b)));
 
     String rName(Object e) => e is RemoteSeries ? e.name : (e as RemoteTitle).title;
     int? rYear(Object e) => e is RemoteSeries
         ? e.films.map((f) => f.year).whereType<int>().fold<int?>(null, (a, b) => a == null || b < a ? b : a)
         : (e as RemoteTitle).year;
+    // Other devices only tell us the order they listed titles in, so both date sorts follow that order.
     int rAdded(Object e) => e is RemoteSeries ? -e.films.map((f) => f.added).reduce(min) : -(e as RemoteTitle).added;
     // Movie series from other devices become one tile, then the same order applies.
     final remoteEntries = groupRemote(remote)
@@ -183,7 +189,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
             sort: sort,
             onFilter: (f) => setState(() => _filter = f),
             onSort: (v) => app.updateSettings((x) => x.sort = v),
-            background: Theme.of(context).scaffoldBackgroundColor,
           ),
         ),
         // Anime tab: refresh the AniList list on demand.
@@ -384,21 +389,19 @@ class _ContinueCard extends StatelessWidget {
 }
 
 
-/// The category chips plus a sort menu. Used as a floating header: it slides away when scrolling down
-/// and reappears when scrolling up.
+/// The category selector: a floating glass pill (like the bottom navigation in the design) with the sort menu.
+/// It slides away when scrolling down and reappears when scrolling up.
 class _FilterBarDelegate extends SliverPersistentHeaderDelegate {
   _FilterBarDelegate({
     required this.filter,
     required this.sort,
     required this.onFilter,
     required this.onSort,
-    required this.background,
   });
   final String filter;
   final String sort;
   final ValueChanged<String> onFilter;
   final ValueChanged<String> onSort;
-  final Color background;
 
   static const _filters = [
     ['all', 'All'],
@@ -409,58 +412,88 @@ class _FilterBarDelegate extends SliverPersistentHeaderDelegate {
   ];
   static const _sorts = [
     ['added', 'Recently added'],
+    ['download', 'Download date'],
+    ['release', 'Release date, newest'],
+    ['releaseOld', 'Release date, oldest'],
     ['az', 'Title A-Z'],
     ['za', 'Title Z-A'],
-    ['new', 'Year, newest first'],
-    ['old', 'Year, oldest first'],
   ];
+  static const _amber = Color(0xFFF2A93B); // the accent colour of the design
+  static const _ink = Color(0xFF0F1115);
 
   @override
-  double get minExtent => 56;
+  double get minExtent => 68;
   @override
-  double get maxExtent => 56;
+  double get maxExtent => 68;
 
   @override
   Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
-    return Container(
-      color: background, // solid, so posters never show through the bar
-      padding: const EdgeInsets.only(left: 20, right: 8),
-      child: Row(
-        children: [
-          // Chips scroll sideways so the bar always stays one line high.
-          Expanded(
-            child: ListView(
-              scrollDirection: Axis.horizontal,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(30),
+        // Frosted glass, so the posters stay visible underneath.
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+          child: Container(
+            padding: const EdgeInsets.all(5),
+            decoration: BoxDecoration(
+              color: const Color(0x9E20242E), // rgba(32,36,46,.62)
+              borderRadius: BorderRadius.circular(30),
+              border: Border.all(color: const Color(0x24FFFFFF)),
+              boxShadow: const [BoxShadow(color: Color(0x80000000), blurRadius: 24, offset: Offset(0, 8))],
+            ),
+            child: Row(
               children: [
-                for (final f in _filters)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: Center(
-                      child: ChoiceChip(
-                        label: Text(f[1]),
-                        selected: filter == f[0],
-                        onSelected: (_) => onFilter(f[0]),
-                      ),
-                    ),
+                // Pills scroll sideways when the window is narrow.
+                Expanded(
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    children: [
+                      for (final f in _filters)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: GestureDetector(
+                            onTap: () => onFilter(f[0]),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 150),
+                              alignment: Alignment.center,
+                              padding: const EdgeInsets.symmetric(horizontal: 18),
+                              decoration: BoxDecoration(
+                                color: filter == f[0] ? _amber : Colors.transparent,
+                                borderRadius: BorderRadius.circular(25),
+                              ),
+                              child: Text(
+                                f[1],
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: filter == f[0] ? FontWeight.w600 : FontWeight.w500,
+                                  color: filter == f[0] ? _ink : const Color(0xFFC9CDD6),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
+                ),
+                PopupMenuButton<String>(
+                  tooltip: 'Sort',
+                  icon: const Icon(Icons.sort_rounded, color: Color(0xFFC9CDD6)),
+                  initialValue: sort,
+                  onSelected: onSort,
+                  itemBuilder: (_) => [
+                    for (final o in _sorts) CheckedPopupMenuItem(value: o[0], checked: sort == o[0], child: Text(o[1])),
+                  ],
+                ),
               ],
             ),
           ),
-          PopupMenuButton<String>(
-            tooltip: 'Sort',
-            icon: const Icon(Icons.sort_rounded),
-            initialValue: sort,
-            onSelected: onSort,
-            itemBuilder: (_) => [
-              for (final o in _sorts) CheckedPopupMenuItem(value: o[0], checked: sort == o[0], child: Text(o[1])),
-            ],
-          ),
-        ],
+        ),
       ),
     );
   }
 
   @override
-  bool shouldRebuild(covariant _FilterBarDelegate old) =>
-      old.filter != filter || old.sort != sort || old.background != background;
+  bool shouldRebuild(covariant _FilterBarDelegate old) => old.filter != filter || old.sort != sort;
 }
