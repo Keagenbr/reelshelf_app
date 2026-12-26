@@ -404,6 +404,75 @@ async function changePassword(request, env) {
   return json({ token });
 }
 
+// Checks the signed-in user's password (with the same lock-out rules as sign-in). Throws 403 when it is wrong.
+async function confirmPassword(request, env, me, password) {
+  const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+  const userKey = `user:${me.username.toLowerCase()}`;
+  const ipKey = `login-ip:${ip}`;
+  if (await isLocked(env, [userKey, ipKey])) fail(429, 'Too many attempts. Try again in 15 minutes.');
+  const user = await env.DB.prepare('SELECT pw_hash, pw_salt FROM users WHERE id = ?').bind(me.id).first();
+  const candidate = await hashPassword(String(password ?? '').slice(0, PASSWORD_MAX), user.pw_salt);
+  if (!safeEqual(candidate, user.pw_hash)) {
+    await recordFailure(env, userKey, USER_FAIL_LIMIT);
+    await recordFailure(env, ipKey, IP_FAIL_LIMIT);
+    fail(403, 'The password is wrong'); // 403, not 401: the app must not sign the user out for a typo
+  }
+  await clearFailures(env, userKey);
+}
+
+// "Download info": everything the server holds about this account, as one JSON document.
+async function exportAccount(request, env) {
+  const me = await authenticate(request, env);
+  await confirmPassword(request, env, me, (await readJson(request)).password);
+  const user = await env.DB.prepare('SELECT username, is_admin, created_at FROM users WHERE id = ?').bind(me.id).first();
+  const profile = await env.DB.prepare('SELECT data, share_sources, updated_at FROM profiles WHERE user_id = ?').bind(me.id).first();
+  const wishlist = await env.DB.prepare('SELECT uid, title, year, status, updated_at, deleted FROM wishlist WHERE user_id = ?').bind(me.id).all();
+  const watched = await env.DB.prepare('SELECT key, watched, updated_at FROM watched WHERE user_id = ?').bind(me.id).all();
+  const snaps = await env.DB.prepare('SELECT device_id, device_name, data, item_count, updated_at FROM library_snapshots WHERE user_id = ?').bind(me.id).all();
+  const friends = await env.DB.prepare(
+    `SELECT u.username, f.created_at FROM friendships f JOIN users u ON u.id = CASE WHEN f.user_a = ? THEN f.user_b ELSE f.user_a END
+     WHERE f.user_a = ? OR f.user_b = ?`,
+  ).bind(me.id, me.id, me.id).all();
+  const sessions = await env.DB.prepare('SELECT device, created_at, expires_at FROM sessions WHERE user_id = ?').bind(me.id).all();
+  let profileData = {};
+  try { profileData = JSON.parse(profile?.data ?? '{}'); } catch { /* keep empty */ }
+  return json({
+    exportedAt: now(),
+    account: { username: user.username, isAdmin: !!user.is_admin, createdAt: user.created_at }, // never the password or its hash
+    profile: { ...profileData, shareSources: !!profile?.share_sources },
+    wishlist: wishlist.results,
+    watched: watched.results,
+    libraryDevices: snaps.results.map((s) => ({ deviceId: s.device_id, deviceName: s.device_name, itemCount: s.item_count, updatedAt: s.updated_at, items: JSON.parse(s.data || '[]') })),
+    friends: friends.results,
+    signedInDevices: sessions.results,
+  });
+}
+
+// "Delete account": removes the account and everything stored for it. Needs the password.
+async function deleteAccount(request, env) {
+  const me = await authenticate(request, env);
+  const body = await readJson(request);
+  await confirmPassword(request, env, me, body.password);
+  if (me.isAdmin) {
+    // Do not leave the server with users but no admin (nobody could create invites any more).
+    const others = await env.DB.prepare('SELECT COUNT(*) AS n FROM users WHERE id != ?').bind(me.id).first();
+    const admins = await env.DB.prepare('SELECT COUNT(*) AS n FROM users WHERE id != ? AND is_admin = 1').bind(me.id).first();
+    if (others.n > 0 && admins.n === 0) fail(409, 'You are the only admin. Make another account an admin first.');
+  }
+  // Listed one by one, so it does not depend on foreign keys cascading.
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM friendships WHERE user_a = ? OR user_b = ?').bind(me.id, me.id),
+    env.DB.prepare('DELETE FROM friend_codes WHERE user_id = ?').bind(me.id),
+    env.DB.prepare('DELETE FROM library_snapshots WHERE user_id = ?').bind(me.id),
+    env.DB.prepare('DELETE FROM watched WHERE user_id = ?').bind(me.id),
+    env.DB.prepare('DELETE FROM wishlist WHERE user_id = ?').bind(me.id),
+    env.DB.prepare('DELETE FROM profiles WHERE user_id = ?').bind(me.id),
+    env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(me.id),
+    env.DB.prepare('DELETE FROM users WHERE id = ?').bind(me.id),
+  ]);
+  return json({ ok: true });
+}
+
 async function createInvite(request, env) {
   const me = await authenticate(request, env);
   if (!me.isAdmin) fail(403, 'Only an admin can create invites');
@@ -689,6 +758,8 @@ export default {
       if (path === '/auth/login' && method === 'POST') return await login(request, env);
       if (path === '/auth/logout' && method === 'POST') return await logout(request, env);
       if (path === '/auth/password' && method === 'POST') return await changePassword(request, env);
+      if (path === '/account/export' && method === 'POST') return await exportAccount(request, env);
+      if (path === '/account/delete' && method === 'POST') return await deleteAccount(request, env);
       if (path === '/friends/code' && method === 'POST') return await myFriendCode(request, env);
       if (path === '/friends' && method === 'GET') return await friendList(request, env);
       if (path === '/friends/connect' && method === 'POST') return await connectFriend(request, env);

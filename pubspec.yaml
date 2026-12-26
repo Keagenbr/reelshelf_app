@@ -27,6 +27,7 @@ dependencies:
   permission_handler: ^11.3.1    # asks for access to the phone's videos (Android)
   open_filex: ^4.5.0             # opens a video in the phone's player (Android)
   android_intent_plus: ^5.2.0
+  libtorrent_flutter: ^2.0.0
   package_info_plus: ^8.0.0      # the installed app version, for the update check
 
 dev_dependencies:

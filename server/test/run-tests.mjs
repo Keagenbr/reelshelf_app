@@ -331,4 +331,27 @@ await test('changing the password needs a login', async () => {
   assert.equal((await call('POST', '/auth/password', { body: { currentPassword: PW, newPassword: 'whatever-long-passphrase' } })).status, 401);
 });
 
+await test('download info and delete account need the password and remove everything', async () => {
+  const inv = await call('POST', '/admin/invites', { token: adminToken, body: {} });
+  const su = await call('POST', '/auth/signup', { body: { username: 'leaver', password: PW, inviteCode: inv.data.code } });
+  assert.equal(su.status, 201);
+  const t = su.data.token;
+  await call('PUT', '/library', { token: t, body: { deviceId: 'leaver-pc-0001', deviceName: 'PC', items: [{ title: 'Heat', year: 1995 }] } });
+  // A wrong password is a 403 for both routes
+  assert.equal((await call('POST', '/account/export', { token: t, body: { password: 'nope-nope-nope' } })).status, 403);
+  assert.equal((await call('POST', '/account/delete', { token: t, body: { password: 'nope-nope-nope' } })).status, 403);
+  assert.equal((await call('POST', '/account/export', { body: { password: PW } })).status, 401); // needs a login
+  // Download info: the data is there, the password is not
+  const ex = await call('POST', '/account/export', { token: t, body: { password: PW } });
+  assert.equal(ex.status, 200);
+  assert.equal(ex.data.account.username, 'leaver');
+  assert.equal(ex.data.libraryDevices[0].items[0].title, 'Heat');
+  assert.ok(!JSON.stringify(ex.data).includes('pw_hash'));
+  // Delete: the session stops working and the name is free again
+  assert.equal((await call('POST', '/account/delete', { token: t, body: { password: PW } })).status, 200);
+  assert.equal((await call('GET', '/me', { token: t })).status, 401);
+  const login = await call('POST', '/auth/login', { body: { username: 'leaver', password: PW, device: 'x' } });
+  assert.equal(login.status, 401);
+});
+
 console.log(`\n${passed} tests passed`);

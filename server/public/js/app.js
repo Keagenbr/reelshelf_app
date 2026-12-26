@@ -471,6 +471,9 @@ async function vProfile() {
   <a class="row nav-row" href="#/anilist">${icon('sparkles', 22)}<div class="sp"><b>Connect AniList</b><small>Show your anime list in the Anime tab</small></div>${icon('chevron', 20)}</a>
   <h2>Use a friend's sources</h2><div class="card"><input id="fu" placeholder="Friend's username"><button id="fi" class="sec">Import</button></div>
   ${user?.isAdmin ? `<h2>Invite someone</h2><div class="card"><button id="iv">Create 7-day invite code</button><p id="ic" class="ok"></p></div>` : ''}
+  <h2>Your account data</h2><div class="card"><p class="mut">Download a copy of everything the server holds about your account, or delete the account for good.</p>
+  <input id="ap" type="password" placeholder="Your password" autocomplete="current-password"><p class="err" id="ae"></p>
+  <button class="sec" id="adl">Download my info</button> <button class="bad" id="adel">Delete account</button></div>
   <button class="bad" id="so">Sign out</button></main>`;
 }
 
@@ -836,6 +839,24 @@ function bindProfile() {
       token = res.token; await db.put('meta', 'token', token); // the old token no longer works
       ev.target.reset(); $('pe').textContent = ''; toast('Password changed. Other devices were signed out.');
     } catch (e) { $('pe').textContent = e.message; }
+  };
+  // Download info: saves the account data as a .json file.
+  $('adl').onclick = async () => {
+    $('ae').textContent = '';
+    try {
+      const data = await api.exportAccount($('ap').value);
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+      const link = document.createElement('a'); link.href = url; link.download = 'reelshelf-my-info.json'; link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000); $('ap').value = '';
+    } catch (e) { $('ae').textContent = e.message; }
+  };
+  // Delete account: needs the password and a final yes.
+  $('adel').onclick = async () => {
+    $('ae').textContent = '';
+    if (!$('ap').value) { $('ae').textContent = 'Type your password first'; return; }
+    if (!confirm('Delete your account and everything stored for it? This cannot be undone.')) return;
+    try { await api.deleteAccount($('ap').value); await signOut(false); toast('Account deleted'); }
+    catch (e) { $('ae').textContent = e.message; }
   };
   $('sa').onclick = async () => {
     const r = compose();

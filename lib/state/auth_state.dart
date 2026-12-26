@@ -1,6 +1,7 @@
 // Who is signed in. The server address and session token live in the device's secure storage
 // (Keychain on iOS, Keystore on Android, Credential Manager on Windows, libsecret on Linux).
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -103,6 +104,30 @@ class AuthState extends ChangeNotifier {
       await _storage.write(key: 'token', value: _token);
     } catch (_) {}
     notifyListeners();
+  }
+
+  /// The account's data as JSON text, for saving to a file. Throws ApiException (wrong password, offline...).
+  Future<String> exportAccount(String password) async {
+    final c = client;
+    if (c == null) throw ApiException('Not signed in', status: 401);
+    final data = await c.exportAccount(password);
+    return const JsonEncoder.withIndent('  ').convert(data);
+  }
+
+  /// Deletes the account on the server, then forgets everything on this device (downloaded files stay).
+  Future<void> deleteAccount(String password) async {
+    final c = client;
+    if (c == null) throw ApiException('Not signed in', status: 401);
+    await c.deleteAccount(password); // throws when the password is wrong
+    status = AuthStatus.signedOut; // the session died with the account: nothing to log out of
+    client = null;
+    _token = null;
+    isAdmin = false;
+    notifyListeners();
+    try {
+      await _storage.delete(key: 'token');
+      await _storage.delete(key: 'isAdmin');
+    } catch (_) {}
   }
 
   /// End the session on the server (best effort) and forget it on this device.

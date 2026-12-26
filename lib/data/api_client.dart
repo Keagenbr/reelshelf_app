@@ -140,6 +140,14 @@ class ApiClient {
     return data['token'] as String;
   }
 
+  /// "Download info": everything the server holds about this account (needs the password).
+  Future<Map<String, dynamic>> exportAccount(String password) =>
+      _send('POST', '/account/export', body: {'password': password});
+
+  /// "Delete account": removes the account and all its data on the server (needs the password).
+  Future<void> deleteAccount(String password) =>
+      _send('POST', '/account/delete', body: {'password': password});
+
   /// Upload this computer's library list (replaces the previous upload from the same device).
   Future<void> putLibrary({
     required String deviceId,

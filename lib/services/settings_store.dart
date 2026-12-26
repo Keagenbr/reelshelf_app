@@ -115,6 +115,19 @@ class SettingsStore {
   bool get dlStopSeeding => _p.getBool('dlStopSeeding') ?? true;
   set dlStopSeeding(bool v) => _p.setBool('dlStopSeeding', v);
 
+  // The download changelog: newest first, each entry {t: ms since epoch, title, event, detail}. Kept on this device only.
+  List<Map<String, dynamic>> get dlLog {
+    try {
+      return [
+        for (final e in jsonDecode(_p.getString('dlLog') ?? '[]') as List) Map<String, dynamic>.from(e as Map),
+      ];
+    } catch (_) {
+      return []; // unreadable: start a fresh log
+    }
+  }
+
+  set dlLog(List<Map<String, dynamic>> v) => _p.setString('dlLog', jsonEncode(v));
+
   // Default folder for downloads. Empty means "use the platform default".
   String get dlFolder => _p.getString('dlFolder') ?? '';
   set dlFolder(String v) => _p.setString('dlFolder', v);

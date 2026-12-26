@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../core/format.dart';
 import '../state/app_state.dart';
+import 'download_log_screen.dart';
 import 'theme.dart';
 
 // The choices on the speed sliders, in kilobytes per second. 0 means unlimited.
@@ -134,6 +135,17 @@ class DownloadSettingsScreen extends StatelessWidget {
                       app.updateDownloadSettings((x) => x.dlStopSeeding = v),
                 ),
               ],
+            ),
+          ),
+
+          _section('HISTORY'),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.history_rounded),
+              title: const Text('Download changelog'),
+              subtitle: const Text('Started, finished, paused and failed downloads'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const DownloadLogScreen())),
             ),
           ),
 

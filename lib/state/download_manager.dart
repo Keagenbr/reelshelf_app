@@ -15,6 +15,7 @@ import '../core/download_models.dart';
 import '../core/torrent_link.dart';
 import '../data/database.dart';
 import '../services/settings_store.dart';
+import '../services/libtorrent_engine.dart';
 import '../services/torrent_engine.dart';
 
 class DownloadManager extends ChangeNotifier {
@@ -26,7 +27,7 @@ class DownloadManager extends ChangeNotifier {
   }) : _db = db,
        _settings = settings,
        _onFinished = onFinished,
-       _engine = engine ?? createTorrentEngine();
+       _engine = engine ?? createLibtorrentEngine();
 
   final AppDatabase _db;
   final SettingsStore _settings;
@@ -51,6 +52,29 @@ class DownloadManager extends ChangeNotifier {
 
   bool get networkAllowed =>
       downloadsAllowed(wifiOnly: _settings.dlWifiOnly, metered: _metered);
+
+  // ---- Changelog ----
+
+  /// The download history, newest first (kept on this device, newest 300 entries).
+  List<Map<String, dynamic>> get history => _settings.dlLog;
+
+  // Adds one line to the changelog, e.g. event "Started", "Finished", "Failed".
+  void _log(String title, String event, [String? detail]) {
+    final all = _settings.dlLog;
+    all.insert(0, {
+      't': DateTime.now().millisecondsSinceEpoch,
+      'title': title,
+      'event': event,
+      if (detail != null) 'detail': detail,
+    });
+    _settings.dlLog = all.take(300).toList(); // old entries fall off the end
+  }
+
+  /// Empties the changelog.
+  void clearHistory() {
+    _settings.dlLog = [];
+    notifyListeners();
+  }
 
   // ---- Start-up ----
 
@@ -164,6 +188,7 @@ class DownloadManager extends ChangeNotifier {
     );
     r.id = await _db.insertDownload(r);
     records.insert(0, r);
+    _log(title, 'Started', savePath);
     await _attach(r);
     notifyListeners();
     return r;
@@ -171,6 +196,7 @@ class DownloadManager extends ChangeNotifier {
 
   Future<void> pause(DownloadRecord r) async {
     if (r.engineId != null) _engine.pause(r.engineId!);
+    _log(r.title, 'Paused');
     r.status = DownloadStatus.paused;
     r.downRate = 0;
     r.upRate = 0;
@@ -178,6 +204,7 @@ class DownloadManager extends ChangeNotifier {
   }
 
   Future<void> resume(DownloadRecord r) async {
+    _log(r.title, 'Resumed');
     if (!networkAllowed) {
       r.status = DownloadStatus.waitingForWifi;
     } else if (r.engineId != null) {
@@ -194,6 +221,7 @@ class DownloadManager extends ChangeNotifier {
 
   /// Stops a download and removes its record. Files already written stay unless [deleteFiles] is true.
   Future<void> cancel(DownloadRecord r, {bool deleteFiles = false}) async {
+    _log(r.title, r.completed ? 'Removed' : 'Cancelled', deleteFiles ? 'files deleted' : null);
     if (r.engineId != null)
       _engine.remove(r.engineId!, deleteFiles: deleteFiles);
     r.engineId = null;
@@ -267,6 +295,7 @@ class DownloadManager extends ChangeNotifier {
     } catch (e) {
       r.status = DownloadStatus.error;
       r.error = 'Could not start: $e';
+      _log(r.title, 'Failed', r.error);
     }
     await _save(r, notify: false);
   }
@@ -309,6 +338,7 @@ class DownloadManager extends ChangeNotifier {
     r.doneBytes = r.totalBytes;
     r.downRate = 0;
     r.upRate = 0;
+    _log(r.title, 'Finished', r.totalBytes > 0 ? '${(r.totalBytes / 1048576).toStringAsFixed(0)} MB' : null);
     if (_settings.dlStopSeeding && r.engineId != null) {
       _engine.remove(
         r.engineId!,

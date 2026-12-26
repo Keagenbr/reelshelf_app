@@ -31,6 +31,8 @@ export function makeApi({ getToken, onUnauthorized, fetchImpl = (...a) => fetch(
     sync: (payload) => call('POST', '/sync', payload),
     invite: (makeAdmin) => call('POST', '/admin/invites', { days: 7, makeAdmin: !!makeAdmin }),
     changePassword: (currentPassword, newPassword) => call('POST', '/auth/password', { currentPassword, newPassword, device }),
+    exportAccount: (password) => call('POST', '/account/export', { password }),
+    deleteAccount: (password) => call('POST', '/account/delete', { password }),
     library: () => call('GET', '/library'),
     tmdbGet: (path, params = {}) => call('GET', `/tmdb${path}?${new URLSearchParams(params)}`),
     friendLibrary: (username) => call('GET', `/users/${encodeURIComponent(username)}/library`),

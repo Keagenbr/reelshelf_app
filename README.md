@@ -81,7 +81,7 @@ Keep two things: **the server address** and **the bootstrap code**.
 ### C. Build and start the app
 
 1. In the project root run `flutter pub get`, then `flutter run -d windows` (or `linux`). Phones use the web app instead (next section).
-2. Downloads are off in the default build. To switch them on see "Turn on downloads" below.
+2. Downloads are on in the desktop builds (see "Downloads" below).
 3. On the first screen enter your server address, choose **Sign up**, pick a username and a password of 10 or more characters, and use the bootstrap code as the invite code. This first account becomes the admin.
 
 ### C2. Use the web app on your phone (no build needed)
@@ -127,16 +127,11 @@ They enter the address, choose Sign up and use that code.
 | Wrangler says you are not logged in | Run `npx wrangler login` again |
 
 
-## Turn on downloads
+## Downloads
 
-The default build has no torrent engine, so it builds everywhere. The real engine uses the native `libtorrent_flutter` library (GPL v3: check the licence before sharing builds).
+Torrent downloads are part of the normal build (Windows and Linux desktop apps). The engine uses the native `libtorrent_flutter` library (GPL v3: fine for private use, check the licence before sharing builds). Every download is recorded in **Settings > Downloads > Download changelog**.
 
-- Windows: `powershell -ExecutionPolicy Bypass -File tool\enable_torrents.ps1`
-- Linux: `./tool/enable_torrents.sh`
-
-The script adds the package, copies `optional/torrent/libtorrent_engine.dart` into `lib/services/`, and points the download manager at it. Then `flutter run -d windows`.
-
-**If the Windows build then fails** with "prebuilt download failed ... Could not find LibtorrentRasterbar": the package could not download its prebuilt library and tried to build libtorrent from source. Download `windows-native-lib-x64.zip` from the package's GitHub release for the version in `pubspec.lock`, unzip it into `prebuilt\windows\x64\` inside the package folder (`%LOCALAPPDATA%\Pub\Cache\hosted\pub.dev\libtorrent_flutter-<version>\`), and run again. To switch downloads back off, delete `lib/services/libtorrent_engine.dart`, undo the two edits in `lib/state/download_manager.dart`, and remove the package from `pubspec.yaml`.
+**If the Windows build fails** with "prebuilt download failed ... Could not find LibtorrentRasterbar": the package could not download its prebuilt library and tried to build libtorrent from source. Download `windows-native-lib-x64.zip` from the package's GitHub release for the version in `pubspec.lock`, unzip it into `prebuilt\windows\x64\` inside the package folder (`%LOCALAPPDATA%\Pub\Cache\hosted\pub.dev\libtorrent_flutter-<version>\`), and run again.
 
 ## Updating an existing server (needed for the newest version)
 

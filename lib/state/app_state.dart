@@ -136,6 +136,8 @@ class AppState extends ChangeNotifier {
     if (_api != null) syncNow(); // login finished before the database was ready
     if (settings.autoScan) scan(); // fire and forget
     _loadAniCache();
+    // Anime list: refresh AniList and the other devices' libraries every time the app opens (quiet, errors ignored).
+    if (!settings.offlineMode) unawaited(refreshAnime().then((_) {}, onError: (_) {}));
     if (!settings.offlineMode) unawaited(checkUpdate()); // quiet: only shows a banner when there is something new
   }
 

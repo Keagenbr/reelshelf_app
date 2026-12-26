@@ -1,6 +1,8 @@
 // Profile and link sources: account info, sites for "Find online", sharing, and importing a friend's sites.
 
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -318,6 +320,97 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  // Asks for the password in a small dialog and returns it (null when cancelled).
+  Future<String?> _askPassword(String title, String message, String action, {bool danger = false}) {
+    final pw = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(message),
+            const SizedBox(height: 12),
+            TextField(
+              controller: pw,
+              obscureText: true,
+              autofocus: true,
+              decoration: const InputDecoration(labelText: 'Password'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(
+            style: danger ? FilledButton.styleFrom(backgroundColor: const Color(0xFFE5645B)) : null,
+            onPressed: () => Navigator.pop(ctx, pw.text),
+            child: Text(action),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // "Download info": saves everything the server holds about this account as a .json file.
+  Future<void> _downloadInfo(AuthState auth) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final pw = await _askPassword(
+      'Download my info',
+      'Saves your account data (profile, wishlist, watched list, library lists, friends) as a file. Your password is never included.',
+      'Download',
+    );
+    if (pw == null || pw.isEmpty) return;
+    try {
+      final text = await auth.exportAccount(pw);
+      final bytes = Uint8List.fromList(utf8.encode(text));
+      final path = await FilePicker.platform.saveFile(
+        dialogTitle: 'Save my Reelshelf info',
+        fileName: 'reelshelf-my-info.json',
+        bytes: bytes, // phones write the file themselves
+      );
+      // Computers only return the chosen path, so the file is written here.
+      if (path != null && (Platform.isWindows || Platform.isLinux)) await File(path).writeAsBytes(bytes);
+      if (path != null) messenger.showSnackBar(const SnackBar(content: Text('Saved your info')));
+    } on ApiException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  // "Delete account": asks twice (password, then a final yes), then removes the account everywhere.
+  Future<void> _deleteAccount(AuthState auth) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final pw = await _askPassword(
+      'Delete my account',
+      'This permanently deletes your account and everything stored for it on the server: profile, wishlist, watched list, library lists and friend links. Downloaded files on this device stay. This cannot be undone.',
+      'Delete',
+      danger: true,
+    );
+    if (pw == null || pw.isEmpty || !mounted) return;
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Really delete the account?'),
+        content: const Text('There is no way to get it back.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep it')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE5645B)),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete forever'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true) return;
+    try {
+      await auth.deleteAccount(pw); // signs this device out; the app then clears the local copy
+    } on ApiException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
   // Ask for the current and new password, then change it on the server.
   Future<void> _changePassword(AuthState auth) async {
     final cur = TextEditingController();
@@ -533,9 +626,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         onPressed: () => _changePassword(auth),
                         child: const Text('Change password'),
                       ),
+                      OutlinedButton(
+                        onPressed: () => _downloadInfo(auth),
+                        child: const Text('Download my info'),
+                      ),
                       TextButton(
                         onPressed: auth.signOut,
                         child: const Text('Sign out'),
+                      ),
+                      TextButton(
+                        onPressed: () => _deleteAccount(auth),
+                        style: TextButton.styleFrom(foregroundColor: const Color(0xFFE5645B)),
+                        child: const Text('Delete account'),
                       ),
                     ],
                   ),

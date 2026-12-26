@@ -58,6 +58,8 @@ class DownloadRecord {
   bool get active =>
       status != DownloadStatus.completed && status != DownloadStatus.error;
 
+  bool get completed => status == DownloadStatus.completed;
+
   /// Whether the engine should be moving data for this download right now.
   bool get running =>
       status == DownloadStatus.fetchingInfo ||
