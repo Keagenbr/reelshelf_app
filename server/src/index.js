@@ -96,6 +96,18 @@ function newInviteCode() {
 }
 const normalizeCode = (code) => String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
+// Friend codes only create connections; they never grant account access.
+function newFriendCode() {
+  let out = '';
+  while (out.length < 12) {
+    const bytes = crypto.getRandomValues(new Uint8Array(24));
+    for (const value of bytes) {
+      if (value < 248 && out.length < 12) out += CODE_ALPHABET[value % 31];
+    }
+  }
+  return out.match(/.{4}/g).join('-');
+}
+
 async function readJson(request) {
   const text = await request.text();
   if (text.length > MAX_BODY_CHARS) fail(413, 'Request is too large');
@@ -544,6 +556,65 @@ async function getLibrary(request, env) {
   });
 }
 
+// ---------- Friends and friend codes ----------
+// Only a SHA-256 hash is stored. Generating another code invalidates the previous one.
+async function myFriendCode(request, env) {
+  const me = await authenticate(request, env);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const code = newFriendCode();
+    const hash = await sha256Hex(normalizeCode(code));
+    const existing = await env.DB.prepare('SELECT user_id FROM friend_codes WHERE user_id = ?').bind(me.id).first();
+    if (existing) {
+      const result = await env.DB.prepare('UPDATE friend_codes SET code_hash = ?, created_at = ? WHERE user_id = ?')
+        .bind(hash, now(), me.id).run();
+      if (result.meta.changes === 1) return json({ code });
+    } else {
+      const result = await env.DB.prepare('INSERT OR IGNORE INTO friend_codes(code_hash, user_id, created_at) VALUES(?,?,?)')
+        .bind(hash, me.id, now()).run();
+      if (result.meta.changes === 1) return json({ code });
+    }
+  }
+  fail(503, 'Could not create a friend code. Please try again.');
+}
+
+async function friendList(request, env) {
+  const me = await authenticate(request, env);
+  const rows = await env.DB.prepare(
+    `SELECT u.username, p.data FROM friendships f
+     JOIN users u ON u.id = CASE WHEN f.user_a = ? THEN f.user_b ELSE f.user_a END
+     LEFT JOIN profiles p ON p.user_id = u.id
+     WHERE f.user_a = ? OR f.user_b = ? ORDER BY u.username COLLATE NOCASE`,
+  ).bind(me.id, me.id, me.id).all();
+  return json({ friends: (rows.results ?? []).map((r) => {
+    let data = {}; try { data = JSON.parse(r.data ?? '{}'); } catch { /* use defaults */ }
+    return { username: r.username, displayName: data.displayName ?? '', sharingLibrary: data.shareLibrary === true };
+  }) });
+}
+
+async function connectFriend(request, env) {
+  const me = await authenticate(request, env);
+  const body = await readJson(request);
+  const code = normalizeCode(body.code);
+  if (!/^[A-Z2-9]{12}$/.test(code)) fail(400, 'Enter a valid friend code');
+  const hash = await sha256Hex(code);
+  const target = await env.DB.prepare('SELECT user_id FROM friend_codes WHERE code_hash = ?').bind(hash).first();
+  if (!target) fail(404, 'That friend code was not found');
+  if (target.user_id === me.id) fail(400, 'You cannot connect to your own account');
+  const [a, b] = [me.id, target.user_id].sort();
+  await env.DB.prepare('INSERT OR IGNORE INTO friendships(user_a, user_b, created_at) VALUES(?,?,?)').bind(a, b, now()).run();
+  const friend = await env.DB.prepare('SELECT username FROM users WHERE id = ?').bind(target.user_id).first();
+  return json({ ok: true, username: friend.username });
+}
+
+async function disconnectFriend(request, env, username) {
+  const me = await authenticate(request, env);
+  const target = await env.DB.prepare('SELECT id FROM users WHERE username = ?').bind(username).first();
+  if (!target) return json({ ok: true });
+  const [a, b] = [me.id, target.id].sort();
+  await env.DB.prepare('DELETE FROM friendships WHERE user_a = ? AND user_b = ?').bind(a, b).run();
+  return json({ ok: true });
+}
+
 // ---------- Friend library ----------
 // Same title key the apps use, so a hidden title is matched the same way everywhere.
 const normTitle = (t) => String(t ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -552,11 +623,15 @@ const groupKeyOfItem = (i) => (i.season != null ? `tv:${normTitle(i.title)}` : `
 // A friend's library: titles only (never file names or paths), and only when they opted in.
 // Titles they hid are left out here on the server, so a hidden title never leaves it.
 async function friendLibrary(request, env, username) {
-  await authenticate(request, env);
+  const me = await authenticate(request, env);
   const row = await env.DB.prepare('SELECT u.id, p.data FROM users u JOIN profiles p ON p.user_id = u.id WHERE u.username = ?').bind(username).first();
   let data = {};
   try { data = JSON.parse(row?.data ?? '{}'); } catch { /* treated as not sharing */ }
   if (!row || data.shareLibrary !== true) fail(404, 'This user is not sharing their library');
+  const [friendA, friendB] = [me.id, row.id].sort();
+  const connected = await env.DB.prepare('SELECT 1 AS connected FROM friendships WHERE user_a = ? AND user_b = ?')
+    .bind(friendA, friendB).first();
+  if (!connected) fail(403, 'Connect with this user before viewing their library');
   const hidden = new Set(Array.isArray(data.hidden) ? data.hidden : []);
   const rows = await env.DB.prepare('SELECT data FROM library_snapshots WHERE user_id = ?').bind(row.id).all();
   const seen = new Map();
@@ -565,8 +640,8 @@ async function friendLibrary(request, env, username) {
       const key = groupKeyOfItem(i);
       if (hidden.has(key)) continue;
       const cur = seen.get(key);
-      if (!cur) seen.set(key, { title: i.title, year: i.season != null ? null : i.year, isTv: i.season != null, anime: i.anime === true, count: 1 });
-      else if (cur.isTv) cur.count += 1; // episodes counted per series
+      if (!cur) seen.set(key, { title: i.title, year: i.season != null ? null : i.year, isTv: i.season != null, anime: i.anime === true, poster: i.poster ?? null, count: 1 });
+      else { if (!cur.poster && i.poster) cur.poster = i.poster; if (cur.isTv) cur.count += 1; } // keep an available thumbnail and count TV episodes
     }
   }
   return json({ username, items: [...seen.values()].sort((a, b) => a.title.localeCompare(b.title)).slice(0, 3000) });
@@ -614,6 +689,11 @@ export default {
       if (path === '/auth/login' && method === 'POST') return await login(request, env);
       if (path === '/auth/logout' && method === 'POST') return await logout(request, env);
       if (path === '/auth/password' && method === 'POST') return await changePassword(request, env);
+      if (path === '/friends/code' && method === 'POST') return await myFriendCode(request, env);
+      if (path === '/friends' && method === 'GET') return await friendList(request, env);
+      if (path === '/friends/connect' && method === 'POST') return await connectFriend(request, env);
+      const disconnect = path.match(/^\\/friends\\/([A-Za-z0-9_.-]{3,32})$/);
+      if (disconnect && method === 'DELETE') return await disconnectFriend(request, env, disconnect[1]);
       if (path === '/library' && method === 'PUT') return await putLibrary(request, env);
       if (path === '/library' && method === 'GET') return await getLibrary(request, env);
       if (path.startsWith('/tmdb/') && method === 'GET') return await tmdbProxy(request, env, url);
