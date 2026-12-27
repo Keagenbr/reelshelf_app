@@ -930,6 +930,8 @@ class AppState extends ChangeNotifier {
               collId: m['collId'] as int?,
               collName: m['collName'] as String?,
               added: seen.length,
+              keys: [if (m['watchKey'] is String) m['watchKey'] as String],
+              tmdbId: m['tmdbId'] as int?,
             );
           } else if (isTv) {
             seen[key] = RemoteTitle(
@@ -940,6 +942,8 @@ class AppState extends ChangeNotifier {
               device: cur.device,
               poster: cur.poster ?? m['poster'] as String?,
               added: cur.added,
+              keys: [...cur.keys, if (m['watchKey'] is String) m['watchKey'] as String],
+              tmdbId: cur.tmdbId ?? m['tmdbId'] as int?,
             );
           }
         }
@@ -952,6 +956,50 @@ class AppState extends ChangeNotifier {
     } catch (e) {
       debugPrint('Other devices library skipped: $e');
     }
+  }
+
+  // ---- Status of titles that live on other devices ----
+
+  /// One status for a remote title from the synced flags of its files (same rule as TitleGroup.status):
+  /// Watched when every file is, Watching when some are or one is marked so, To watch, or 0.
+  int remoteStatus(RemoteTitle t) {
+    final st = [for (final k in t.keys) _watched[k]?.status ?? 0];
+    if (st.isNotEmpty && st.every((x) => x == 1)) return 1;
+    if (st.any((x) => x == 1 || x == 3)) return 3;
+    if (st.any((x) => x == 2)) return 2;
+    return 0;
+  }
+
+  /// Sets the status of every file of a remote title. It is saved and synced like any other status.
+  Future<void> setRemoteStatus(RemoteTitle t, int status) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final flags = [for (final k in t.keys) WatchedFlag(k, false, now, status: status)];
+    for (final f in flags) {
+      _watched[f.key] = f;
+    }
+    notifyListeners();
+    await db.saveWatched(flags);
+    _scheduleSync();
+  }
+
+  /// When a status of this remote title last changed (ms), 0 if never.
+  int remoteLastChanged(RemoteTitle t) {
+    var best = 0;
+    for (final k in t.keys) {
+      final u = _watched[k]?.updatedAt ?? 0;
+      if (u > best) best = u;
+    }
+    return best;
+  }
+
+  /// Remote titles that were started but not finished (marked Watching on another device or here), newest first.
+  List<RemoteTitle> get remoteContinue {
+    final list = remoteTitles.where((t) {
+      final st = [for (final k in t.keys) _watched[k]?.status ?? 0];
+      return st.isNotEmpty && !st.every((x) => x == 1) && st.any((x) => x == 3 || (t.isTv && x == 1));
+    }).toList();
+    list.sort((a, b) => remoteLastChanged(b).compareTo(remoteLastChanged(a)));
+    return list;
   }
 
   // ---- Continue Watching ----

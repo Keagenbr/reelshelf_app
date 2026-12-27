@@ -8,8 +8,10 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/models.dart';
+import '../data/api_client.dart';
 import '../state/app_state.dart';
 import 'details_screen.dart';
+import 'remote_tiles.dart';
 import 'status_pill.dart';
 import 'theme.dart';
 
@@ -23,9 +25,20 @@ Future<void> showTitlePopup(BuildContext context, TitleGroup g) {
   );
 }
 
+/// Same popup for a title that lives on another device (no full page, the files are not here).
+Future<void> showRemotePopup(BuildContext context, RemoteTitle t) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (_) => _TitlePopup(remote: t),
+  );
+}
+
 class _TitlePopup extends StatefulWidget {
-  const _TitlePopup({required this.group});
-  final TitleGroup group;
+  const _TitlePopup({this.group, this.remote});
+  final TitleGroup? group; // a title on this device ...
+  final RemoteTitle? remote; // ... or one on another device
 
   @override
   State<_TitlePopup> createState() => _TitlePopupState();
@@ -44,7 +57,20 @@ class _TitlePopupState extends State<_TitlePopup> {
   // Asks TMDB (directly or through the server) for the overview, rating and trailer.
   Future<void> _load() async {
     final app = context.read<AppState>();
-    final id = widget.group.items.map((i) => i.tmdbId).whereType<int>().firstOrNull;
+    final g = widget.group;
+    final r = widget.remote;
+    final isTv = g != null ? g.kind == MediaKind.episode : r!.isTv;
+    var id = g != null ? g.items.map((i) => i.tmdbId).whereType<int>().firstOrNull : r!.tmdbId;
+    try {
+      // The other device did not send an id: look the title up by name.
+      if (id == null && r != null) {
+        final m = isTv
+            ? await app.tmdb.searchTv(app.settings.tmdbKey, r.title)
+            : await app.tmdb.searchMovie(app.settings.tmdbKey, r.title, r.year);
+        id = m?.id;
+      }
+    } catch (_) {}
+    if (!mounted) return;
     if (id == null) {
       setState(() => _error = 'No TMDB match for this title yet.');
       return;
@@ -53,7 +79,7 @@ class _TitlePopupState extends State<_TitlePopup> {
       final info = await app.tmdb.titleInfo(
         app.settings.tmdbKey,
         id,
-        widget.group.kind == MediaKind.episode,
+        isTv,
       );
       if (mounted) setState(() => _info = info);
     } catch (_) {
@@ -64,17 +90,23 @@ class _TitlePopupState extends State<_TitlePopup> {
   @override
   Widget build(BuildContext context) {
     final g = widget.group;
+    final r = widget.remote;
     final app = context.watch<AppState>();
-    final poster = g.posterLocal;
+    final title = g?.title ?? r!.title;
+    final isTv = g != null ? g.kind == MediaKind.episode : r!.isTv;
+    final year = g?.year ?? r?.year;
+    final status = g?.status ?? app.remoteStatus(r!);
+    final poster = g?.posterLocal;
     final overview = (_info?['overview'] as String?)?.isNotEmpty == true
         ? _info!['overview'] as String
-        : g.overview; // fall back to the overview saved on the device
+        : g?.overview; // fall back to the overview saved on the device
     final rating = _info?['rating'] as double?;
     final genres = (_info?['genres'] as List?)?.cast<String>() ?? const <String>[];
     final trailer = _info?['trailerKey'] as String?;
     final meta = [
-      if (g.year != null) '${g.year}',
-      if (g.kind == MediaKind.episode) 'Series' else 'Film',
+      if (year != null) '$year',
+      if (isTv) 'Series' else 'Film',
+      if (r != null) 'On ${r.device}',
       if (rating != null) '★ $rating',
       ...genres,
     ].join(' · ');
@@ -92,20 +124,25 @@ class _TitlePopupState extends State<_TitlePopup> {
                 child: SizedBox(
                   width: 90,
                   height: 135,
-                  child: poster != null
-                      ? Image.file(File(poster), fit: BoxFit.cover, errorBuilder: (_, __, ___) => _fallback(g))
-                      : _fallback(g),
+                  child: g == null
+                      ? remotePoster(r!.poster, r.title, r.isTv)
+                      : poster != null
+                          ? Image.file(File(poster), fit: BoxFit.cover, errorBuilder: (_, __, ___) => _fallback(title))
+                          : _fallback(title),
                 ),
               ),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(g.title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+                  Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 4),
                   Text(meta, style: const TextStyle(color: Palette.muted, fontSize: 13)),
                   const SizedBox(height: 8),
                   // Status (To watch / Watching / Watched): tap to change it, same as on the tile.
-                  StatusPill(status: g.status, onSelected: (s) => app.setGroupStatus(g, s)),
+                  StatusPill(
+                    status: status,
+                    onSelected: (s) => g != null ? app.setGroupStatus(g, s) : app.setRemoteStatus(r!, s),
+                  ),
                 ]),
               ),
             ]),
@@ -131,17 +168,18 @@ class _TitlePopupState extends State<_TitlePopup> {
                     ),
                   ),
                 ),
-              Expanded(
-                child: FilledButton.icon(
-                  icon: const Icon(Icons.open_in_new_rounded),
-                  label: const Text('Open full page'),
-                  onPressed: () {
-                    final nav = Navigator.of(context);
-                    nav.pop(); // close the popup, then open the details page
-                    nav.push(MaterialPageRoute(builder: (_) => DetailsScreen(groupKey: g.key)));
-                  },
+              if (g != null)
+                Expanded(
+                  child: FilledButton.icon(
+                    icon: const Icon(Icons.open_in_new_rounded),
+                    label: const Text('Open full page'),
+                    onPressed: () {
+                      final nav = Navigator.of(context);
+                      nav.pop(); // close the popup, then open the details page
+                      nav.push(MaterialPageRoute(builder: (_) => DetailsScreen(groupKey: g.key)));
+                    },
+                  ),
                 ),
-              ),
             ]),
           ],
         ),
@@ -149,8 +187,8 @@ class _TitlePopupState extends State<_TitlePopup> {
     );
   }
 
-  Widget _fallback(TitleGroup g) => Container(
-        color: tintFor(g.title),
+  Widget _fallback(String title) => Container(
+        color: tintFor(title),
         alignment: Alignment.center,
         child: const Icon(Icons.movie_rounded, color: Colors.white24, size: 34),
       );

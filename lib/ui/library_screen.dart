@@ -233,7 +233,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
         // Continue Watching: series and films you started but have not finished. Tap plays the next episode
         // and queues the rest as a playlist; the ... button opens the title page.
-        if (app.continueWatching.isNotEmpty) ...[
+        if (app.continueWatching.isNotEmpty || app.remoteContinue.isNotEmpty) ...[
           const SliverToBoxAdapter(
             child: Padding(
               padding: EdgeInsets.fromLTRB(20, 12, 20, 8),
@@ -254,6 +254,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         group: g,
                         onPlay: () => playContinue(context, g),
                         onOpen: () => _tap(g),
+                      ),
+                    ),
+                  // Titles you are watching that live on another device: tap for the info popup.
+                  for (final t in app.remoteContinue)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 12),
+                      child: SizedBox(
+                        width: 120,
+                        child: RemoteTile(title: t),
                       ),
                     ),
                 ],

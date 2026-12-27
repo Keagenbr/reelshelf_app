@@ -1,10 +1,14 @@
 // Posters for titles that live on your OTHER devices (view only): single titles and movie series.
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../data/api_client.dart';
+import '../state/app_state.dart';
 import 'app_icons.dart';
+import 'status_pill.dart';
 import 'theme.dart';
+import 'title_popup.dart';
 
 /// Films of one movie series that exist on another device (shown as ONE tile).
 class RemoteSeries {
@@ -35,6 +39,10 @@ List<Object> groupRemote(List<RemoteTitle> titles) {
   return out;
 }
 
+/// The poster of a remote title (public so the info popup can show it too).
+Widget remotePoster(String? path, String title, bool isTv) =>
+    _poster(path, title, isTv ? Icons.tv_rounded : AppIcons.film);
+
 String _posterUrl(String path) => 'https://image.tmdb.org/t/p/w342$path';
 
 // A poster image from TMDB with a coloured fallback while loading or when there is none.
@@ -54,7 +62,8 @@ Widget _poster(String? path, String title, IconData icon) {
 }
 
 class _Card extends StatelessWidget {
-  const _Card({required this.poster, required this.title, required this.caption, required this.badge, this.onTap});
+  const _Card({required this.poster, required this.title, required this.caption, required this.badge, this.onTap, this.status = 0});
+  final int status; // 0 = none; otherwise a small status icon at the bottom-right
   final Widget poster;
   final String title;
   final String caption;
@@ -81,6 +90,12 @@ class _Card extends StatelessWidget {
                   fit: StackFit.expand,
                   children: [
                     poster,
+                    if (status != 0)
+                      Positioned(
+                        bottom: 8,
+                        right: 8,
+                        child: Icon(statusIcon(status), size: 22, color: statusColor(status), shadows: const [Shadow(blurRadius: 6)]),
+                      ),
                     if (badge != null)
                       Positioned(
                         top: 8,
@@ -113,11 +128,15 @@ class RemoteTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = title;
+    // Watching on another device shows here too: the status comes from the synced flags.
+    final status = context.watch<AppState>().remoteStatus(t);
     return _Card(
       poster: _poster(t.poster, t.title, t.isTv ? Icons.tv_rounded : AppIcons.film),
       title: t.title,
       caption: t.isTv ? '${t.count} episode${t.count == 1 ? '' : 's'}' : '${t.year ?? ''} · ${t.device}',
       badge: null,
+      status: status,
+      onTap: () => showRemotePopup(context, t), // info popup, same as for local titles
     );
   }
 }
@@ -153,6 +172,14 @@ class RemoteSeriesTile extends StatelessWidget {
                     leading: SizedBox(width: 40, height: 60, child: ClipRRect(borderRadius: BorderRadius.circular(6), child: _poster(f.poster, f.title, AppIcons.film))),
                     title: Text(f.title),
                     subtitle: Text('${f.year ?? ''} · ${f.device}'),
+                    trailing: Builder(builder: (c) {
+                      final st = c.watch<AppState>().remoteStatus(f);
+                      return st == 0 ? const SizedBox.shrink() : Icon(statusIcon(st), color: statusColor(st));
+                    }),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      showRemotePopup(context, f);
+                    },
                   ),
               ],
             ),

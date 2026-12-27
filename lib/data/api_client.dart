@@ -336,7 +336,13 @@ class RemoteTitle {
     this.collId,
     this.collName,
     this.added = 0,
+    this.keys = const [],
+    this.tmdbId,
   });
+  /// The watched-status keys of this title's files (one per film, one per episode). They are the
+  /// same keys the other device saves statuses under, so the synced Watching/Watched state lines up.
+  final List<String> keys;
+  final int? tmdbId; // TMDB id the other device matched, for the info popup
   final String? poster; // TMDB poster path, shown from image.tmdb.org
   final int? collId; // movie series this film belongs to
   final String? collName;
