@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../core/download_models.dart';
 import '../core/models.dart';
 import '../state/app_state.dart';
 import 'find_online_sheet.dart';
