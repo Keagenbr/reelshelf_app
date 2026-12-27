@@ -155,6 +155,42 @@ class TmdbClient {
     ].take(18).toList();
   }
 
+  /// Overview, rating, genres and the best YouTube trailer key for the info popup.
+  /// Returns a map with: overview, rating (double?), genres (List<String>), trailerKey (String?).
+  Future<Map<String, dynamic>> titleInfo(String apiKey, int id, bool isTv) async {
+    final t = isTv ? 'tv' : 'movie';
+    final d = await _get('/$t/$id', {'api_key': apiKey});
+    final v = await _get('/$t/$id/videos', {'api_key': apiKey});
+    final vids = [
+      for (final x in (v['results'] as List? ?? const []))
+        if ((x as Map)['site'] == 'YouTube') x.cast<String, dynamic>(),
+    ];
+    // Prefer an official Trailer, then any Trailer, then a Teaser.
+    Map<String, dynamic>? best;
+    for (final pick in [
+      (Map<String, dynamic> x) => x['type'] == 'Trailer' && x['official'] == true,
+      (Map<String, dynamic> x) => x['type'] == 'Trailer',
+      (Map<String, dynamic> x) => x['type'] == 'Teaser',
+    ]) {
+      for (final x in vids) {
+        if (pick(x)) {
+          best = x;
+          break;
+        }
+      }
+      if (best != null) break;
+    }
+    final rating = (d['vote_average'] as num?)?.toDouble();
+    return {
+      'overview': (d['overview'] as String?) ?? '',
+      'rating': (rating == null || rating == 0) ? null : (rating * 10).round() / 10,
+      'genres': [
+        for (final g in (d['genres'] as List? ?? const [])) (g as Map)['name'] as String,
+      ].take(3).toList(),
+      'trailerKey': best?['key'] as String?,
+    };
+  }
+
   /// The poster TMDB currently lists for a title, or null when it has none.
   Future<String?> posterPathFor(String apiKey, int id, bool isTv) async {
     final json = await _get('/${isTv ? 'tv' : 'movie'}/$id', {

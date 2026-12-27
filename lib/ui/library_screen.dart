@@ -16,6 +16,7 @@ import 'friend_library_screen.dart';
 import 'play_helper.dart';
 import 'remote_tiles.dart';
 import 'poster_tile.dart';
+import 'title_popup.dart';
 import 'series_tile.dart';
 import 'theme.dart';
 import 'update_ui.dart';
@@ -43,6 +44,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
         return !g.allWatched;
       default:
         return true;
+    }
+  }
+
+  // On Android a tap on a poster shows the info popup (with a button for the full page);
+  // other platforms go straight to the details page.
+  void _tap(TitleGroup g) {
+    if (Platform.isAndroid) {
+      showTitlePopup(context, g);
+    } else {
+      _open(g);
     }
   }
 
@@ -220,7 +231,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               ),
             ),
           ),
-        // Continue Watching: series you started but have not finished. Tap plays the next episode
+        // Continue Watching: series and films you started but have not finished. Tap plays the next episode
         // and queues the rest as a playlist; the ... button opens the title page.
         if (app.continueWatching.isNotEmpty) ...[
           const SliverToBoxAdapter(
@@ -242,7 +253,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       child: _ContinueCard(
                         group: g,
                         onPlay: () => playContinue(context, g),
-                        onOpen: () => _open(g),
+                        onOpen: () => _tap(g),
                       ),
                     ),
                 ],
@@ -282,7 +293,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 final g = e as TitleGroup;
                 return PosterTile(
                   group: g,
-                  onTap: () => _open(g),
+                  onTap: () => _tap(g),
                   // Hover menu: mark the whole title (every episode of a series) watched or unwatched.
                   onSetStatus: (s) => app.setGroupStatus(g, s),
                 );
@@ -347,6 +358,7 @@ class _ContinueCard extends StatelessWidget {
     final poster = group.posterLocal;
     final fallback = Container(color: tintFor(group.title), alignment: Alignment.center, child: const Icon(Icons.movie_rounded, color: Colors.white24, size: 34));
     final played = _ago(app.lastPlayed(group));
+    final isSeries = group.kind == MediaKind.episode; // films have no episodes or progress bar
     return SizedBox(
       width: 120,
       child: InkWell(
@@ -365,6 +377,7 @@ class _ContinueCard extends StatelessWidget {
                   child: IconButton(tooltip: 'Open title', iconSize: 18, color: Colors.white, icon: const Icon(Icons.more_vert_rounded), onPressed: onOpen),
                 ),
                 // Progress: episodes finished out of all episodes.
+                if (isSeries)
                 Positioned(
                   left: 0,
                   right: 0,
@@ -377,7 +390,7 @@ class _ContinueCard extends StatelessWidget {
           const SizedBox(height: 4),
           Text(group.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
           Text(
-            '${next == null ? '' : 'S${next.season} E${next.episode}'}${played.isEmpty ? '' : ' · $played'}',
+            '${!isSeries ? (group.year?.toString() ?? 'Film') : next == null ? '' : 'S${next.season} E${next.episode}'}${played.isEmpty ? '' : ' · $played'}',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(color: Palette.muted, fontSize: 11),

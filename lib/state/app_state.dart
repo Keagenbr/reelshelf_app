@@ -956,13 +956,15 @@ class AppState extends ChangeNotifier {
 
   // ---- Continue Watching ----
 
-  /// Series that were started but not finished (an episode watched, or marked Watching), newest first.
+  /// Titles that were started but not finished, newest first: a series with an episode watched or
+  /// marked Watching, or a film marked Watching (also when that was set on another device).
   List<TitleGroup> get continueWatching {
     final list = groups
         .where((g) =>
-            g.kind == MediaKind.episode &&
             !g.allWatched &&
-            (g.watchedCount > 0 || g.items.any((i) => i.status == 3)))
+            (g.kind == MediaKind.episode
+                ? g.watchedCount > 0 || g.items.any((i) => i.status == 3)
+                : g.items.any((i) => i.status == 3)))
         .toList();
     list.sort((a, b) => lastPlayed(b).compareTo(lastPlayed(a)));
     return list;

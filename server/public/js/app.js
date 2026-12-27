@@ -101,6 +101,8 @@ const posterBox = (url, title) => (url
   ? `<div class="po" style="background-image:url(${url})"></div>`
   : `<div class="po ph" style="background:${tintOf(title)}">${icon('film', 34)}</div>`);
 // key -> status: 0 none, 1 watched, 2 to watch, 3 watching (older records only have the yes/no flag).
+// key -> when its status last changed (used to order Continue watching)
+const watchedTimes = async () => new Map((await db.all('watched')).map((w) => [w.key, w.updatedAt ?? 0]));
 const watchedMap = async () => new Map((await db.all('watched')).map((w) => [w.key, w.status ?? (w.watched ? 1 : 0)]));
 // One status for a whole title from the status of each file.
 function groupStatus(list) {
@@ -302,6 +304,7 @@ async function vLibrary() {
   const recs = await db.all('library');
   const groups = lib.groupLibrary(recs);
   const w = await watchedMap();
+  const wUpdated = await watchedTimes();
   animeOv = (await db.get('meta', 'animeOv')) ?? {};
   const tiles = [];
   const mine = sortGroups(groups.filter((g) => tabOf(g.isTv, animeOv[g.key] === true) === libTab));
@@ -347,7 +350,27 @@ async function vLibrary() {
 
   const ani = libTab === 'anime' ? await aniSection(dmine, mine) : '';
 
+  // Continue Watching: anything marked Watching (here or on another device) that is not finished.
+  // Status is synced, so a film started on the computer appears here too. Tap opens the info popup.
+  const started = [
+    ...dg.map((g) => ({ g, ref: `D:${g.gk}`, st: g.items.map((i) => w.get(i.watchKey) ?? 0), at: Math.max(0, ...g.items.map((i) => wUpdated.get(i.watchKey) ?? 0)) })),
+    ...groups.map((g) => ({ g, ref: `L:${g.key}`, st: g.items.map((i) => w.get(i.wkey) ?? 0), at: Math.max(0, ...g.items.map((i) => wUpdated.get(i.wkey) ?? 0)) })),
+  ].filter((x) => x.st.some((s) => s === 3) || (x.g.isTv && x.st.some((s) => s === 1))).filter((x) => !x.st.every((s) => s === 1))
+    .sort((a, b) => b.at - a.at);
+  let cont = '';
+  if (started.length) {
+    const cards = [];
+    for (const x of started) {
+      const url = await posterFor(x.g);
+      const done = x.st.filter((s) => s === 1).length;
+      cards.push(`<div class="tile"><div class="tl" data-info="${esc(x.ref)}" role="button" tabindex="0">${posterBox(url, x.g.title)}
+        <div class="t">${esc(x.g.title)}<small>${x.g.isTv ? `${done} / ${x.st.length} ep` : (x.g.year ?? 'Film')}</small></div></div>${statusChip(3)}</div>`);
+    }
+    cont = `<h2>Continue watching</h2><div class="grid">${cards.join('')}</div>`;
+  }
+
   return `<header><h1>Library</h1><span class="sp"></span><button class="sm sec" id="fr">Friends</button><button class="sm sec" id="rf">Refresh</button><button class="sm" id="add">+ Add videos</button></header><main>
+  ${cont}
   ${tabs}
   ${desk}
   ${ani}
