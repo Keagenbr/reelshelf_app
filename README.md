@@ -11,7 +11,7 @@
 | **Data** | Stored on the device only. No login, no account, no sync server |
 | **Anime** | Own tab, two-way sync with your public AniList profile |
 | **Downloads** | None. Reelshelf only reads files that are already in your folders |
-| **Builds** | Manual. There are no GitHub workflows; build and release by hand |
+| **Builds** | GitHub Actions builds Windows and Android when you push a tag like `v1.2.0` (`.github/workflows/release.yml`) |
 
 ## Project layout
 
@@ -43,7 +43,7 @@ flutter run                           # phone plugged in with USB debugging, or:
 
 On first scan Android asks for access to files; allow it so the app can read your videos. Tapping Play hands the file to the phone's video player.
 
-### Building a release by hand
+### Building a release
 
 ```
 flutter build windows --release       # build\windows\x64\runner\Release
@@ -51,7 +51,7 @@ flutter build linux --release
 flutter build apk --release
 ```
 
-To use the in-app update check, publish the files on a GitHub release yourself. Without one the check just says nothing is available.
+Pushing a tag such as `v1.2.0` makes GitHub Actions build `Reelshelf-windows.zip` and `Reelshelf-android.apk` and attach them to a release; the in-app update check reads those two names. You can also run it from the Actions tab.
 
 ## Anime tab and AniList
 
