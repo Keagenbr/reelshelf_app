@@ -12,7 +12,6 @@ include: package:flutter_lints/flutter.yaml
 analyzer:
   exclude:
     - build/**
-    - optional/**   # real torrent engine, only compiled after tool/enable_torrents
     - server/**
     - windows/**
     - linux/**

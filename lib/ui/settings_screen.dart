@@ -5,10 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../services/player_launcher.dart';
-import '../state/download_manager.dart';
 import '../state/app_state.dart';
-import '../state/auth_state.dart';
-import 'download_settings_screen.dart';
 import 'profile_screen.dart';
 import 'setup_screen.dart';
 import 'update_ui.dart';
@@ -67,7 +64,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700),
         ),
 
-        // First-time steps in one place: server, TMDB key, folders, permissions, VLC.
+        // First-time steps in one place: TMDB key, folders, permissions, VLC.
         Card(
           child: ListTile(
             leading: const Icon(Icons.checklist_rounded, color: Palette.amber),
@@ -82,40 +79,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
 
-        _section('ACCOUNT'),
+        _section('PROFILE'),
         Card(
           child: ListTile(
             leading: const Icon(Icons.person_outline),
             title: Text('Profile and link sources'),
-            subtitle: Text(
-              'Signed in as ${context.watch<AuthState>().username}',
-            ),
+            subtitle: const Text('Country, link sites and AniList'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.of(
               context,
             ).push(MaterialPageRoute(builder: (_) => const ProfileScreen())),
           ),
         ),
-
-        // Downloading inside the app is available on Windows and Linux only.
-        if (DownloadManager.supported) ...[
-          _section('DOWNLOADS'),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.download_rounded),
-              title: const Text('Wi-Fi only, speed limits, folder'),
-              subtitle: Text(
-                s.dlWifiOnly ? 'Wi-Fi only is on' : 'Wi-Fi only is off',
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => const DownloadSettingsScreen(),
-                ),
-              ),
-            ),
-          ),
-        ],
 
         _section('VIDEO FOLDERS'),
         Card(

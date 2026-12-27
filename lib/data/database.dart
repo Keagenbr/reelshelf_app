@@ -5,7 +5,6 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
-import '../core/download_models.dart';
 import '../core/models.dart';
 
 class AppDatabase {
@@ -35,7 +34,7 @@ class AppDatabase {
           await _createTables(db);
         } else {
           // Later upgrades keep all data and only add what is new.
-          if (oldVersion < 3) await _createDownloadTables(db);
+          if (oldVersion < 3) await _createPosterTable(db);
           if (oldVersion < 4)
             await db.execute(
               'ALTER TABLE items ADD COLUMN anime INTEGER NOT NULL DEFAULT 0',
@@ -91,28 +90,11 @@ class AppDatabase {
         json TEXT NOT NULL,
         fetched_at INTEGER NOT NULL
       )''');
-    await _createDownloadTables(db);
+    await _createPosterTable(db);
   }
 
-  // Tables added in version 3. Both are local to this device and never synced.
-  Future<void> _createDownloadTables(Database db) async {
-    // One row per in-app download.
-    await db.execute('''
-      CREATE TABLE downloads(
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        wish_uid TEXT,
-        title TEXT NOT NULL,
-        year INTEGER,
-        magnet TEXT NOT NULL,
-        save_path TEXT NOT NULL,
-        status TEXT NOT NULL,
-        progress REAL NOT NULL DEFAULT 0,
-        total_bytes INTEGER NOT NULL DEFAULT 0,
-        done_bytes INTEGER NOT NULL DEFAULT 0,
-        error TEXT,
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      )''');
+  // Added in version 3. Local to this device.
+  Future<void> _createPosterTable(Database db) async {
     // Posters the user chose by hand. Keyed by title group so rescans never undo the choice.
     await db.execute('''
       CREATE TABLE poster_overrides(
@@ -207,36 +189,6 @@ class AppDatabase {
     await batch.commit(noResult: true);
   }
 
-  // ---- Downloads (this device only) ----
-
-  Future<List<DownloadRecord>> allDownloads() async {
-    final rows = await _db.query('downloads', orderBy: 'created_at DESC');
-    return rows.map(DownloadRecord.fromMap).toList();
-  }
-
-  /// Inserts a new record and returns its id.
-  Future<int> insertDownload(DownloadRecord r) async {
-    final map = r.toMap()..remove('id');
-    return _db.insert('downloads', map);
-  }
-
-  Future<void> saveDownload(DownloadRecord r) async {
-    await _db.update(
-      'downloads',
-      r.toMap(),
-      where: 'id = ?',
-      whereArgs: [r.id],
-    );
-  }
-
-  Future<void> deleteDownload(int id) async {
-    await _db.delete('downloads', where: 'id = ?', whereArgs: [id]);
-  }
-
-  Future<void> clearDownloads() async {
-    await _db.delete('downloads');
-  }
-
   // ---- Poster overrides ----
 
   Future<Map<String, String>> allPosterOverrides() async {
@@ -289,12 +241,5 @@ class AppDatabase {
       'json': json,
       'fetched_at': DateTime.now().millisecondsSinceEpoch,
     }, conflictAlgorithm: ConflictAlgorithm.replace);
-  }
-
-  /// Signing out: remove everything that belongs to the account. Library and cache stay,
-  /// because they describe the files on this device, not the person.
-  Future<void> clearUserData() async {
-    await _db.delete('wishlist');
-    await _db.delete('watched');
   }
 }

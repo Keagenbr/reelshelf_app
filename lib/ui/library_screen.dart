@@ -8,13 +8,10 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/models.dart';
-import '../data/api_client.dart';
 import '../state/app_state.dart';
 import 'anime_section.dart';
 import 'details_screen.dart';
-import 'friend_library_screen.dart';
 import 'play_helper.dart';
-import 'remote_tiles.dart';
 import 'poster_tile.dart';
 import 'series_tile.dart';
 import 'theme.dart';
@@ -77,17 +74,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       }
     }
 
-    // Titles from your other devices that match the chosen filter ("Unwatched" only applies to this device).
-    final remote = [
-      for (final t in app.remoteTitles)
-        if (_filter == 'all' ||
-            (_filter == 'movie' && !t.isTv && !t.anime) ||
-            (_filter == 'series' && t.isTv && !t.anime) ||
-            (_filter == 'anime' && t.anime))
-          t,
-    ];
-
-    // Apply the chosen sort order to this device's tiles and to the other devices' tiles.
+    // Apply the chosen sort order to this device's tiles.
     final sort = app.settings.sort;
     int cmp(String an, int? ay, int aa, String bn, int? by, int ba) {
       switch (sort) {
@@ -116,16 +103,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
           .reduce(max);
     }
     entries.sort((a, b) => cmp(nameOf(a), yearOf(a), addedOf(a), nameOf(b), yearOf(b), addedOf(b)));
-
-    String rName(Object e) => e is RemoteSeries ? e.name : (e as RemoteTitle).title;
-    int? rYear(Object e) => e is RemoteSeries
-        ? e.films.map((f) => f.year).whereType<int>().fold<int?>(null, (a, b) => a == null || b < a ? b : a)
-        : (e as RemoteTitle).year;
-    // Other devices only tell us the order they listed titles in, so both date sorts follow that order.
-    int rAdded(Object e) => e is RemoteSeries ? -e.films.map((f) => f.added).reduce(min) : -(e as RemoteTitle).added;
-    // Movie series from other devices become one tile, then the same order applies.
-    final remoteEntries = groupRemote(remote)
-      ..sort((a, b) => cmp(rName(a), rYear(a), rAdded(a), rName(b), rYear(b), rAdded(b)));
 
     return CustomScrollView(
       slivers: [
@@ -156,11 +133,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     ],
                   ),
                 ),
-                IconButton(
-                  tooltip: 'Friends',
-                  icon: const Icon(Icons.people_alt_rounded),
-                  onPressed: () => openFriendLibrary(context),
-                ),
                 if (app.scanning)
                   const SizedBox(
                     width: 24,
@@ -171,10 +143,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   IconButton(
                     tooltip: 'Scan folders now',
                     icon: const Icon(Icons.refresh_rounded),
-                    onPressed: () {
-                      app.scan();
-                      app.loadRemoteLibrary(); // also refresh what your other devices uploaded
-                    },
+                    onPressed: app.scan,
                   ),
               ],
             ),
@@ -251,7 +220,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
         ],
         // Empty state or the poster grid.
-        if (app.ready && entries.isEmpty && remote.isEmpty && !(_filter == 'anime' && app.aniEntries.isNotEmpty))
+        if (app.ready && entries.isEmpty && !(_filter == 'anime' && app.aniEntries.isNotEmpty))
           const SliverFillRemaining(
             hasScrollBody: false,
             child: Center(
@@ -291,33 +260,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
         // Anime tab: the lists from the public AniList profile.
         if (_filter == 'anime') const SliverToBoxAdapter(child: AniListSection()),
-        // Titles that live on your other devices (for example the computer): shown here, view only.
-        if (remote.isNotEmpty) ...[
-          const SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(20, 8, 20, 4),
-              child: Text(
-                'On your other devices (view only)',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-              ),
-            ),
-          ),
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-            sliver: SliverGrid(
-              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 150,
-                mainAxisSpacing: 16,
-                crossAxisSpacing: 12,
-                childAspectRatio: 0.52,
-              ),
-              delegate: SliverChildBuilderDelegate((context, n) {
-                final e = remoteEntries[n];
-                return e is RemoteSeries ? RemoteSeriesTile(series: e) : RemoteTile(title: e as RemoteTitle);
-              }, childCount: remoteEntries.length),
-            ),
-          ),
-        ],
       ],
     );
   }

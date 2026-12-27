@@ -6,7 +6,7 @@ import 'app_icons.dart';
 import '../core/download_models.dart';
 import 'theme.dart';
 
-/// Icon, colour and label for each of the three states. Shared by the wishlist rows and the info screen.
+/// Icon, colour and label for each of the two states. Shared by the wishlist rows and the info screen.
 class BadgeStyle {
   const BadgeStyle(this.icon, this.color, this.label);
   final IconData icon;
@@ -17,17 +17,12 @@ class BadgeStyle {
     TitleBadge.want => const BadgeStyle(
       AppIcons.bookmark,
       Palette.amber,
-      'Want to download',
-    ),
-    TitleBadge.downloading => const BadgeStyle(
-      AppIcons.download,
-      Palette.teal,
-      'Downloading',
+      'Wanted',
     ),
     TitleBadge.downloaded => const BadgeStyle(
       AppIcons.watched,
       Color(0xFF7BD88F),
-      'Downloaded',
+      'In library',
     ),
   };
 }

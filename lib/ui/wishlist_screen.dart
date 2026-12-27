@@ -1,4 +1,4 @@
-// Screen 3: the wishlist / download tracker.
+// Screen 3: the wishlist.
 
 import 'dart:async';
 
@@ -42,7 +42,7 @@ class WishlistScreen extends StatelessWidget {
             style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700),
           ),
           const Text(
-            'Tap a title for its download state on this device',
+            'Tap a title to see if it is in your library',
             style: TextStyle(color: Palette.muted, fontSize: 13),
           ),
           const SizedBox(height: 16),
@@ -114,7 +114,7 @@ class WishlistScreen extends StatelessWidget {
                       child: TitleStatusChip(app.badgeFor(w)),
                     ),
                   ),
-                  // Tapping opens the info screen with the download controls.
+                  // Tapping opens the info screen.
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (_) => TitleInfoScreen(wishUid: w.uid),

@@ -1,6 +1,5 @@
 // Saves the user's settings on the device using shared_preferences.
 
-import 'dart:math';
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
@@ -32,7 +31,7 @@ class SettingsStore {
   bool get autoScan => _p.getBool('autoScan') ?? true;
   set autoScan(bool v) => _p.setBool('autoScan', v);
 
-  // Browser that opens the linked sites (Watch now, Download): 'system' or a program path (desktop only).
+  // Browser that opens the linked sites (Watch now): 'system' or a program path (desktop only).
   String get browser => _p.getString('browser') ?? 'system';
   set browser(String v) => _p.setString('browser', v);
 
@@ -51,25 +50,6 @@ class SettingsStore {
   // When the last scan finished (milliseconds since epoch, 0 = never).
   int get lastScan => _p.getInt('lastScan') ?? 0;
   set lastScan(int v) => _p.setInt('lastScan', v);
-
-  // When the last successful sync with the server started (0 = never synced).
-  int get lastSync => _p.getInt('lastSync') ?? 0;
-  set lastSync(int v) => _p.setInt('lastSync', v);
-
-  // A random id that names this computer on the server (for the library list shown in the web app).
-  // Created once and kept; it carries no personal information.
-  String get deviceId {
-    var id = _p.getString('deviceId');
-    if (id == null || id.length < 8) {
-      final r = Random.secure();
-      id = List.generate(
-        24,
-        (_) => 'abcdefghijklmnopqrstuvwxyz0123456789'[r.nextInt(36)],
-      ).join();
-      _p.setString('deviceId', id);
-    }
-    return id;
-  }
 
   // Files the user removed from the library. Scans skip them so they do not come back.
   // The files themselves are never touched.
@@ -95,43 +75,6 @@ class SettingsStore {
   String get episodeView => _p.getString('episodeView') ?? 'list';
   set episodeView(String v) => _p.setString('episodeView', v);
 
-  // Fingerprint of the library list last uploaded, so an unchanged library is not sent again.
-  String get librarySig => _p.getString('librarySig') ?? '';
-  set librarySig(String v) => _p.setString('librarySig', v);
-
-  // ---- Downloads (this device only) ----
-
-  // Download only on Wi-Fi or ethernet. On by default so nobody burns mobile data by accident.
-  bool get dlWifiOnly => _p.getBool('dlWifiOnly') ?? true;
-  set dlWifiOnly(bool v) => _p.setBool('dlWifiOnly', v);
-
-  // Speed caps in kilobytes per second. 0 means unlimited.
-  int get dlDownKb => _p.getInt('dlDownKb') ?? 0;
-  set dlDownKb(int v) => _p.setInt('dlDownKb', v);
-  int get dlUpKb => _p.getInt('dlUpKb') ?? 512;
-  set dlUpKb(int v) => _p.setInt('dlUpKb', v);
-
-  // Stop sharing a file as soon as it has finished downloading.
-  bool get dlStopSeeding => _p.getBool('dlStopSeeding') ?? true;
-  set dlStopSeeding(bool v) => _p.setBool('dlStopSeeding', v);
-
-  // The download changelog: newest first, each entry {t: ms since epoch, title, event, detail}. Kept on this device only.
-  List<Map<String, dynamic>> get dlLog {
-    try {
-      return [
-        for (final e in jsonDecode(_p.getString('dlLog') ?? '[]') as List) Map<String, dynamic>.from(e as Map),
-      ];
-    } catch (_) {
-      return []; // unreadable: start a fresh log
-    }
-  }
-
-  set dlLog(List<Map<String, dynamic>> v) => _p.setString('dlLog', jsonEncode(v));
-
-  // Default folder for downloads. Empty means "use the platform default".
-  String get dlFolder => _p.getString('dlFolder') ?? '';
-  set dlFolder(String v) => _p.setString('dlFolder', v);
-
   // The profile, stored as JSON together with its sharing flag and change time.
   UserProfile get profile {
     final raw = _p.getString('profile');
@@ -152,10 +95,4 @@ class SettingsStore {
       'updatedAt': v.updatedAt,
     }),
   );
-
-  /// Signing out: forget everything that belongs to the account. Device settings stay.
-  Future<void> clearAccountData() async {
-    await _p.remove('profile');
-    await _p.remove('lastSync');
-  }
 }

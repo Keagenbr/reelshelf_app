@@ -1,4 +1,4 @@
-// The user's profile settings. They are saved on the device and synced to the private server.
+// The user's profile settings. They are saved on this device only.
 
 import 'link_sources.dart';
 
@@ -21,16 +21,16 @@ class UserProfile {
   final String
   region; // two-letter country code, used for streaming availability
   final List<LinkSource> sources;
-  final bool shareSources; // true = friends on this server may copy my sources
-  final int updatedAt; // newest change wins when syncing
+  final bool shareSources; // unused now (kept so older saved profiles still load)
+  final int updatedAt; // when the profile was last changed
   // Linked sites (link templates with {title}) behind the Download / Watch now buttons.
   final String downloadSite;
   final String watchSite; // movies and series
   final String animeSite;
   final bool
-  shareLibrary; // true = friends on this server may view my library (titles only)
-  final List<String> hidden; // title keys hidden from friends
-  final String anilistUser; // public AniList name, shared by all devices
+  shareLibrary; // unused now (kept so older saved profiles still load)
+  final List<String> hidden; // unused now
+  final String anilistUser; // public AniList name
 
   UserProfile copyWith({
     String? displayName,
@@ -58,7 +58,7 @@ class UserProfile {
     anilistUser: anilistUser ?? this.anilistUser,
   );
 
-  // The part the server stores as the profile "data" field.
+  // The profile as saved on this device.
   Map<String, Object?> dataJson() => {
     'displayName': displayName,
     'region': region,
@@ -69,7 +69,7 @@ class UserProfile {
     'anilistUser': anilistUser,
   };
 
-  // Used by both local storage and server responses.
+  // Reads the saved profile.
   factory UserProfile.fromData(
     Map<String, dynamic> data, {
     bool shareSources = false,

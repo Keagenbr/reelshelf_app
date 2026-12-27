@@ -5,11 +5,7 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'app_icons.dart';
-import 'package:provider/provider.dart';
 
-import '../services/link_intake.dart';
-import '../state/download_manager.dart';
-import 'add_download_sheet.dart';
 import 'library_screen.dart';
 import 'scan_screen.dart';
 import 'settings_screen.dart';
@@ -25,34 +21,6 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
-  late final LinkIntake _intake;
-
-  @override
-  void initState() {
-    super.initState();
-    // Open the "Add download" sheet for magnet links that arrive from outside the app,
-    // including ones that arrived before this screen existed.
-    _intake = context.read<LinkIntake>()..addListener(_drainLinks);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _drainLinks());
-  }
-
-  @override
-  void dispose() {
-    _intake.removeListener(_drainLinks);
-    super.dispose();
-  }
-
-  Future<void> _drainLinks() async {
-    // Platforms that cannot download in the app drop the links.
-    if (!DownloadManager.supported) {
-      _intake.pending.clear();
-      return;
-    }
-    while (mounted && _intake.pending.isNotEmpty) {
-      final link = _intake.pending.removeAt(0);
-      await showAddDownloadSheet(context, magnet: link);
-    }
-  }
 
   // Same order for the bottom bar and the side rail.
   static const _pages = <Widget>[

@@ -8,9 +8,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../services/player_launcher.dart';
 import '../state/app_state.dart';
-import '../state/auth_state.dart';
-import '../state/download_manager.dart';
-import 'download_settings_screen.dart';
 import 'profile_screen.dart';
 import 'theme.dart';
 
@@ -54,7 +51,6 @@ class _SetupScreenState extends State<SetupScreen> {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
-    final auth = context.watch<AuthState>();
     final s = app.settings;
 
     return Scaffold(
@@ -68,13 +64,6 @@ class _SetupScreenState extends State<SetupScreen> {
 
           // Each step: done flag, title, what to do, and an optional button.
           final steps = <_Step>[
-            _Step(
-              done: auth.status == AuthStatus.signedIn,
-              title: 'Private server',
-              detail: auth.status == AuthStatus.signedIn
-                  ? 'Signed in as ${auth.username} on ${auth.serverUrl}'
-                  : 'Sign in on the first screen. Your server address ends in .workers.dev.',
-            ),
             _Step(
               done: s.tmdbKey.isNotEmpty,
               title: 'TMDB API key',
@@ -139,22 +128,6 @@ class _SetupScreenState extends State<SetupScreen> {
                 _recheck();
               },
             ),
-            if (DownloadManager.supported)
-              _Step(
-                done: true,
-                title: 'Downloads',
-                detail:
-                    'Wi-Fi only is ${s.dlWifiOnly ? 'on' : 'off'}. Files save to the default download folder unless you choose another one.',
-                action: 'Download settings',
-                onAction: () async {
-                  await Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => const DownloadSettingsScreen(),
-                    ),
-                  );
-                  _recheck();
-                },
-              ),
           ];
 
           final doneCount = steps.where((x) => x.done).length;

@@ -1,7 +1,7 @@
 // One-time setup for the Android version of the app.
 // Run from the project folder:   dart run tool/android_setup.dart
 // It creates the android/ folder with "flutter create" (if missing) and adds what Reelshelf needs to
-// AndroidManifest.xml: internet access, access to videos, and opening magnet: links.
+// AndroidManifest.xml: internet access, access to videos.
 // Running it again is safe; it does not add things twice.
 
 import 'dart:io';
@@ -39,20 +39,7 @@ Future<void> main() async {
     xml = xml.replaceFirst('<application', '$lines\n    <application');
   }
 
-  // 3. Open magnet: links (adds an intent filter to the main activity).
-  if (!xml.contains('android:scheme="magnet"')) {
-    const filter = '''
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW"/>
-                <category android:name="android.intent.category.DEFAULT"/>
-                <category android:name="android.intent.category.BROWSABLE"/>
-                <data android:scheme="magnet"/>
-            </intent-filter>
-        </activity>''';
-    xml = xml.replaceFirst('</activity>', filter);
-  }
-
-  // 4. Keep the app's saved data (server address, settings) out of cloud and adb backups.
+  // 4. Keep the app's saved data (settings) out of cloud and adb backups.
   if (!xml.contains('android:allowBackup')) {
     xml = xml.replaceFirst('<application', '<application\n        android:allowBackup="false"');
   }

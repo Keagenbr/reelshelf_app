@@ -259,32 +259,16 @@ class TmdbClient {
     return null;
   }
 
-  /// When this device has no TMDB key, requests go through our own server, which holds one.
-  /// Set by AppState while signed in. [proxyBase] is the server address, [proxyToken] the login token.
-  String? proxyBase;
-  String? proxyToken;
-
   Future<Map<String, dynamic>> _get(
     String path,
     Map<String, String> params,
   ) async {
-    final hasKey = (params['api_key'] ?? '').isNotEmpty;
-    final viaServer = !hasKey && proxyBase != null;
-    if (!hasKey && !viaServer)
-      throw Exception('No TMDB key and no server to ask');
-    final query = {...params}..remove('api_key');
-    final uri = viaServer
-        ? Uri.parse('$proxyBase/tmdb$path').replace(queryParameters: query)
-        : Uri.parse('$_base$path').replace(queryParameters: params);
+    if ((params['api_key'] ?? '').isEmpty) {
+      throw Exception('No TMDB key: add one in Settings');
+    }
+    final uri = Uri.parse('$_base$path').replace(queryParameters: params);
     // A timeout stops a bad connection from freezing a scan.
-    final res = await http
-        .get(
-          uri,
-          headers: viaServer && proxyToken != null
-              ? {'Authorization': 'Bearer $proxyToken'}
-              : null,
-        )
-        .timeout(const Duration(seconds: 10));
+    final res = await http.get(uri).timeout(const Duration(seconds: 10));
     if (res.statusCode == 401) throw Exception('TMDB rejected the API key');
     if (res.statusCode != 200) throw Exception('TMDB error ${res.statusCode}');
     return jsonDecode(res.body) as Map<String, dynamic>;
