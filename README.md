@@ -17,6 +17,7 @@
 | **Apps** | Windows, Linux and Android (Flutter), plus an installable web app (PWA) |
 | **Same design everywhere** | One look and feel on every platform |
 | **Sync** | Private, invite-only server on Cloudflare (free tier) |
+| **Playback** | Windows plays inside the app (media_kit/mpv) and marks titles Watching and Watched; VLC is the fallback. Android hands the file to the phone's player |
 | **Anime** | Own tab, two-way sync with AniList |
 | **Builds** | GitHub Actions builds Windows and Android when you push a tag like `v1.2.0` |
 | **Privacy** | Your library and watch history live on your own server and devices |

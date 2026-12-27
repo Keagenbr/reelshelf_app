@@ -6,11 +6,14 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'package:media_kit/media_kit.dart';
+
 import 'state/app_state.dart';
 import 'state/auth_state.dart';
 import 'ui/auth_screen.dart';
 import 'ui/home_shell.dart';
 import 'ui/theme.dart';
+import 'ui/video_player_screen.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -19,6 +22,16 @@ Future<void> main(List<String> args) async {
   if (Platform.isWindows || Platform.isLinux) {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
+  }
+
+  // In-app video player (Windows only). If its native library cannot start, Play uses VLC instead.
+  if (Platform.isWindows) {
+    try {
+      MediaKit.ensureInitialized();
+      inAppPlayerReady = true;
+    } catch (_) {
+      inAppPlayerReady = false;
+    }
   }
 
   runApp(

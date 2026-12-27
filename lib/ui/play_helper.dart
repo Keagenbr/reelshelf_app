@@ -9,18 +9,46 @@ import 'package:provider/provider.dart';
 import '../core/models.dart';
 import '../services/player_launcher.dart';
 import '../state/app_state.dart';
+import 'video_player_screen.dart';
+
+/// True when the in-app player can be used on this device (Windows, library loaded).
+bool get _inAppAvailable => Platform.isWindows && inAppPlayerReady;
+
+/// Opens the in-app player for [items]. Returns false when it could not play them, so the caller
+/// can fall back to VLC. The player marks the files Watching / Watched itself.
+Future<bool> _playInApp(BuildContext context, List<LibraryItem> items) async {
+  try {
+    final ok = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => VideoPlayerScreen(items: items)),
+    );
+    return ok ?? true; // closed with the system back gesture: it did play
+  } catch (_) {
+    return false;
+  }
+}
 
 /// Plays [item] using the player the user prefers.
-/// If the preference is "ask", or VLC cannot be started, we ask which player to use.
+/// In-app player first on Windows; VLC if it cannot play the file. If the preference is "ask",
+/// or VLC cannot be started, we ask which player to use.
 Future<void> playItem(BuildContext context, LibraryItem item) async {
   final app = context.read<AppState>();
   final messenger = ScaffoldMessenger.of(context);
 
-  var choice = app.settings.player; // 'vlc', 'ask' or 'custom:...'
+  var choice = app.settings.player; // 'inapp', 'vlc', 'ask' or 'custom:...'
   if (choice == 'ask') {
     final picked = await _askWhichPlayer(context);
     if (picked == null) return; // user cancelled
     choice = picked;
+  }
+  if (choice == 'inapp') {
+    if (_inAppAvailable && await _playInApp(context, [item])) return;
+    if (_inAppAvailable) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('The in-app player could not play this file. Opening VLC.')),
+      );
+    }
+    choice = 'vlc'; // fallback
+    if (!context.mounted) return;
   }
 
   var error = await PlayerLauncher.play(item.path, choice);
@@ -49,6 +77,15 @@ Future<void> playContinue(BuildContext context, TitleGroup g) async {
     if (picked == null) return;
     choice = picked;
   }
+  if (choice == 'inapp') {
+    if (_inAppAvailable && await _playInApp(context, list)) return;
+    if (_inAppAvailable) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('The in-app player could not play this file. Opening VLC.')),
+      );
+    }
+    choice = 'vlc'; // fallback
+  }
   final error = await PlayerLauncher.playMany([for (final i in list) i.path], choice);
   if (error != null) {
     messenger.showSnackBar(SnackBar(content: Text(error)));
@@ -64,6 +101,11 @@ Future<String?> _askWhichPlayer(BuildContext context) async {
     builder: (ctx) => SimpleDialog(
       title: const Text('Open with'),
       children: [
+        if (_inAppAvailable)
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(ctx, 'inapp'),
+            child: const Text('In-app player'),
+          ),
         SimpleDialogOption(
           onPressed: () => Navigator.pop(ctx, 'vlc'),
           child: const Text('VLC'),

@@ -2,6 +2,7 @@
 
 import 'dart:math';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -45,7 +46,21 @@ class SettingsStore {
   set aniCache(String v) => _p.setString('aniCache', v);
 
   // 'vlc' or 'ask'.
-  String get player => _p.getString('player') ?? 'vlc';
+  // Windows plays in the app by default (VLC is the fallback); other systems use VLC.
+  // In the video player: where each file was left (milliseconds), so it can resume.
+  int resumeMs(String path) => _p.getInt('resume:$path') ?? 0;
+  void setResumeMs(String path, int ms) =>
+      ms <= 0 ? _p.remove('resume:$path') : _p.setInt('resume:$path', ms);
+
+  // In the video player: the volume (0 to 100) used the last time.
+  double get playerVolume => _p.getDouble('playerVolume') ?? 100;
+  set playerVolume(double v) => _p.setDouble('playerVolume', v);
+
+  // In the video player: show the time left instead of the total length.
+  bool get timeRemaining => _p.getBool('timeRemaining') ?? false;
+  set timeRemaining(bool v) => _p.setBool('timeRemaining', v);
+
+  String get player => _p.getString('player') ?? (Platform.isWindows ? 'inapp' : 'vlc');
   set player(String v) => _p.setString('player', v);
 
   // When the last scan finished (milliseconds since epoch, 0 = never).

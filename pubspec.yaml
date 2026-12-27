@@ -20,6 +20,10 @@ dependencies:
   shared_preferences: ^2.2.3     # small settings (folders, API key, toggles)
   flutter_secure_storage: ^9.2.2 # keeps the AniList link in the system keychain
   url_launcher: ^6.3.0           # opens link sources in the browser
+  # In-app video player (Windows only; mpv based, plays MKV/HEVC)
+  media_kit: ^1.1.11
+  media_kit_video: ^1.2.5
+  media_kit_libs_windows_video: ^1.0.11
   crypto: ^3.0.3                 # SHA-256 check of an app update before it installs
   lucide_icons_flutter: '>=1.1.0'  # Lucide outline icons (same family as the web app); used only through lib/ui/app_icons.dart
   permission_handler: ^11.3.1    # asks for access to the phone's videos (Android)

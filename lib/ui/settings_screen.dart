@@ -1,5 +1,7 @@
 // Screen 5: folders, offline mode, TMDB key and the preferred player.
 
+import 'dart:io';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -212,7 +214,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ? 'Check for updates'
                   : (app.update!.available ? 'Update available: ${app.update!.latestVersion}' : 'You have the latest version (${app.update!.currentVersion})'),
             ),
-            subtitle: Text(app.checkingUpdate ? 'Checking...' : (app.updateError ?? 'Checks GitHub Releases at startup and whenever you tap Check')),
+            subtitle: Text(app.checkingUpdate
+                ? 'Checking...'
+                : ((app.update?.available ?? false) ? 'Update available' : 'No update available')),
             trailing: (app.update?.available ?? false)
                 ? FilledButton(onPressed: () => showUpdateDialog(context, app.update!), child: const Text('Update'))
                 : OutlinedButton(onPressed: app.checkingUpdate ? null : () => app.checkUpdate(manual: true), child: const Text('Check')),
@@ -222,10 +226,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _section('PLAYBACK'),
         Card(
           child: RadioGroup<String>(
-            groupValue: s.player == 'ask' ? 'ask' : 'vlc',
+            groupValue: s.player == 'ask'
+                ? 'ask'
+                : (s.player == 'inapp' && Platform.isWindows ? 'inapp' : 'vlc'),
             onChanged: (v) => app.updateSettings((x) => x.player = v ?? 'vlc'),
             child: Column(
               children: [
+                // Windows only: play inside Reelshelf, with VLC as the fallback.
+                if (Platform.isWindows)
+                  const RadioListTile<String>(
+                    value: 'inapp',
+                    title: Text('Play in the app'),
+                    subtitle: Text('Uses VLC if a file cannot be played'),
+                  ),
                 RadioListTile<String>(
                   value: 'vlc',
                   title: const Text('Use VLC'),
