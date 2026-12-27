@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../services/player_launcher.dart';
 import '../state/app_state.dart';
+import '../state/auth_state.dart';
 import 'profile_screen.dart';
 import 'setup_screen.dart';
 import 'update_ui.dart';
@@ -64,7 +65,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700),
         ),
 
-        // First-time steps in one place: TMDB key, folders, permissions, VLC.
+        // First-time steps in one place: server, TMDB key, folders, permissions, VLC.
         Card(
           child: ListTile(
             leading: const Icon(Icons.checklist_rounded, color: Palette.amber),
@@ -79,12 +80,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
 
-        _section('PROFILE'),
+        _section('ACCOUNT'),
         Card(
           child: ListTile(
             leading: const Icon(Icons.person_outline),
             title: Text('Profile and link sources'),
-            subtitle: const Text('Country, link sites and AniList'),
+            subtitle: Text(
+              'Signed in as ${context.watch<AuthState>().username}',
+            ),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.of(
               context,

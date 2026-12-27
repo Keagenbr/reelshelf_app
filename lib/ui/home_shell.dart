@@ -5,6 +5,7 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'app_icons.dart';
+import 'package:provider/provider.dart';
 
 import 'library_screen.dart';
 import 'scan_screen.dart';
@@ -21,7 +22,6 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
-
   // Same order for the bottom bar and the side rail.
   static const _pages = <Widget>[
     LibraryScreen(),

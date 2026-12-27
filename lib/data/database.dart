@@ -242,4 +242,11 @@ class AppDatabase {
       'fetched_at': DateTime.now().millisecondsSinceEpoch,
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
+
+  /// Signing out: remove everything that belongs to the account. Library and cache stay,
+  /// because they describe the files on this device, not the person.
+  Future<void> clearUserData() async {
+    await _db.delete('wishlist');
+    await _db.delete('watched');
+  }
 }

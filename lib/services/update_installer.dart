@@ -82,9 +82,10 @@ class UpdateInstaller {
     if (Platform.isWindows) {
       final script = File('${dir.path}\\update.cmd');
       String q(String v) => v.replaceAll("'", "''"); // PowerShell single quotes
+      // Wait inside PowerShell (the "timeout" command fails when there is no console), unpack over the
+      // app folder once this process has exited, then start the app again.
       await script.writeAsString('@echo off\r\n'
-          'timeout /t 3 /nobreak >nul\r\n'
-          'powershell -NoProfile -Command "Expand-Archive -LiteralPath \'${q(file.path)}\' -DestinationPath \'${q(appDir)}\' -Force"\r\n'
+          'powershell -NoProfile -Command "Start-Sleep -Seconds 4; Expand-Archive -LiteralPath \'${q(file.path)}\' -DestinationPath \'${q(appDir)}\' -Force"\r\n'
           'start "" "$exe"\r\n');
       await Process.start('cmd', ['/c', script.path], mode: ProcessStartMode.detached);
     } else {

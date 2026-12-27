@@ -1,5 +1,6 @@
 // Saves the user's settings on the device using shared_preferences.
 
+import 'dart:math';
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
@@ -51,6 +52,25 @@ class SettingsStore {
   int get lastScan => _p.getInt('lastScan') ?? 0;
   set lastScan(int v) => _p.setInt('lastScan', v);
 
+  // When the last successful sync with the server started (0 = never synced).
+  int get lastSync => _p.getInt('lastSync') ?? 0;
+  set lastSync(int v) => _p.setInt('lastSync', v);
+
+  // A random id that names this computer on the server (for the library list shown in the web app).
+  // Created once and kept; it carries no personal information.
+  String get deviceId {
+    var id = _p.getString('deviceId');
+    if (id == null || id.length < 8) {
+      final r = Random.secure();
+      id = List.generate(
+        24,
+        (_) => 'abcdefghijklmnopqrstuvwxyz0123456789'[r.nextInt(36)],
+      ).join();
+      _p.setString('deviceId', id);
+    }
+    return id;
+  }
+
   // Files the user removed from the library. Scans skip them so they do not come back.
   // The files themselves are never touched.
   List<String> get hiddenPaths => _p.getStringList('hiddenPaths') ?? [];
@@ -75,6 +95,10 @@ class SettingsStore {
   String get episodeView => _p.getString('episodeView') ?? 'list';
   set episodeView(String v) => _p.setString('episodeView', v);
 
+  // Fingerprint of the library list last uploaded, so an unchanged library is not sent again.
+  String get librarySig => _p.getString('librarySig') ?? '';
+  set librarySig(String v) => _p.setString('librarySig', v);
+
   // The profile, stored as JSON together with its sharing flag and change time.
   UserProfile get profile {
     final raw = _p.getString('profile');
@@ -95,4 +119,10 @@ class SettingsStore {
       'updatedAt': v.updatedAt,
     }),
   );
+
+  /// Signing out: forget everything that belongs to the account. Device settings stay.
+  Future<void> clearAccountData() async {
+    await _p.remove('profile');
+    await _p.remove('lastSync');
+  }
 }

@@ -1,16 +1,21 @@
-// Profile and link sources: country, sites for "Find online", the browser and AniList. Everything is stored on this device.
+// Profile and link sources: account info, sites for "Find online", sharing, and importing a friend's sites.
 
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:provider/provider.dart';
 
 import '../core/link_sources.dart';
+import '../data/api_client.dart';
 import '../services/anilist_service.dart';
 import '../services/browser_launcher.dart';
 import '../state/app_state.dart';
+import '../state/auth_state.dart';
 import 'theme.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -213,9 +218,360 @@ class _ProfileScreenState extends State<ProfileScreen> {
     await app.updateProfile(app.profile.copyWith(sources: list));
   }
 
+  // Copy sites from a friend on the same server, only if they chose to share.
+  Future<void> _importFromFriend(AppState app) async {
+    final api = context.read<AuthState>().client;
+    if (api == null) return;
+    final username = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Import from a friend'),
+        content: TextField(
+          controller: username,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: "Friend's username"),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, username.text.trim()),
+            child: const Text('Look up'),
+          ),
+        ],
+      ),
+    );
+    if (name == null || name.isEmpty || !mounted) return;
+
+    List<LinkSource> theirs;
+    try {
+      theirs = await api.friendSources(name);
+    } on ApiException catch (e) {
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.message)));
+      return;
+    }
+    if (!mounted) return;
+
+    // Skip sites the user already has (same link).
+    final mine = app.profile.sources.map((s) => s.url).toSet();
+    final fresh = theirs.where((s) => !mine.contains(s.url)).toList();
+    final picked = {for (final s in fresh) s.id};
+    final chosen = await showDialog<List<LinkSource>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text("$name's sites"),
+          content: fresh.isEmpty
+              ? const Text('Nothing new: you already have all of their sites.')
+              : SizedBox(
+                  width: 360,
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final s in fresh)
+                        CheckboxListTile(
+                          value: picked.contains(s.id),
+                          title: Text(s.name),
+                          subtitle: Text(
+                            s.url,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          onChanged: (v) => setLocal(
+                            () => v == true
+                                ? picked.add(s.id)
+                                : picked.remove(s.id),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            if (fresh.isNotEmpty)
+              FilledButton(
+                onPressed: () => Navigator.pop(
+                  ctx,
+                  fresh.where((s) => picked.contains(s.id)).toList(),
+                ),
+                child: const Text('Add selected'),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (chosen == null || chosen.isEmpty) return;
+    // Give the copies new ids, so they belong to this user and can be edited freely.
+    final copies = [
+      for (final s in chosen)
+        LinkSource(id: newSourceId(), name: s.name, url: s.url),
+    ];
+    await app.updateProfile(
+      app.profile.copyWith(sources: [...app.profile.sources, ...copies]),
+    );
+  }
+
+  // Asks for the password in a small dialog and returns it (null when cancelled).
+  Future<String?> _askPassword(String title, String message, String action, {bool danger = false}) {
+    final pw = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(message),
+            const SizedBox(height: 12),
+            TextField(
+              controller: pw,
+              obscureText: true,
+              autofocus: true,
+              decoration: const InputDecoration(labelText: 'Password'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(
+            style: danger ? FilledButton.styleFrom(backgroundColor: const Color(0xFFE5645B)) : null,
+            onPressed: () => Navigator.pop(ctx, pw.text),
+            child: Text(action),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // "Download info": saves everything the server holds about this account as a .json file.
+  Future<void> _downloadInfo(AuthState auth) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final pw = await _askPassword(
+      'Download my info',
+      'Saves your account data (profile, wishlist, watched list, library lists, friends) as a file. Your password is never included.',
+      'Download',
+    );
+    if (pw == null || pw.isEmpty) return;
+    try {
+      final text = await auth.exportAccount(pw);
+      final bytes = Uint8List.fromList(utf8.encode(text));
+      final path = await FilePicker.platform.saveFile(
+        dialogTitle: 'Save my Reelshelf info',
+        fileName: 'reelshelf-my-info.json',
+        bytes: bytes, // phones write the file themselves
+      );
+      // Computers only return the chosen path, so the file is written here.
+      if (path != null && (Platform.isWindows || Platform.isLinux)) await File(path).writeAsBytes(bytes);
+      if (path != null) messenger.showSnackBar(const SnackBar(content: Text('Saved your info')));
+    } on ApiException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  // "Delete account": asks twice (password, then a final yes), then removes the account everywhere.
+  Future<void> _deleteAccount(AuthState auth) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final pw = await _askPassword(
+      'Delete my account',
+      'This permanently deletes your account and everything stored for it on the server: profile, wishlist, watched list, library lists and friend links. Downloaded files on this device stay. This cannot be undone.',
+      'Delete',
+      danger: true,
+    );
+    if (pw == null || pw.isEmpty || !mounted) return;
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Really delete the account?'),
+        content: const Text('There is no way to get it back.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep it')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE5645B)),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete forever'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true) return;
+    try {
+      await auth.deleteAccount(pw); // signs this device out; the app then clears the local copy
+    } on ApiException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  // Ask for the current and new password, then change it on the server.
+  Future<void> _changePassword(AuthState auth) async {
+    final cur = TextEditingController();
+    final next = TextEditingController();
+    final again = TextEditingController();
+    String? error;
+    var busy = false;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: const Text('Change password'),
+          content: SizedBox(
+            width: 380,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: cur,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Current password',
+                  ),
+                ),
+                TextField(
+                  controller: next,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'New password',
+                    helperText: 'At least 12 characters',
+                  ),
+                ),
+                TextField(
+                  controller: again,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Repeat new password',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  'Every other device will be signed out. This one stays signed in.',
+                  style: TextStyle(fontSize: 12, color: Palette.muted),
+                ),
+                if (error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      error!,
+                      style: const TextStyle(color: Palette.amber),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: busy ? null : () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      // Check the obvious mistakes here; the server checks the rest.
+                      if (next.text != again.text) {
+                        setLocal(
+                          () => error = 'The new passwords do not match',
+                        );
+                        return;
+                      }
+                      if (next.text.length < 12) {
+                        setLocal(() => error = 'Use at least 12 characters');
+                        return;
+                      }
+                      setLocal(() {
+                        busy = true;
+                        error = null;
+                      });
+                      try {
+                        await auth.changePassword(cur.text, next.text);
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Password changed. Other devices were signed out.',
+                              ),
+                            ),
+                          );
+                        }
+                      } on ApiException catch (e) {
+                        setLocal(() {
+                          busy = false;
+                          error = e.message;
+                        });
+                      }
+                    },
+              child: const Text('Change password'),
+            ),
+          ],
+        ),
+      ),
+    );
+    cur.dispose();
+    next.dispose();
+    again.dispose();
+  }
+
+  // Admin only: make a single-use invite code and show it.
+  Future<void> _invite(AuthState auth) async {
+    try {
+      final code = await auth.client!.createInvite();
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Invite code'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SelectableText(
+                code,
+                style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1.5,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Works once and expires in 7 days.\nServer: ${auth.serverUrl}',
+                style: const TextStyle(color: Palette.muted),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Clipboard.setData(ClipboardData(text: code)),
+              child: const Text('Copy'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Done'),
+            ),
+          ],
+        ),
+      );
+    } on ApiException catch (e) {
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
+    final auth = context.watch<AuthState>();
     final p = app.profile;
 
     return Scaffold(
@@ -223,6 +579,73 @@ class _ProfileScreenState extends State<ProfileScreen> {
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
+          // Account
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Signed in as ${auth.username}${auth.isAdmin ? ' (admin)' : ''}',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    auth.serverUrl,
+                    style: const TextStyle(fontSize: 12, color: Palette.muted),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    app.syncError != null
+                        ? 'Not synced: ${app.syncError}'
+                        : (app.syncing
+                              ? 'Syncing...'
+                              : 'Synced with the server'),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: app.syncError != null
+                          ? Palette.amber
+                          : Palette.teal,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      OutlinedButton(
+                        onPressed: app.syncing ? null : app.syncNow,
+                        child: const Text('Sync now'),
+                      ),
+                      if (auth.isAdmin)
+                        OutlinedButton(
+                          onPressed: () => _invite(auth),
+                          child: const Text('Invite a friend'),
+                        ),
+                      OutlinedButton(
+                        onPressed: () => _changePassword(auth),
+                        child: const Text('Change password'),
+                      ),
+                      OutlinedButton(
+                        onPressed: () => _downloadInfo(auth),
+                        child: const Text('Download my info'),
+                      ),
+                      TextButton(
+                        onPressed: auth.signOut,
+                        child: const Text('Sign out'),
+                      ),
+                      TextButton(
+                        onPressed: () => _deleteAccount(auth),
+                        style: TextButton.styleFrom(foregroundColor: const Color(0xFFE5645B)),
+                        child: const Text('Delete account'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
           const _AniListCard(),
           const SizedBox(height: 12),
           const _SitesCard(),
@@ -296,6 +719,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ),
             ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Let friends copy my sites'),
+            subtitle: const Text(
+              'Others on this server can import your list by your username.',
+            ),
+            value: p.shareSources,
+            onChanged: (v) => app.updateProfile(p.copyWith(shareSources: v)),
+          ),
+          OutlinedButton.icon(
+            onPressed: () => _importFromFriend(app),
+            icon: const Icon(Icons.group_add_outlined),
+            label: const Text('Import from a friend'),
+          ),
         ],
       ),
     );
@@ -548,6 +985,15 @@ class _SitesCard extends StatelessWidget {
             ),
             // Which browser opens these sites (all platforms).
             const _BrowserPicker(),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Let friends view my library'),
+              subtitle: const Text(
+                'Titles only, never file names. Hide single titles from their page.',
+              ),
+              value: p.shareLibrary,
+              onChanged: (v) => app.updateProfile(p.copyWith(shareLibrary: v)),
+            ),
           ],
         ),
       ),

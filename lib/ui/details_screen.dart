@@ -179,6 +179,15 @@ class DetailsScreen extends StatelessWidget {
             value: group.isAnime,
             onChanged: (v) => app.setGroupAnime(group, v),
           ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Hide from friends'),
+            subtitle: const Text(
+              'Friends who view your library will not see this title',
+            ),
+            value: app.isHiddenFromFriends(group),
+            onChanged: (v) => app.setHiddenFromFriends(group, v),
+          ),
           const SizedBox(height: 12),
           if (isSeries)
             _EpisodeSection(group: group)

@@ -7,10 +7,12 @@ import 'package:provider/provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'state/app_state.dart';
+import 'state/auth_state.dart';
+import 'ui/auth_screen.dart';
 import 'ui/home_shell.dart';
 import 'ui/theme.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
 
   // Windows and Linux do not ship SQLite, so use the FFI version there.
@@ -19,10 +21,18 @@ Future<void> main() async {
     databaseFactory = databaseFactoryFfi;
   }
 
-  // The library lives on this device only: no login and no server.
   runApp(
-    ChangeNotifierProvider(
-      create: (_) => AppState()..init(),
+    MultiProvider(
+      providers: [
+        // Who is signed in. Restores a saved login straight away.
+        ChangeNotifierProvider(create: (_) => AuthState()..init()),
+        // The library and sync logic. It follows the login: when the signed-in client
+        // changes, AppState starts a sync (login) or wipes account data (sign-out).
+        ChangeNotifierProxyProvider<AuthState, AppState>(
+          create: (_) => AppState()..init(),
+          update: (_, auth, app) => app!..setApi(auth.client),
+        ),
+      ],
       child: const ReelshelfApp(),
     ),
   );
@@ -37,7 +47,30 @@ class ReelshelfApp extends StatelessWidget {
       title: 'Reelshelf',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
-      home: const HomeShell(),
+      home: const AuthGate(),
     );
+  }
+}
+
+/// Shows the login screen until the user is signed in, and the app afterwards.
+class AuthGate extends StatelessWidget {
+  const AuthGate({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final status = context.watch<AuthState>().status;
+    switch (status) {
+      case AuthStatus.loading:
+        return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      case AuthStatus.signedOut:
+        // Signed out while a details page was open (for example the session expired):
+        // close those pages so the login screen is what the user sees.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (context.mounted) Navigator.of(context).popUntil((r) => r.isFirst);
+        });
+        return const AuthScreen();
+      case AuthStatus.signedIn:
+        return const HomeShell();
+    }
   }
 }

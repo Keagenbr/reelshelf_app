@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../services/player_launcher.dart';
 import '../state/app_state.dart';
+import '../state/auth_state.dart';
 import 'profile_screen.dart';
 import 'theme.dart';
 
@@ -51,6 +52,7 @@ class _SetupScreenState extends State<SetupScreen> {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
+    final auth = context.watch<AuthState>();
     final s = app.settings;
 
     return Scaffold(
@@ -64,6 +66,13 @@ class _SetupScreenState extends State<SetupScreen> {
 
           // Each step: done flag, title, what to do, and an optional button.
           final steps = <_Step>[
+            _Step(
+              done: auth.status == AuthStatus.signedIn,
+              title: 'Private server',
+              detail: auth.status == AuthStatus.signedIn
+                  ? 'Signed in as ${auth.username} on ${auth.serverUrl}'
+                  : 'Sign in on the first screen. Your server address ends in .workers.dev.',
+            ),
             _Step(
               done: s.tmdbKey.isNotEmpty,
               title: 'TMDB API key',

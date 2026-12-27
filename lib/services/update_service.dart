@@ -25,8 +25,10 @@ class UpdateInfo {
 }
 
 class UpdateService {
+  // The newest releases, newest first. We list several (not just /latest) so a release that has no
+  // files attached, such as one made by hand on the GitHub website, does not hide an older one that has.
   static const _releaseApi =
-      'https://api.github.com/repos/Keagenbr/reelshelf_app/releases/latest';
+      'https://api.github.com/repos/Keagenbr/reelshelf_app/releases?per_page=10';
 
   static Future<UpdateInfo> check({http.Client? client}) async {
     final package = await PackageInfo.fromPlatform();
@@ -58,7 +60,20 @@ class UpdateService {
         throw HttpException('GitHub returned HTTP ${response.statusCode}.');
       }
 
-      final release = jsonDecode(response.body) as Map<String, dynamic>;
+      final all = (jsonDecode(response.body) as List)
+          .whereType<Map<String, dynamic>>()
+          .where((r) => r['draft'] != true && r['prerelease'] != true)
+          .toList();
+      if (all.isEmpty) {
+        throw const FormatException(
+          'No published stable release is available yet.',
+        );
+      }
+      // Prefer the newest release that has a file for this platform; otherwise use the newest one.
+      final wantName = _assetNameForPlatform();
+      bool hasFile(Map<String, dynamic> r) =>
+          (r['assets'] as List? ?? const []).whereType<Map>().any((a) => a['name'] == wantName);
+      final release = all.firstWhere(hasFile, orElse: () => all.first);
       final tag = (release['tag_name'] as String?)?.trim();
       final releaseUrl = release['html_url'] as String?;
       if (tag == null || tag.isEmpty || releaseUrl == null) {

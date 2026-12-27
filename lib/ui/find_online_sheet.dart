@@ -44,7 +44,7 @@ class _FindOnlineSheetState extends State<_FindOnlineSheet> {
       _note = 'Offline mode is on, so streaming availability is not checked.';
     } else if (!app.tmdbReady) {
       _note =
-          'Add a TMDB key in Settings to see where this can be streamed legally.';
+          'Sign in (or add a TMDB key in Settings) to see where this can be streamed legally.';
     } else {
       _availability = app.tmdb.availability(
         s.tmdbKey,
