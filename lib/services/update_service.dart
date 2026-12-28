@@ -70,9 +70,9 @@ class UpdateService {
         );
       }
       // Prefer the newest release that has a file for this platform; otherwise use the newest one.
-      final wantName = _assetNameForPlatform();
+      final wantNames = _assetNamesForPlatform();
       bool hasFile(Map<String, dynamic> r) =>
-          (r['assets'] as List? ?? const []).whereType<Map>().any((a) => a['name'] == wantName);
+          (r['assets'] as List? ?? const []).whereType<Map>().any((a) => wantNames.contains(a['name']));
       final release = all.firstWhere(hasFile, orElse: () => all.first);
       final tag = (release['tag_name'] as String?)?.trim();
       final releaseUrl = release['html_url'] as String?;
@@ -83,19 +83,19 @@ class UpdateService {
       final assets = (release['assets'] as List? ?? const [])
           .whereType<Map>()
           .toList();
-      final assetName = _assetNameForPlatform();
       String? downloadUrl;
       String? sha256;
-      if (assetName != null) {
+      // Names are listed best first (Windows: the installer .exe, then the old .zip).
+      for (final name in wantNames) {
         for (final asset in assets) {
-          if (asset['name'] == assetName &&
-              asset['browser_download_url'] is String) {
+          if (asset['name'] == name && asset['browser_download_url'] is String) {
             downloadUrl = asset['browser_download_url'] as String;
             final d = asset['digest'];
             if (d is String && d.startsWith('sha256:')) sha256 = d.substring(7);
             break;
           }
         }
+        if (downloadUrl != null) break;
       }
 
       return UpdateInfo(
@@ -110,11 +110,13 @@ class UpdateService {
     }
   }
 
-  static String? _assetNameForPlatform() {
-    if (Platform.isAndroid) return 'Reelshelf-android.apk';
-    if (Platform.isWindows) return 'Reelshelf-windows.zip';
-    if (Platform.isLinux) return 'Reelshelf-linux.tar.gz';
-    return null;
+  /// Release files that can update this platform, best first.
+  static List<String> _assetNamesForPlatform() {
+    if (Platform.isAndroid) return const ['Reelshelf-android.apk'];
+    // Windows prefers the installer; the zip is the fallback for releases built before it existed.
+    if (Platform.isWindows) return const ['Reelshelf-setup.exe', 'Reelshelf-windows.zip'];
+    if (Platform.isLinux) return const ['Reelshelf-linux.tar.gz'];
+    return const [];
   }
 
   static String _cleanVersion(String value) =>

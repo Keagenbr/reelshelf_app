@@ -1,5 +1,6 @@
 // Downloads and installs an update the person chose to install.
-//  Windows / Linux: downloads the release file, checks its SHA-256 against GitHub's, then a small script
+//  Windows:         runs the silent Reelshelf-setup.exe installer (older releases: unzips over the app).
+//  Linux:           downloads the release file, checks its SHA-256 against GitHub's, then a small script
 //                   replaces the app files after the app closes and starts the app again.
 //  Android:         Android does not let an app install itself silently, so the APK is opened in the
 //                   browser's download and the person taps it to install.
@@ -74,6 +75,17 @@ class UpdateInstaller {
         return 'The APK was downloaded, but Android could not open the installer: ${result.message}';
       }
       return 'Android opened the installer. Approve the update in the system prompt to finish.';
+    }
+
+    // Windows installer (.exe): run it silently. It closes this app, replaces the files and starts the
+    // app again (see installer/reelshelf.iss), so all that is left here is to launch it and exit.
+    if (Platform.isWindows && file.path.toLowerCase().endsWith('.exe')) {
+      await Process.start(
+        file.path,
+        ['/SILENT', '/NORESTART', '/CLOSEAPPLICATIONS', '/SUPPRESSMSGBOXES'],
+        mode: ProcessStartMode.detached,
+      );
+      exit(0);
     }
 
     // 3. A script waits for this app to close, copies the new files over it and starts it again.

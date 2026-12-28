@@ -508,7 +508,7 @@ async function vSettings() {
   <a class="row nav-row" href="#/profile">${icon('user', 22)}<div class="sp"><b>Profile and link sources</b><small>Account, region, your sites, AniList, password</small></div>${icon('chevron', 20)}</a>
   <div class="card"><h2 style="margin-top:0">Get the apps</h2><p class="mut">Same library and wishlist, with downloads on the desktop.</p>
   <div class="dl">
-    <a class="btn" href="${RELEASES}/latest/download/Reelshelf-windows.zip" rel="noopener">${icon('download', 16)} Windows</a>
+    <a class="btn" href="${RELEASES}/latest/download/Reelshelf-setup.exe" rel="noopener">${icon('download', 16)} Windows</a>
     <a class="btn" href="${RELEASES}/latest/download/Reelshelf-linux.tar.gz" rel="noopener">${icon('download', 16)} Linux</a>
     <a class="btn" href="${RELEASES}/latest/download/Reelshelf-android.apk" rel="noopener">${icon('download', 16)} Android</a>
   </div><p class="mut"><a href="${RELEASES}" rel="noopener">All versions</a></p></div>

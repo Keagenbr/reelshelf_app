@@ -734,6 +734,40 @@ class AppState extends ChangeNotifier {
     await _reload();
   }
 
+  /// MANUAL OVERRIDE: the person says "this library title is really [film]". Every file of [group] is
+  /// pointed at that TMDB film (id, title, year, poster), trusted fully, and renamed to the tidy name.
+  /// Used by the series popup when a film on disk was not recognised as the film in the list.
+  Future<void> assignGroupToFilm(TitleGroup group, TmdbSuggestion film) async {
+    final oldKey = group.key;
+    final oldStatus = group.items.first.status;
+    for (final item in group.items) {
+      item.tmdbId = film.id; // the TMDB id is what groups and series lookups key on
+      item.title = film.title;
+      item.year = film.year ?? item.year;
+      item.overview = film.overview ?? item.overview;
+      item.needsReview = false; // the person chose it by hand
+      item.confidence = 1.0;
+      // Fetch the poster when online; keep the old one if the download fails.
+      if (settings.useTmdb && !settings.offlineMode && film.posterPath != null) {
+        item.posterLocal =
+            await _posters.fetchStandard(film.posterPath!, film.id, false) ?? item.posterLocal;
+      }
+      await db.updateItem(item);
+      await _renameFileOnDisk(item);
+    }
+    // The watched flag belongs to the title, so carry it over to the new key.
+    final newKey = watchKey(group.items.first);
+    if (oldStatus != 0 && newKey != oldKey) {
+      final flag = WatchedFlag(newKey, false, DateTime.now().millisecondsSinceEpoch, status: oldStatus);
+      _watched[newKey] = flag;
+      await db.saveWatched([flag]);
+      _scheduleSync();
+    }
+    // Forget the cached "no series" answer so the series lookup runs again for the corrected film.
+    _colChecked.remove(film.id);
+    await _reload();
+  }
+
   /// Renames the file to its tidy name: "Title (Year).ext" for movies, "Title - S01E02.ext" for episodes.
   /// Never overwrites another file, and leaves the file alone if the rename fails (read-only folder, file in use).
   Future<void> _renameFileOnDisk(LibraryItem item) async {

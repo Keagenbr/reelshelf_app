@@ -145,8 +145,14 @@ class _SeriesSheet extends StatelessWidget {
           future: app.collectionPartsFor(entry.collection),
           builder: (context, snap) {
             // Films we own, found by TMDB id, or by title when the id is missing or wrong.
+            // Looks in this series first, then in the WHOLE library: a file that was matched to the
+            // wrong id (so it sits outside the series) still counts when its title and year fit.
             TitleGroup? ownedOf(TmdbSuggestion p) {
               for (final g in entry.groups) {
+                if (g.items.first.tmdbId == p.id || app.sameFilm(g, p)) return g;
+              }
+              for (final g in app.groups) {
+                if (g.kind != MediaKind.movie) continue;
                 if (g.items.first.tmdbId == p.id || app.sameFilm(g, p)) return g;
               }
               return null;
@@ -194,7 +200,16 @@ class _SeriesSheet extends StatelessWidget {
                       ),
                       trailing: ownedOf(p) != null
                           ? const Icon(AppIcons.chevronRight)
-                          : TextButton.icon(
+                          : Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                // Manual override: point one of your library titles at this film.
+                                IconButton(
+                                  tooltip: 'I have this film: link a file',
+                                  icon: const Icon(Icons.link, size: 20),
+                                  onPressed: () => _linkFile(context, app, p),
+                                ),
+                                TextButton.icon(
                               icon: const Icon(AppIcons.bookmark, size: 16),
                               label: const Text('Wishlist'),
                               onPressed: () async {
@@ -210,6 +225,8 @@ class _SeriesSheet extends StatelessWidget {
                                 }
                               },
                             ),
+                              ],
+                            ),
                       onTap: ownedOf(p) != null
                           ? () => _open(context, ownedOf(p)!)
                           : null,
@@ -220,6 +237,61 @@ class _SeriesSheet extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  // Manual override: choose which movie in your library really is [film], then re-match it.
+  Future<void> _linkFile(BuildContext context, AppState app, TmdbSuggestion film) async {
+    // Movies only, best guesses first: titles that share a word with the film are listed on top.
+    final words = film.title.toLowerCase().split(RegExp(r'\W+')).where((w) => w.length > 2).toSet();
+    int score(TitleGroup g) => words.where((w) => g.title.toLowerCase().contains(w)).length;
+    final candidates = app.groups.where((g) => g.kind == MediaKind.movie).toList()
+      ..sort((a, b) => score(b).compareTo(score(a)));
+    final chosen = await showModalBottomSheet<TitleGroup>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.75),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+                child: Text('Which file is ${film.title}${film.year != null ? ' (${film.year})' : ''}?',
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+              ),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text('The picked title is renamed and matched to this film.',
+                    style: TextStyle(color: Palette.muted)),
+              ),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final g in candidates)
+                      ListTile(
+                        title: Text(g.title),
+                        subtitle: Text(g.items.first.fileName, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        trailing: Text('${g.year ?? ''}'),
+                        onTap: () => Navigator.pop(ctx, g),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (chosen == null) return;
+    await app.assignGroupToFilm(chosen, film);
+    if (context.mounted) {
+      // Show the message first, then close this sheet so the series tile reopens with fresh data.
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Linked to ${film.title}')));
+      Navigator.of(context).pop();
+    }
   }
 
   void _open(BuildContext context, TitleGroup g) {

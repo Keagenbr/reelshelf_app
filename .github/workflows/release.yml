@@ -26,14 +26,37 @@ jobs:
           sed -i "s/^version:.*/version: ${GITHUB_REF_NAME#v}+${GITHUB_RUN_NUMBER}/" pubspec.yaml
       - run: flutter pub get
       - run: flutter build windows --release
-      # Zip the whole Release folder: the .exe needs the DLLs and data next to it.
+      # Zip of the Release folder: kept so apps older than the installer can still update themselves.
       - run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath Reelshelf-windows.zip
+      # Build the branded installer (Reelshelf-setup.exe) with Inno Setup; install it first if missing.
+      - name: Build the Windows installer
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
+            choco install innosetup -y --no-progress
+          }
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" }
+          $v = "0.0.0"
+          if ($env:GITHUB_REF_NAME -match '^v(\d+\.\d+\.\d+)') { $v = $Matches[1] }
+          & $iscc "/DAppVersion=$v" installer\reelshelf.iss
+          if (-not (Test-Path Reelshelf-setup.exe)) { throw "Installer was not built" }
       - uses: actions/upload-artifact@v4
-        with: { name: windows, path: Reelshelf-windows.zip }
+        with:
+          name: windows
+          path: |
+            Reelshelf-setup.exe
+            Reelshelf-windows.zip
 
   android:
     runs-on: ubuntu-24.04
     steps:
+      # The Android build is big and the runner's disk is small ("No space left on device"). Free space first.
+      - name: Free disk space
+        shell: bash
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/local/lib/node_modules
+          df -h /
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
@@ -43,7 +66,30 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
-          sed -i "s/^version:.*/version: ${GITHUB_REF_NAME#v}+${GITHUB_RUN_NUMBER}/" pubspec.yaml
+          # The build number must only ever go up (Android refuses to install a lower one over a higher one),
+          # so it is made from the version itself: 2.0.1 becomes 20001.
+          V=${GITHUB_REF_NAME#v}
+          IFS=. read -r MA MI PA <<< "$V"
+          echo "Version $V, build number $((MA*10000 + MI*100 + PA))"
+          sed -i "s/^version:.*/version: $V+$((MA*10000 + MI*100 + PA))/" pubspec.yaml
+      # Signs the APK with the same key every time, so each release installs over the last one.
+      - name: Set up the release signing key
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::warning::No ANDROID_KEYSTORE_B64 secret: the APK is signed with a temporary debug key and will not install over an earlier release."
+            exit 0
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "RELEASE_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          echo "RELEASE_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "RELEASE_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "RELEASE_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
       - run: flutter pub get
       # Creates the android/ folder and adds the permissions the app needs.
       - run: dart run tool/android_setup.dart
@@ -64,3 +110,6 @@ jobs:
         with:
           files: dist/*
           generate_release_notes: true
+          # Publish as a normal "latest" release: the in-app updater ignores pre-releases.
+          prerelease: false
+          make_latest: true
