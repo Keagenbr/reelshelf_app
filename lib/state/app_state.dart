@@ -28,6 +28,7 @@ import '../services/poster_service.dart';
 import '../services/scanner.dart';
 import '../services/update_service.dart';
 import '../services/settings_store.dart';
+import 'download_manager.dart';
 
 /// The key a watched flag is saved under. It uses the title, not the file path, so the flag
 /// survives a re-download and follows the user to their other devices.
@@ -70,6 +71,13 @@ class AppState extends ChangeNotifier {
   final Scanner _scanner = Scanner();
   late final PosterService _posters = PosterService(db, tmdb);
   late final MetadataService _metadata = MetadataService(db, tmdb, _posters);
+
+  /// Torrent downloads for this device (Android only; other systems never start it).
+  late final DownloadManager downloads = DownloadManager(
+    db: db,
+    settings: settings,
+    onFinished: scan,
+  );
 
   List<LibraryItem> items = [];
   List<TitleGroup> groups = [];
@@ -117,8 +125,10 @@ class AppState extends ChangeNotifier {
     await _seedDefaultFolders();
     profile = settings.profile;
     await _load();
+    downloads.addListener(notifyListeners); // download progress redraws the screens
     ready = true;
     notifyListeners();
+    unawaited(downloads.init()); // starting the torrent engine can take a moment
     if (_api != null) syncNow(); // login finished before the database was ready
     if (settings.autoScan) scan(); // fire and forget
     _loadAniCache();
@@ -130,6 +140,8 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _syncTimer?.cancel();
+    downloads.removeListener(notifyListeners);
+    downloads.dispose();
     super.dispose();
   }
 
@@ -1230,6 +1242,7 @@ class AppState extends ChangeNotifier {
   Future<void> clearUserData() async {
     _syncTimer?.cancel();
     await db.clearUserData();
+    await downloads.clearAll(); // downloads belong to the signed-in person; the files stay on disk
     await settings.clearAccountData();
     profile = const UserProfile();
     await _reload();
@@ -1252,6 +1265,23 @@ class AppState extends ChangeNotifier {
   /// It comes from local files only, never from the synced status.
   TitleBadge badgeFor(WishlistEntry w) =>
       groupForWish(w) != null ? TitleBadge.downloaded : TitleBadge.want;
+
+  /// Starts a torrent download. The save folder is added to the scanned folders if needed, so the
+  /// finished file turns up in the library by itself.
+  Future<DownloadRecord> startDownload(String title, String magnet, {String? folder, int? year}) async {
+    final dir = folder ?? await downloads.defaultFolder();
+    final covered = settings.folders.any((f) => p.equals(f, dir) || p.isWithin(f, dir));
+    if (!covered) addFolder(dir);
+    return downloads.add(title: title, year: year, magnet: magnet, folder: dir);
+  }
+
+  /// Saves a download setting, then applies the new limits and network rules at once.
+  void updateDownloadSettings(void Function(SettingsStore s) change) {
+    change(settings);
+    downloads.applyLimits();
+    downloads.reconcile();
+    notifyListeners();
+  }
 
   /// Move a title into or out of Anime by hand. [value] null removes the override (back to what TMDB said).
   Future<void> setGroupAnime(TitleGroup g, bool? value) async {

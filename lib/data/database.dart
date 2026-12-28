@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../core/download_models.dart';
 import '../core/models.dart';
 
 class AppDatabase {
@@ -16,7 +17,7 @@ class AppDatabase {
     final path = p.join(dir.path, 'reelshelf.db');
     _db = await openDatabase(
       path,
-      version: 4,
+      version: 5,
       onCreate: (db, version) => _createTables(db),
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -35,6 +36,7 @@ class AppDatabase {
         } else {
           // Later upgrades keep all data and only add what is new.
           if (oldVersion < 3) await _createPosterTable(db);
+          if (oldVersion < 5) await _createDownloadTable(db);
           if (oldVersion < 4)
             await db.execute(
               'ALTER TABLE items ADD COLUMN anime INTEGER NOT NULL DEFAULT 0',
@@ -91,6 +93,29 @@ class AppDatabase {
         fetched_at INTEGER NOT NULL
       )''');
     await _createPosterTable(db);
+    await _createDownloadTable(db);
+  }
+
+  // Added in version 5: one row per torrent download. Local to this device, never synced.
+  Future<void> _createDownloadTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS dl_torrents(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL,
+        year INTEGER,
+        magnet TEXT NOT NULL,
+        save_path TEXT NOT NULL,
+        status TEXT NOT NULL,
+        progress REAL NOT NULL DEFAULT 0,
+        total_bytes INTEGER NOT NULL DEFAULT 0,
+        done_bytes INTEGER NOT NULL DEFAULT 0,
+        uploaded_bytes INTEGER NOT NULL DEFAULT 0,
+        error TEXT,
+        position INTEGER NOT NULL DEFAULT 0,
+        finished_at INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      )''');
   }
 
   // Added in version 3. Local to this device.
@@ -187,6 +212,31 @@ class AppDatabase {
       }, conflictAlgorithm: ConflictAlgorithm.replace);
     }
     await batch.commit(noResult: true);
+  }
+
+  // ---- Downloads (this device only) ----
+
+  Future<List<DownloadRecord>> allDownloads() async {
+    final rows = await _db.query('dl_torrents', orderBy: 'position ASC, id ASC');
+    return rows.map(DownloadRecord.fromMap).toList();
+  }
+
+  /// Inserts a new record and returns its id.
+  Future<int> insertDownload(DownloadRecord r) async {
+    final map = r.toMap()..remove('id');
+    return _db.insert('dl_torrents', map);
+  }
+
+  Future<void> saveDownload(DownloadRecord r) async {
+    await _db.update('dl_torrents', r.toMap(), where: 'id = ?', whereArgs: [r.id]);
+  }
+
+  Future<void> deleteDownload(int id) async {
+    await _db.delete('dl_torrents', where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<void> clearDownloads() async {
+    await _db.delete('dl_torrents');
   }
 
   // ---- Poster overrides ----

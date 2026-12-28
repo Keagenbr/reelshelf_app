@@ -24,6 +24,10 @@ dependencies:
   media_kit: ^1.1.11
   media_kit_video: ^1.2.5
   media_kit_libs_windows_video: ^1.0.11
+  connectivity_plus: ^6.0.3      # tells Wi-Fi from mobile data for the download rules (Android)
+  network_info_plus: ^6.0.0      # the name of the Wi-Fi, for "only on these networks" (Android)
+  app_links: ^6.3.0              # receives magnet links opened from other apps (Android)
+  flutter_foreground_task: ^9.1.0 # keeps downloads running in the background with a notification (Android)
   crypto: ^3.0.3                 # SHA-256 check of an app update before it installs
   lucide_icons_flutter: '>=1.1.0'  # Lucide outline icons (same family as the web app); used only through lib/ui/app_icons.dart
   permission_handler: ^11.3.1    # asks for access to the phone's videos (Android)

@@ -222,3 +222,18 @@ Put these files in a scanned folder (empty files are fine for the matching tests
 | Web app cannot scan disks or rename files on disk | Browsers do not allow it |
 | Web app forgets picked files on Safari/Firefox | No file-handle API there |
 | PBKDF2 is capped at 100,000 rounds | Cloudflare Workers allow no more |
+
+## Torrent downloads (Android only)
+
+The Android app has a **Downloads** tab: add a magnet link (or a `.torrent` file), watch progress, pause,
+resume, reorder the queue. Finished files go to your video folder and the library scans them by itself.
+
+- **Magnet links:** tap a `magnet:` link in any browser or app and choose Reelshelf.
+- **Network:** Wi-Fi only, only on chosen Wi-Fi networks, speed limits (separate for mobile data), a schedule (for example overnight).
+- **Queue:** choose how many run at once, drag to reorder, "Move to top".
+- **Sharing:** stop right away, at a share ratio, after some hours, or keep sharing.
+- **Notification:** a foreground notification keeps downloads running in the background, with Pause all / Resume all.
+
+The torrent engine is [libtorrent4j](https://github.com/aldenml/libtorrent4j) (libtorrent for Java, from Maven
+Central), wrapped in `android/app/src/main/kotlin/com/example/reelshelf/TorrentBridge.kt`. Nothing extra to install:
+the Android build downloads it by itself. Windows and Linux builds do not include it.

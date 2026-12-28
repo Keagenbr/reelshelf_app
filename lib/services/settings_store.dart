@@ -114,6 +114,65 @@ class SettingsStore {
   String get librarySig => _p.getString('librarySig') ?? '';
   set librarySig(String v) => _p.setString('librarySig', v);
 
+  // ---- Downloads (this device only, Android) ----
+
+  // Download only on Wi-Fi or ethernet. On by default so nobody burns mobile data by accident.
+  bool get dlWifiOnly => _p.getBool('dlWifiOnly') ?? true;
+  set dlWifiOnly(bool v) => _p.setBool('dlWifiOnly', v);
+
+  // Download only on the Wi-Fi networks in [dlNetworks] (when that list is not empty).
+  bool get dlNamedOnly => _p.getBool('dlNamedOnly') ?? false;
+  set dlNamedOnly(bool v) => _p.setBool('dlNamedOnly', v);
+  List<String> get dlNetworks => _p.getStringList('dlNetworks') ?? [];
+  set dlNetworks(List<String> v) => _p.setStringList('dlNetworks', v);
+
+  // Speed caps in kilobytes per second, 0 = unlimited. One pair for Wi-Fi, one for mobile data.
+  int get dlDownKb => _p.getInt('dlDownKb') ?? 0;
+  set dlDownKb(int v) => _p.setInt('dlDownKb', v);
+  int get dlUpKb => _p.getInt('dlUpKb') ?? 512;
+  set dlUpKb(int v) => _p.setInt('dlUpKb', v);
+  int get dlMobDownKb => _p.getInt('dlMobDownKb') ?? 0;
+  set dlMobDownKb(int v) => _p.setInt('dlMobDownKb', v);
+  int get dlMobUpKb => _p.getInt('dlMobUpKb') ?? 64;
+  set dlMobUpKb(int v) => _p.setInt('dlMobUpKb', v);
+
+  // Schedule: only download between these times (minutes after midnight; may cross midnight).
+  bool get dlScheduleOn => _p.getBool('dlScheduleOn') ?? false;
+  set dlScheduleOn(bool v) => _p.setBool('dlScheduleOn', v);
+  int get dlStartMin => _p.getInt('dlStartMin') ?? 23 * 60;
+  set dlStartMin(int v) => _p.setInt('dlStartMin', v);
+  int get dlEndMin => _p.getInt('dlEndMin') ?? 6 * 60;
+  set dlEndMin(int v) => _p.setInt('dlEndMin', v);
+
+  // How many downloads run at the same time. The rest wait in the queue.
+  int get dlMaxActive => _p.getInt('dlMaxActive') ?? 2;
+  set dlMaxActive(int v) => _p.setInt('dlMaxActive', v);
+
+  // Sharing after a download finishes: 'never', 'ratio', 'time' or 'forever'.
+  String get dlSeedMode => _p.getString('dlSeedMode') ?? 'never';
+  set dlSeedMode(String v) => _p.setString('dlSeedMode', v);
+  double get dlSeedRatio => _p.getDouble('dlSeedRatio') ?? 1.0;
+  set dlSeedRatio(double v) => _p.setDouble('dlSeedRatio', v);
+  int get dlSeedHours => _p.getInt('dlSeedHours') ?? 24;
+  set dlSeedHours(int v) => _p.setInt('dlSeedHours', v);
+
+  // Default folder for downloads. Empty means "the first video folder".
+  String get dlFolder => _p.getString('dlFolder') ?? '';
+  set dlFolder(String v) => _p.setString('dlFolder', v);
+
+  // The download changelog: newest first, each entry {t: ms since epoch, title, event, detail}.
+  List<Map<String, dynamic>> get dlLog {
+    try {
+      return [
+        for (final e in jsonDecode(_p.getString('dlLog') ?? '[]') as List) Map<String, dynamic>.from(e as Map),
+      ];
+    } catch (_) {
+      return []; // unreadable: start a fresh log
+    }
+  }
+
+  set dlLog(List<Map<String, dynamic>> v) => _p.setString('dlLog', jsonEncode(v));
+
   // The profile, stored as JSON together with its sharing flag and change time.
   UserProfile get profile {
     final raw = _p.getString('profile');

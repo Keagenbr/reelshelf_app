@@ -34,6 +34,8 @@ android {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")
+            // Keeps the torrent library's classes when the release build shrinks the code.
+            proguardFiles("proguard-rules.pro")
         }
     }
 }
@@ -46,4 +48,16 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    // The torrent engine (libtorrent) for the Downloads tab, from Maven Central.
+    // The base library holds the Java code; each "android-<cpu>" artifact holds the native code for one
+    // kind of phone: arm64 (most phones), arm (older phones), x86_64 (the emulator).
+    // If Gradle cannot find a version, change it here (all four lines must match).
+    val libtorrent4j = "2.1.0-39"
+    implementation("org.libtorrent4j:libtorrent4j:$libtorrent4j")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm64:$libtorrent4j")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm:$libtorrent4j")
+    implementation("org.libtorrent4j:libtorrent4j-android-x86_64:$libtorrent4j")
 }

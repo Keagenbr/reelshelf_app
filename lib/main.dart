@@ -8,6 +8,8 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:media_kit/media_kit.dart';
 
+import 'services/download_service.dart';
+import 'services/link_intake.dart';
 import 'state/app_state.dart';
 import 'state/auth_state.dart';
 import 'ui/auth_screen.dart';
@@ -34,9 +36,17 @@ Future<void> main(List<String> args) async {
     }
   }
 
+  // Android: the notification service channel, and magnet: links that open the app.
+  final intake = LinkIntake();
+  if (Platform.isAndroid) {
+    DownloadService.openPort();
+    await intake.start();
+  }
+
   runApp(
     MultiProvider(
       providers: [
+        ChangeNotifierProvider.value(value: intake),
         // Who is signed in. Restores a saved login straight away.
         ChangeNotifierProvider(create: (_) => AuthState()..init()),
         // The library and sync logic. It follows the login: when the signed-in client

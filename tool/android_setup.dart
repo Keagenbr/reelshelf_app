@@ -32,11 +32,41 @@ Future<void> main() async {
     'android.permission.READ_MEDIA_VIDEO', // Android 13+
     'android.permission.READ_EXTERNAL_STORAGE', // Android 12 and older
     'android.permission.MANAGE_EXTERNAL_STORAGE', // read videos by path on Android 11+
+    'android.permission.FOREGROUND_SERVICE', // torrent downloads keep running in the background
+    'android.permission.FOREGROUND_SERVICE_DATA_SYNC',
+    'android.permission.POST_NOTIFICATIONS', // the download progress notification
+    'android.permission.WAKE_LOCK',
+    'android.permission.ACCESS_WIFI_STATE',
+    'android.permission.ACCESS_FINE_LOCATION', // Android only gives out the Wi-Fi name with this
   ];
   final missing = permissions.where((p) => !xml.contains('"$p"')).toList();
   if (missing.isNotEmpty) {
     final lines = missing.map((p) => '    <uses-permission android:name="$p"/>').join('\n');
     xml = xml.replaceFirst('<application', '$lines\n    <application');
+  }
+
+  // 3. Open magnet: links (adds an intent filter to the main activity).
+  if (!xml.contains('android:scheme="magnet"')) {
+    const filter = '''
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="magnet"/>
+            </intent-filter>
+        </activity>''';
+    xml = xml.replaceFirst('</activity>', filter);
+  }
+
+  // 3b. The foreground service that keeps downloads alive (declared once, before </application>).
+  if (!xml.contains('flutter_foreground_task.service.ForegroundService')) {
+    const service = '''
+        <service
+            android:name="com.pravera.flutter_foreground_task.service.ForegroundService"
+            android:foregroundServiceType="dataSync"
+            android:exported="false"/>
+    </application>''';
+    xml = xml.replaceFirst('</application>', service);
   }
 
   // 4. Keep the app's saved data (settings) out of cloud and adb backups.
