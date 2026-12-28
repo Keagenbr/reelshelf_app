@@ -90,12 +90,16 @@ object TorrentBridge {
             override fun types(): IntArray? = null
 
             override fun alert(alert: Alert<*>) {
-                if (alert.type() == AlertType.ADD_TORRENT) {
-                    val th = (alert as AddTorrentAlert).handle()
-                    if (th != null && th.isValid) {
-                        // Key the handle by the hash inside its own magnet link.
-                        infoHashOf(th.makeMagnetUri())?.let { handles[it] = th }
+                // Runs on libtorrent's own thread: nothing may escape from here, or the app would crash.
+                try {
+                    if (alert.type() == AlertType.ADD_TORRENT) {
+                        val th = (alert as AddTorrentAlert).handle()
+                        if (th != null && th.isValid) {
+                            // Key the handle by the hash inside its own magnet link.
+                            infoHashOf(th.makeMagnetUri())?.let { handles[it] = th }
+                        }
                     }
+                } catch (_: Throwable) {
                 }
             }
         })

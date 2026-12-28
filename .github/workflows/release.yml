@@ -34,6 +34,12 @@ jobs:
   android:
     runs-on: ubuntu-24.04
     steps:
+      # The Android build is big and the runner's disk is small ("No space left on device"). Free space first.
+      - name: Free disk space
+        shell: bash
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/local/lib/node_modules
+          df -h /
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }

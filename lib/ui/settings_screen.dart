@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import '../services/player_launcher.dart';
 import '../state/app_state.dart';
 import '../state/auth_state.dart';
+import 'download_settings_screen.dart';
 import 'profile_screen.dart';
 import 'setup_screen.dart';
 import 'update_ui.dart';
@@ -96,6 +97,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ).push(MaterialPageRoute(builder: (_) => const ProfileScreen())),
           ),
         ),
+
+        // Shortcut to the download rules (Android only, where the Downloads tab exists).
+        if (Platform.isAndroid) ...[
+          _section('DOWNLOADS'),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.download_rounded, color: Palette.amber),
+              title: const Text('Download settings'),
+              subtitle: Text(downloadSettingsSummary(s)),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(
+                context,
+              ).push(MaterialPageRoute(builder: (_) => const DownloadSettingsScreen())),
+            ),
+          ),
+        ],
 
         _section('VIDEO FOLDERS'),
         Card(
