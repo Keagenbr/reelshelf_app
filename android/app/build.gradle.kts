@@ -14,6 +14,21 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // Release signing. The same key must sign every release, otherwise Android refuses to install one
+    // over another ("App not installed"). The key comes from GitHub secrets (see .github/workflows/release.yml);
+    // without it (a local build) the debug key is used.
+    val releaseKeystore = System.getenv("RELEASE_KEYSTORE")
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("RELEASE_KEY_ALIAS")
+                keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
+            }
+        }
+    }
+
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.example.reelshelf"
@@ -33,7 +48,7 @@ android {
         release {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (releaseKeystore != null) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
             // Keeps the torrent library's classes when the release build shrinks the code.
             proguardFiles("proguard-rules.pro")
         }
