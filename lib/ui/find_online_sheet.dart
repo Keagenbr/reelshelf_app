@@ -1,15 +1,17 @@
 // "Find online" sheet for a wishlist title:
 //   1. legal streaming, rental and purchase options in the user's country (TMDB / JustWatch data)
-//   2. the sites the user saved in their profile, each opened with the title filled in
+//   2. buttons for the sites chosen in Profile (Watch now / Watch anime / Download)
+//   3. live download progress when the title is being downloaded
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../core/link_sources.dart';
 import '../core/models.dart';
 import '../data/tmdb_client.dart';
 import '../state/app_state.dart';
+import 'app_icons.dart';
+import 'download_status.dart';
 import 'linked_sites.dart';
 import 'theme.dart';
 
@@ -55,25 +57,6 @@ class _FindOnlineSheetState extends State<_FindOnlineSheet> {
     }
   }
 
-  Future<void> _open(LinkSource source) async {
-    final app = context.read<AppState>();
-    final messenger = ScaffoldMessenger.of(context);
-    final uri = source.build(
-      widget.entry.title,
-      widget.entry.year,
-      app.profile.region,
-    );
-    // The link opens in the user's own browser. This app never loads these sites itself.
-    final ok = await launchUrl(
-      uri,
-      mode: LaunchMode.externalApplication,
-    ).catchError((_) => false);
-    if (!ok)
-      messenger.showSnackBar(
-        SnackBar(content: Text('Could not open ${source.name}')),
-      );
-  }
-
   Widget _chips(String label, List<String> names) {
     if (names.isEmpty) return const SizedBox.shrink();
     return Padding(
@@ -115,6 +98,40 @@ class _FindOnlineSheetState extends State<_FindOnlineSheet> {
               '${entry.title}${entry.year != null ? ' (${entry.year})' : ''}',
               style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
             ),
+            // Live download status, when this title is being downloaded right now.
+            if (app.downloadForWish(entry) != null) ...[
+              const SizedBox(height: 12),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Row(
+                        children: [
+                          Icon(AppIcons.download, size: 16, color: Palette.sky),
+                          SizedBox(width: 6),
+                          Text(
+                            'Downloading',
+                            style: TextStyle(
+                              color: Palette.sky,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      DownloadProgress(app.downloadForWish(entry)!),
+                      const SizedBox(height: 6),
+                      const Text(
+                        'It moves into your library and leaves the wishlist when it finishes.',
+                        style: TextStyle(fontSize: 12, color: Palette.muted),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             // Buttons for the linked sites chosen in Profile.
             Wrap(
@@ -227,33 +244,6 @@ class _FindOnlineSheetState extends State<_FindOnlineSheet> {
                     ],
                   );
                 },
-              ),
-            const SizedBox(height: 20),
-            const Text(
-              'Your sites',
-              style: TextStyle(fontWeight: FontWeight.w600),
-            ),
-            if (app.profile.sources.isEmpty)
-              const Padding(
-                padding: EdgeInsets.only(top: 6),
-                child: Text(
-                  'Add sites in Settings > Profile and link sources.',
-                  style: TextStyle(color: Palette.muted),
-                ),
-              ),
-            for (final s in app.profile.sources)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(s.name),
-                subtitle: Text(
-                  Uri.tryParse(
-                        s.url.replaceAll('{', '').replaceAll('}', ''),
-                      )?.host ??
-                      '',
-                  style: const TextStyle(fontSize: 12),
-                ),
-                trailing: const Icon(Icons.open_in_new),
-                onTap: () => _open(s),
               ),
           ],
         ),

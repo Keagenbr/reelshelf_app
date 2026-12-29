@@ -13,6 +13,7 @@ import '../state/app_state.dart';
 import '../core/download_models.dart';
 import '../core/models.dart';
 import 'find_online_sheet.dart';
+import 'download_status.dart';
 import 'status_chip.dart';
 import 'theme.dart';
 import 'title_info_screen.dart';
@@ -109,9 +110,19 @@ class WishlistScreen extends StatelessWidget {
                   ),
                   subtitle: Padding(
                     padding: const EdgeInsets.only(top: 6),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: TitleStatusChip(app.badgeFor(w)),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TitleStatusChip(app.badgeFor(w)),
+                        ),
+                        // Live progress while the title is downloading.
+                        if (app.downloadForWish(w) != null) ...[
+                          const SizedBox(height: 8),
+                          DownloadProgress(app.downloadForWish(w)!, compact: true),
+                        ],
+                      ],
                     ),
                   ),
                   // Tapping opens the info screen.
@@ -121,10 +132,13 @@ class WishlistScreen extends StatelessWidget {
                     ),
                   ),
                   // Streaming options and the user's own sites, for titles not on the device yet.
+                  // "Find online" stays available while downloading: its sheet shows the progress.
                   trailing: app.badgeFor(w) == TitleBadge.downloaded
                       ? const Icon(AppIcons.chevronRight)
                       : IconButton(
-                          tooltip: 'Find online',
+                          tooltip: app.badgeFor(w) == TitleBadge.downloading
+                              ? 'Download status'
+                              : 'Find online',
                           icon: const Icon(AppIcons.findOnline),
                           onPressed: () => showFindOnline(context, w),
                         ),

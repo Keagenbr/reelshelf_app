@@ -2,6 +2,13 @@
 # One section per version, newest first: "## <version> - <date>" then "- " lines.
 # The app shows the newest section once after each update, and the release notes on GitHub use it too.
 
+## 4.0.2 - 2026-12-29
+- Films that are still downloading no longer show up in your library or "Continue watching". They appear there once they finish.
+- Wishlist: a title that is downloading is marked "Downloading" with live progress, and it leaves the wishlist when the download finishes.
+- The wishlist "view more" sheet shows the download status, and the "Your sites" list is gone.
+- Movie series: the sheet now lists every film in the series, with Wishlist, Download and link-a-file buttons for the ones you do not have yet.
+- The download notification lists every active download when you pull it down.
+
 ## 4.0.1 - 2026-12-29
 - New Windows installer (Reelshelf-setup.exe). Updates now install themselves in one click.
 - Crash reports: Settings has a new "Crash reports" screen. Copy a report, or send it to your own server.

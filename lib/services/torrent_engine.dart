@@ -18,6 +18,7 @@ class TorrentSnapshot {
     required this.hasMetadata,
     required this.totalDone,
     required this.totalWanted,
+    this.name = '',
   });
 
   final int id;
@@ -29,6 +30,7 @@ class TorrentSnapshot {
   final bool hasMetadata; // true once the file list is known
   final int totalDone; // bytes
   final int totalWanted; // bytes
+  final String name; // file or folder name of the content, empty until the file list is known
 }
 
 abstract class TorrentEngine {
