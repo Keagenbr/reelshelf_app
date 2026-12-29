@@ -17,7 +17,7 @@ class AppDatabase {
     final path = p.join(dir.path, 'reelshelf.db');
     _db = await openDatabase(
       path,
-      version: 5,
+      version: 6,
       onCreate: (db, version) => _createTables(db),
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -37,6 +37,11 @@ class AppDatabase {
           // Later upgrades keep all data and only add what is new.
           if (oldVersion < 3) await _createPosterTable(db);
           if (oldVersion < 5) await _createDownloadTable(db);
+          // Version 6: remember the torrent's folder/file name so half-done files stay out of the library.
+          if (oldVersion >= 5 && oldVersion < 6)
+            await db.execute(
+              "ALTER TABLE dl_torrents ADD COLUMN content_name TEXT NOT NULL DEFAULT ''",
+            );
           if (oldVersion < 4)
             await db.execute(
               'ALTER TABLE items ADD COLUMN anime INTEGER NOT NULL DEFAULT 0',
@@ -113,6 +118,7 @@ class AppDatabase {
         error TEXT,
         position INTEGER NOT NULL DEFAULT 0,
         finished_at INTEGER NOT NULL DEFAULT 0,
+        content_name TEXT NOT NULL DEFAULT '',
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
       )''');

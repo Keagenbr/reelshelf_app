@@ -116,13 +116,14 @@ jobs:
       # the section whose heading starts with the tag's version, for example "## 4.0.1 - ...".
       - name: Write the release notes from the changelog
         run: |
-          v="${GITHUB_REF_NAME#v}"
+          v="${GITHUB_REF_NAME#v}"; v="${v%%-*}"  # drop a "-beta.1" style suffix
           awk -v v="$v" '/^## /{p=($2==v)} p && !/^## /' assets/CHANGELOG.md > release_notes.md
           [ -s release_notes.md ] || echo "See the commit history for changes." > release_notes.md
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*
           body_path: release_notes.md
-          # Publish as a normal "latest" release: the in-app updater ignores pre-releases.
-          prerelease: false
-          make_latest: true
+          # A tag with a suffix (v4.0.1-beta.1) is a pre-release and is not "latest";
+          # a plain tag (v4.0.1) is a normal release. The in-app updater ignores pre-releases.
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          make_latest: ${{ !contains(github.ref_name, '-') }}

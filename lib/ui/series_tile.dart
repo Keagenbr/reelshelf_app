@@ -6,12 +6,24 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../core/filename_parser.dart';
 import '../core/models.dart';
 import '../data/tmdb_client.dart';
 import '../state/app_state.dart';
 import 'app_icons.dart';
 import 'details_screen.dart';
+import 'download_status.dart';
+import 'linked_sites.dart';
 import 'theme.dart';
+
+// One line of the series sheet. [part] is null for an owned film that TMDB does not list.
+class _SeriesRow {
+  _SeriesRow(this.title, this.year, this.part, this.owned);
+  final String title;
+  final int? year;
+  final TmdbSuggestion? part;
+  final TitleGroup? owned;
+}
 
 /// The films of one series that are in the library.
 class SeriesEntry {
@@ -129,20 +141,41 @@ void showSeriesSheet(BuildContext context, SeriesEntry entry) {
   );
 }
 
-class _SeriesSheet extends StatelessWidget {
+class _SeriesSheet extends StatefulWidget {
   const _SeriesSheet({required this.entry});
   final SeriesEntry entry;
 
   @override
+  State<_SeriesSheet> createState() => _SeriesSheetState();
+}
+
+class _SeriesSheetState extends State<_SeriesSheet> {
+  late Future<List<TmdbSuggestion>> _parts;
+
+  SeriesEntry get entry => widget.entry;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  // Asks for the full film list of the series (from the saved copy first, then TMDB).
+  void _load() {
+    _parts = context.read<AppState>().collectionPartsFor(entry.collection);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final app = context.read<AppState>();
+    // watch: download progress and wishlist changes redraw the rows live.
+    final app = context.watch<AppState>();
     return SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.of(context).size.height * 0.8,
         ),
         child: FutureBuilder<List<TmdbSuggestion>>(
-          future: app.collectionPartsFor(entry.collection),
+          future: _parts,
           builder: (context, snap) {
             // Films we own, found by TMDB id, or by title when the id is missing or wrong.
             // Looks in this series first, then in the WHOLE library: a file that was matched to the
@@ -157,10 +190,22 @@ class _SeriesSheet extends StatelessWidget {
               }
               return null;
             }
+
             final parts = snap.data ?? const <TmdbSuggestion>[];
-            // Offline fallback: just the owned films, oldest first.
-            final fallback = entry.groups.toList()
-              ..sort((a, b) => (a.year ?? 9999).compareTo(b.year ?? 9999));
+            final loading = snap.connectionState != ConnectionState.done;
+
+            // The full list is always shown: every film TMDB lists, plus any owned film of this
+            // series that TMDB does not list (so nothing in the library ever disappears).
+            final rows = <_SeriesRow>[
+              for (final p in parts) _SeriesRow(p.title, p.year, p, ownedOf(p)),
+            ];
+            for (final g in entry.groups) {
+              if (!rows.any((r) => r.owned?.key == g.key)) {
+                rows.add(_SeriesRow(g.title, g.year, null, g));
+              }
+            }
+            rows.sort((a, b) => (a.year ?? 9999).compareTo(b.year ?? 9999));
+
             return ListView(
               shrinkWrap: true,
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
@@ -177,65 +222,112 @@ class _SeriesSheet extends StatelessWidget {
                   style: TextStyle(color: Palette.muted),
                 ),
                 const SizedBox(height: 8),
-                if (snap.connectionState != ConnectionState.done)
+                if (loading)
                   const Padding(
                     padding: EdgeInsets.all(16),
                     child: Center(child: CircularProgressIndicator()),
                   )
-                else if (parts.isEmpty)
-                  for (final g in fallback)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(g.title),
-                      subtitle: Text('${g.year ?? ''} · In your library'),
-                      onTap: () => _open(context, g),
-                    )
-                else
-                  for (final p in parts)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(p.title),
-                      subtitle: Text(
-                        '${p.year ?? ''}${ownedOf(p) != null ? ' · In your library' : ''}',
+                else ...[
+                  // The list could not be loaded: say why and let the person try again.
+                  if (parts.isEmpty)
+                    Card(
+                      child: ListTile(
+                        leading: const Icon(Icons.cloud_off, color: Palette.amber),
+                        title: const Text('Full list not available'),
+                        subtitle: Text(
+                          app.collectionError ??
+                              'Showing only the films in your library.',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        trailing: TextButton(
+                          onPressed: () => setState(_load),
+                          child: const Text('Retry'),
+                        ),
                       ),
-                      trailing: ownedOf(p) != null
-                          ? const Icon(AppIcons.chevronRight)
-                          : Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                // Manual override: point one of your library titles at this film.
-                                IconButton(
-                                  tooltip: 'I have this film: link a file',
-                                  icon: const Icon(Icons.link, size: 20),
-                                  onPressed: () => _linkFile(context, app, p),
-                                ),
-                                TextButton.icon(
-                              icon: const Icon(AppIcons.bookmark, size: 16),
-                              label: const Text('Wishlist'),
-                              onPressed: () async {
-                                await app.addWish(p.title, p.year);
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        'Added ${p.title} to your wishlist',
-                                      ),
-                                    ),
-                                  );
-                                }
-                              },
-                            ),
-                              ],
-                            ),
-                      onTap: ownedOf(p) != null
-                          ? () => _open(context, ownedOf(p)!)
-                          : null,
                     ),
+                  for (final r in rows) _filmRow(context, app, r),
+                ],
               ],
             );
           },
         ),
       ),
+    );
+  }
+
+  // One film of the series: owned (opens Details), downloading (live progress) or missing.
+  Widget _filmRow(BuildContext context, AppState app, _SeriesRow r) {
+    final owned = r.owned;
+    final p = r.part;
+    final dl = owned == null ? app.downloads.activeFor(r.title, r.year) : null;
+    final wished = app.wishlist.any(
+      (w) => normalizeTitle(w.title) == normalizeTitle(r.title) && (w.year == null || r.year == null || w.year == r.year),
+    );
+    final label = [
+      if (r.year != null) '${r.year}',
+      if (owned != null) 'In your library',
+      if (dl != null) 'Downloading',
+      if (owned == null && dl == null && wished) 'On your wishlist',
+    ].join(' · ');
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(r.title),
+          subtitle: Text(label),
+          trailing: owned != null
+              ? const Icon(AppIcons.chevronRight)
+              : (dl != null || p == null)
+                  ? null
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // Manual override: point one of your library titles at this film.
+                        IconButton(
+                          tooltip: 'I have this film: link a file',
+                          icon: const Icon(Icons.link, size: 20),
+                          onPressed: () => _linkFile(context, app, p),
+                        ),
+                        // Open the Download site (chosen in Profile) with this film's name filled in.
+                        IconButton(
+                          tooltip: 'Download',
+                          icon: const Icon(AppIcons.download, size: 20),
+                          onPressed: () => openLinkedSite(
+                            context,
+                            app,
+                            SiteKind.download,
+                            p.title,
+                            p.year,
+                          ),
+                        ),
+                        if (!wished)
+                          TextButton.icon(
+                            icon: const Icon(AppIcons.bookmark, size: 16),
+                            label: const Text('Wishlist'),
+                            onPressed: () async {
+                              await app.addWish(p.title, p.year);
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text('Added ${p.title} to your wishlist'),
+                                  ),
+                                );
+                              }
+                            },
+                          ),
+                      ],
+                    ),
+          onTap: owned != null ? () => _open(context, owned) : null,
+        ),
+        // Live progress while this film is being downloaded.
+        if (dl != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: DownloadProgress(dl, compact: true),
+          ),
+      ],
     );
   }
 

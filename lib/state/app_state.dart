@@ -78,6 +78,7 @@ class AppState extends ChangeNotifier {
     db: db,
     settings: settings,
     onFinished: scan,
+    onCompleted: _onDownloadDone,
   );
 
   List<LibraryItem> items = [];
@@ -126,7 +127,7 @@ class AppState extends ChangeNotifier {
     await _seedDefaultFolders();
     profile = settings.profile;
     await _load();
-    downloads.addListener(notifyListeners); // download progress redraws the screens
+    downloads.addListener(_onDownloadsChanged); // progress redraws screens; partial files leave the library
     ready = true;
     notifyListeners();
     unawaited(downloads.init()); // starting the torrent engine can take a moment
@@ -141,7 +142,7 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _syncTimer?.cancel();
-    downloads.removeListener(notifyListeners);
+    downloads.removeListener(_onDownloadsChanged);
     downloads.dispose();
     super.dispose();
   }
@@ -161,11 +162,32 @@ class AppState extends ChangeNotifier {
   }
 
   // Read everything from the database into memory, without telling the UI.
+  // The unfinished-download paths the library was last built with. A change rebuilds the library.
+  String _partialSig = '';
+
+  static bool _isPartial(String path, Set<String> partial) =>
+      partial.any((x) => path == x || p.isWithin(x, path));
+
+  // Download progress redraws the screens; when a file starts or stops being "partial" the library
+  // is rebuilt too, so the title moves between Downloads and the library at the right moment.
+  void _onDownloadsChanged() {
+    final sig = downloads.partialPaths.join('|');
+    if (sig != _partialSig) {
+      _partialSig = sig;
+      unawaited(_reload());
+    } else {
+      notifyListeners();
+    }
+  }
+
   Future<void> _load() async {
     _allWishes = await db.allWishlist();
     _watched = {for (final f in await db.allWatched()) f.key: f};
     _posterOverrides = await db.allPosterOverrides();
-    items = await db.allItems();
+    // Files that are still downloading are not part of the library yet.
+    final partial = downloads.partialPaths;
+    _partialSig = partial.join('|');
+    items = (await db.allItems()).where((i) => !_isPartial(i.path, partial)).toList();
     for (final i in items) {
       i.status = _watched[watchKey(i)]?.status ?? 0;
       // A hand-picked poster always wins over the downloaded one.
@@ -404,6 +426,9 @@ class AppState extends ChangeNotifier {
     return combined;
   }
 
+  /// Why the last full-series list could not be loaded (null when it loaded fine). Shown in the series sheet.
+  String? collectionError;
+
   /// The films of a series in release order (cached).
   Future<List<TmdbSuggestion>> collectionPartsOf(int collectionId) async {
     final key = 'colp:$collectionId';
@@ -413,16 +438,24 @@ class AppState extends ChangeNotifier {
         for (final e in jsonDecode(cached) as List)
           _sugFromJson(e as Map<String, dynamic>),
       ];
-    if (!_canUseTmdb) return const [];
+    if (!_canUseTmdb) {
+      collectionError = settings.offlineMode
+          ? 'Offline mode is on, so the full list cannot be loaded. Showing only the films in your library.'
+          : 'TMDB lookups are off or there is no key/sign-in yet. Showing only the films in your library.';
+      return const [];
+    }
     try {
       final parts = await tmdb.collectionParts(settings.tmdbKey, collectionId);
-      if (parts.isNotEmpty)
+      if (parts.isNotEmpty) {
+        collectionError = null;
         await db.cachePut(
           key,
           jsonEncode([for (final p in parts) _sugToJson(p)]),
         );
+      }
       return parts;
-    } catch (_) {
+    } catch (e) {
+      collectionError = 'Could not reach TMDB ($e). Check your connection and tap Retry.';
       return const [];
     }
   }
@@ -560,9 +593,10 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     try {
       final hidden = settings.hiddenPaths.toSet();
+      final partial = downloads.partialPaths;
       final files = (await _scanner.findVideos(
         settings.folders,
-      )).where((f) => !hidden.contains(f)).toList();
+      )).where((f) => !hidden.contains(f) && !_isPartial(f, partial)).toList();
       filesFound = files.length;
       notifyListeners();
 
@@ -576,6 +610,10 @@ class AppState extends ChangeNotifier {
         if (filesProcessed % 5 == 0) notifyListeners();
       }
 
+      // Rows saved by an earlier scan from a file that is still downloading are dropped again.
+      for (final item in await db.allItems()) {
+        if (_isPartial(item.path, partial) && item.id != null) await db.deleteItem(item.id!);
+      }
       for (final item in items) {
         // Forget files that were deleted from disk. If their whole scan folder is missing
         // (an unplugged drive, a network share that is down) keep them: the renames and
@@ -1307,10 +1345,27 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
-  /// Which state a wishlist title is in on this device: wanted, or its file is in the library.
-  /// It comes from local files only, never from the synced status.
-  TitleBadge badgeFor(WishlistEntry w) =>
-      groupForWish(w) != null ? TitleBadge.downloaded : TitleBadge.want;
+  /// The running download for a wishlist title, or null.
+  DownloadRecord? downloadForWish(WishlistEntry w) => downloads.activeFor(w.title, w.year);
+
+  /// Which state a wishlist title is in on this device: downloading right now, its file is in the
+  /// library, or just wanted. It comes from local state only, never from the synced status.
+  TitleBadge badgeFor(WishlistEntry w) {
+    if (downloadForWish(w) != null) return TitleBadge.downloading;
+    return groupForWish(w) != null ? TitleBadge.downloaded : TitleBadge.want;
+  }
+
+  // A finished download takes its title off the wishlist: it now lives in the library.
+  Future<void> _onDownloadDone(DownloadRecord r) async {
+    final parsed = FilenameParser.parse(r.title);
+    final title = normalizeTitle(parsed.title);
+    final year = r.year ?? parsed.year;
+    for (final w in wishlist.toList()) {
+      if (normalizeTitle(w.title) != title) continue;
+      if (w.year != null && year != null && w.year != year) continue;
+      await deleteWish(w);
+    }
+  }
 
   /// Starts a torrent download. The save folder is added to the scanned folders if needed, so the
   /// finished file turns up in the library by itself.
