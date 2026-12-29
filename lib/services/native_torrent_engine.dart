@@ -49,6 +49,7 @@ class NativeTorrentEngine implements TorrentEngine {
             hasMetadata: m['hasMetadata'] == true,
             totalDone: (m['totalDone'] as num).toInt(),
             totalWanted: (m['totalWanted'] as num).toInt(),
+            name: '${m['name'] ?? ''}',
           ),
       ];
       if (!_updates.isClosed) _updates.add(list);

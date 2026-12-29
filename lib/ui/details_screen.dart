@@ -43,30 +43,72 @@ class DetailsScreen extends StatelessWidget {
     final isSeries = group.kind == MediaKind.episode;
     final vlc = app.settings.player == 'vlc';
 
+    // Opens the rename dialog; the title's key contains its name, so reopen under the new key.
+    Future<void> rename() async {
+      final newKey = await showRenameDialog(context, group);
+      if (newKey != null && newKey != group.key && context.mounted) {
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(builder: (_) => DetailsScreen(groupKey: newKey)),
+        );
+      }
+    }
+
+    // The files are not named the way the app names a matched title (see core/rename.dart),
+    // so a Rename button is offered right next to Play.
+    final needsRename =
+        group.items.first.tmdbId != null &&
+        group.items.any(
+          (i) => i.fileName != app.renamedFileNameFor(i, group.title, group.year),
+        );
+
     return Scaffold(
       appBar: AppBar(
         title: Text(group.title),
         actions: [
-          IconButton(
-            tooltip: 'Rename',
-            icon: const Icon(Icons.edit_outlined),
-            onPressed: () async {
-              final newKey = await showRenameDialog(context, group);
-              // The title's key contains its name, so reopen the screen under the new key.
-              if (newKey != null && newKey != group.key && context.mounted) {
-                Navigator.of(context).pushReplacement(
-                  MaterialPageRoute(
-                    builder: (_) => DetailsScreen(groupKey: newKey),
-                  ),
-                );
+          // Everything that changes how this title is stored or shown.
+          PopupMenuButton<String>(
+            tooltip: 'Settings',
+            icon: const Icon(Icons.settings_outlined),
+            onSelected: (v) {
+              switch (v) {
+                case 'rename':
+                  rename();
+                case 'thumb':
+                  showPosterSheet(context, app.posterTargetFor(group));
+                case 'anime':
+                  app.setGroupAnime(group, !group.isAnime);
+                case 'hide':
+                  app.setHiddenFromFriends(group, !app.isHiddenFromFriends(group));
               }
             },
-          ),
-          IconButton(
-            tooltip: 'Change poster',
-            icon: const Icon(Icons.image_outlined),
-            onPressed: () =>
-                showPosterSheet(context, app.posterTargetFor(group)),
+            itemBuilder: (_) => [
+              const PopupMenuItem(
+                value: 'rename',
+                child: ListTile(
+                  leading: Icon(Icons.edit_outlined),
+                  title: Text('Rename'),
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'thumb',
+                child: ListTile(
+                  leading: Icon(Icons.image_outlined),
+                  title: Text('Thumbnail'),
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+              CheckedPopupMenuItem(
+                value: 'anime',
+                checked: group.isAnime,
+                child: const Text('Count as anime'),
+              ),
+              CheckedPopupMenuItem(
+                value: 'hide',
+                checked: app.isHiddenFromFriends(group),
+                child: const Text('Hide from friends'),
+              ),
+            ],
           ),
         ],
       ),
@@ -135,18 +177,36 @@ class DetailsScreen extends StatelessWidget {
             style: const TextStyle(height: 1.5, color: Color(0xFFC9CDD6)),
           ),
           const SizedBox(height: 20),
-          // Main action: play the next unwatched file.
-          FilledButton.icon(
-            style: FilledButton.styleFrom(
-              minimumSize: const Size.fromHeight(52),
-            ),
-            icon: const Icon(Icons.play_arrow_rounded),
-            label: Text(
-              isSeries
-                  ? 'Play S${next.season} E${next.episode}${vlc ? ' in VLC' : ''}'
-                  : (vlc ? 'Play in VLC' : 'Play'),
-            ),
-            onPressed: () => playItem(context, next),
+          // Main action: play the next unwatched file. Rename sits beside it when the file name
+          // does not follow the TMDB name.
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(52),
+                  ),
+                  icon: const Icon(Icons.play_arrow_rounded),
+                  label: Text(
+                    isSeries
+                        ? 'Play S${next.season} E${next.episode}${vlc ? ' in VLC' : ''}'
+                        : (vlc ? 'Play in VLC' : 'Play'),
+                  ),
+                  onPressed: () => playItem(context, next),
+                ),
+              ),
+              if (needsRename) ...[
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 52),
+                  ),
+                  icon: const Icon(Icons.edit_outlined),
+                  label: const Text('Rename'),
+                  onPressed: rename,
+                ),
+              ],
+            ],
           ),
           const SizedBox(height: 8),
           // The file on this computer is played first (button above). This opens the linked site instead.
@@ -169,30 +229,28 @@ class DetailsScreen extends StatelessWidget {
               onSelected: (s) => app.setGroupStatus(group, s),
             ),
           ),
-          // Anime is detected automatically (TMDB Animation + Japanese); this lets the user override it.
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Count as anime'),
-            subtitle: const Text(
-              'Shows this title in the Anime tab and syncs it with AniList',
-            ),
-            value: group.isAnime,
-            onChanged: (v) => app.setGroupAnime(group, v),
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Hide from friends'),
-            subtitle: const Text(
-              'Friends who view your library will not see this title',
-            ),
-            value: app.isHiddenFromFriends(group),
-            onChanged: (v) => app.setHiddenFromFriends(group, v),
-          ),
           const SizedBox(height: 12),
           if (isSeries)
             _EpisodeSection(group: group)
           else
             _MatchCard(item: group.items.first),
+          // Featurettes, deleted scenes and other bonus videos found next to the title's files.
+          if (group.extras.isNotEmpty) ...[
+            const SizedBox(height: 20),
+            const Text(
+              'Extras',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 4),
+            for (final e in group.extras)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.movie_filter_outlined),
+                title: Text(e.fileName.replaceFirst(RegExp(r'\.[^.]+$'), '')),
+                trailing: const Icon(Icons.play_arrow_rounded),
+                onTap: () => playItem(context, e),
+              ),
+          ],
         ],
       ),
     );
@@ -212,6 +270,8 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
   // Episode info from TMDB, keyed by "season:episode". Filled in the background.
   final Map<String, TmdbEpisode> _info = {};
   bool _renaming = false;
+  int? _season; // null shows every season
+  bool _newestFirst = false; // episode order inside the list
 
   @override
   void initState() {
@@ -355,7 +415,14 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
     final view = app.settings.episodeView;
-    final items = widget.group.items;
+    // The season picker and the sort order only change what is listed here, not the files.
+    final seasons = widget.group.items.map((e) => e.season ?? 0).toSet().toList()..sort();
+    if (_season != null && !seasons.contains(_season)) _season = null; // that season is gone
+    var items = [
+      for (final e in widget.group.items)
+        if (_season == null || (e.season ?? 0) == _season) e,
+    ];
+    if (_newestFirst) items = items.reversed.toList();
     // 10% margin on the left and right of the episode section.
     final side = MediaQuery.of(context).size.width * 0.10;
 
@@ -526,6 +593,48 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
                     ],
                   ),
                 ),
+              ),
+            ],
+          ),
+          // Season picker (only when there is more than one season) and sort order.
+          Row(
+            children: [
+              if (seasons.length > 1)
+                PopupMenuButton<int>(
+                  tooltip: 'Choose season',
+                  onSelected: (v) => setState(() => _season = v < 0 ? null : v),
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(value: -1, child: Text('All seasons')),
+                    for (final n in seasons)
+                      PopupMenuItem(
+                        value: n,
+                        child: Text(n == 0 ? 'Specials' : 'Season $n'),
+                      ),
+                  ],
+                  child: Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.layers_outlined, size: 18),
+                        const SizedBox(width: 6),
+                        Text(
+                          _season == null
+                              ? 'All seasons'
+                              : (_season == 0 ? 'Specials' : 'Season $_season'),
+                        ),
+                        const Icon(Icons.arrow_drop_down),
+                      ],
+                    ),
+                  ),
+                ),
+              TextButton.icon(
+                onPressed: () => setState(() => _newestFirst = !_newestFirst),
+                icon: Icon(
+                  _newestFirst ? Icons.arrow_downward : Icons.arrow_upward,
+                  size: 18,
+                ),
+                label: Text(_newestFirst ? 'Newest first' : 'Oldest first'),
               ),
             ],
           ),

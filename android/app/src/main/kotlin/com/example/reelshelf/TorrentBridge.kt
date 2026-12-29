@@ -266,6 +266,9 @@ object TorrentBridge {
                     "hasMetadata" to st.hasMetadata(),
                     "totalDone" to st.totalWantedDone(),
                     "totalWanted" to st.totalWanted(),
+                    // Name of the torrent's content (file or folder under the save path).
+                    // Used by Dart to keep half-downloaded files out of the library.
+                    "name" to (st.name() ?: ""),
                 )
             )
         }

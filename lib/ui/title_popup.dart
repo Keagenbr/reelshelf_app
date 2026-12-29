@@ -11,6 +11,7 @@ import '../core/models.dart';
 import '../data/api_client.dart';
 import '../state/app_state.dart';
 import 'details_screen.dart';
+import 'play_helper.dart';
 import 'remote_tiles.dart';
 import 'status_pill.dart';
 import 'theme.dart';
@@ -154,10 +155,29 @@ class _TitlePopupState extends State<_TitlePopup> {
             else if (_error != null)
               Text(_error!, style: const TextStyle(color: Palette.muted)),
             const SizedBox(height: 16),
+            // Play now: the next unwatched file (an episode for a series), straight from the popup.
+            if (g != null) ...[
+              FilledButton.icon(
+                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+                icon: const Icon(Icons.play_arrow_rounded),
+                label: Text(
+                  g.kind == MediaKind.episode
+                      ? 'Play now · S${(g.nextUnwatched ?? g.items.first).season} E${(g.nextUnwatched ?? g.items.first).episode}'
+                      : 'Play now',
+                ),
+                onPressed: () {
+                  // Close the popup first, then play from the app's root context.
+                  final rootContext = Navigator.of(context, rootNavigator: true).context;
+                  Navigator.of(context).pop();
+                  playItem(rootContext, g.nextUnwatched ?? g.items.first);
+                },
+              ),
+              const SizedBox(height: 10),
+            ],
             Row(children: [
               if (trailer != null)
                 Padding(
-                  padding: const EdgeInsets.only(right: 10),
+                  padding: EdgeInsets.only(right: g != null ? 10 : 0),
                   child: OutlinedButton.icon(
                     icon: const Icon(Icons.smart_display_outlined),
                     label: const Text('Trailer'),
@@ -170,7 +190,7 @@ class _TitlePopupState extends State<_TitlePopup> {
                 ),
               if (g != null)
                 Expanded(
-                  child: FilledButton.icon(
+                  child: OutlinedButton.icon(
                     icon: const Icon(Icons.open_in_new_rounded),
                     label: const Text('Open full page'),
                     onPressed: () {

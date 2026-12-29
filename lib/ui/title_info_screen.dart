@@ -11,6 +11,7 @@ import 'package:provider/provider.dart';
 import '../core/download_models.dart';
 import '../core/models.dart';
 import '../state/app_state.dart';
+import 'download_status.dart';
 import 'find_online_sheet.dart';
 import 'play_helper.dart';
 import 'poster_sheet.dart';
@@ -114,6 +115,7 @@ class _TitleInfoScreenState extends State<TitleInfoScreen> {
           const SizedBox(height: 20),
           switch (badge) {
             TitleBadge.want => _WantBody(wish: w),
+            TitleBadge.downloading => _DownloadingBody(wish: w),
             TitleBadge.downloaded => _DownloadedBody(group: group),
           },
         ],
@@ -185,6 +187,29 @@ class _WantBody extends StatelessWidget {
           icon: const Icon(Icons.travel_explore),
           label: const Text('Find online'),
           onPressed: () => showFindOnline(context, wish),
+        ),
+      ],
+    );
+  }
+}
+
+// ---- State: Downloading ----
+
+class _DownloadingBody extends StatelessWidget {
+  const _DownloadingBody({required this.wish});
+  final WishlistEntry wish;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = context.watch<AppState>().downloadForWish(wish);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (r != null) DownloadProgress(r),
+        const SizedBox(height: 12),
+        const Text(
+          'Downloading now. When it finishes it moves into your library and leaves the wishlist.',
+          style: TextStyle(height: 1.5, color: Color(0xFFC9CDD6)),
         ),
       ],
     );

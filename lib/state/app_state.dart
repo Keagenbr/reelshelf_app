@@ -78,6 +78,7 @@ class AppState extends ChangeNotifier {
     db: db,
     settings: settings,
     onFinished: scan,
+    onCompleted: _onDownloadDone,
   );
 
   List<LibraryItem> items = [];
@@ -126,7 +127,7 @@ class AppState extends ChangeNotifier {
     await _seedDefaultFolders();
     profile = settings.profile;
     await _load();
-    downloads.addListener(notifyListeners); // download progress redraws the screens
+    downloads.addListener(_onDownloadsChanged); // progress redraws screens; partial files leave the library
     ready = true;
     notifyListeners();
     unawaited(downloads.init()); // starting the torrent engine can take a moment
@@ -141,7 +142,7 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _syncTimer?.cancel();
-    downloads.removeListener(notifyListeners);
+    downloads.removeListener(_onDownloadsChanged);
     downloads.dispose();
     super.dispose();
   }
@@ -161,11 +162,32 @@ class AppState extends ChangeNotifier {
   }
 
   // Read everything from the database into memory, without telling the UI.
+  // The unfinished-download paths the library was last built with. A change rebuilds the library.
+  String _partialSig = '';
+
+  bool _isPartial(String path, Set<String> partial) =>
+      partial.any((x) => path == x || p.isWithin(x, path)) || downloads.looksLikeActive(path);
+
+  // Download progress redraws the screens; when a file starts or stops being "partial" the library
+  // is rebuilt too, so the title moves between Downloads and the library at the right moment.
+  void _onDownloadsChanged() {
+    final sig = downloads.partialPaths.join('|');
+    if (sig != _partialSig) {
+      _partialSig = sig;
+      unawaited(_reload());
+    } else {
+      notifyListeners();
+    }
+  }
+
   Future<void> _load() async {
     _allWishes = await db.allWishlist();
     _watched = {for (final f in await db.allWatched()) f.key: f};
     _posterOverrides = await db.allPosterOverrides();
-    items = await db.allItems();
+    // Files that are still downloading are not part of the library yet.
+    final partial = downloads.partialPaths;
+    _partialSig = partial.join('|');
+    items = (await db.allItems()).where((i) => !_isPartial(i.path, partial)).toList();
     for (final i in items) {
       i.status = _watched[watchKey(i)]?.status ?? 0;
       // A hand-picked poster always wins over the downloaded one.
@@ -257,6 +279,10 @@ class AppState extends ChangeNotifier {
 
   /// The series this movie group belongs to, or null (also null until the lookup has finished).
   MovieCollection? collectionOfGroup(TitleGroup g) {
+    // 1. Folders first: films stored together ("Sonic Collection/...") form a series.
+    final byFolder = _folderCollectionOf(g);
+    if (byFolder != null) return byFolder;
+    // 2. Otherwise the series TMDB knows about.
     final raw = _rawCollectionOfGroup(g);
     if (raw == null) return null;
 
@@ -278,6 +304,102 @@ class AppState extends ChangeNotifier {
       );
     }
     return raw;
+  }
+
+  // ---- Series from folders and file names ----
+  // Words in a folder name that say "these films belong together".
+  static const _seriesWords = [
+    'collection', 'saga', 'trilogy', 'quadrilogy', 'franchise', 'anthology', 'film series', 'movie series',
+  ];
+  List<TitleGroup>? _folderColRef; // the group list the cache below was built from
+  final Map<String, MovieCollection> _folderColByGroup = {};
+
+  /// The folder-based series of [g], or null. Built once per library load.
+  MovieCollection? _folderCollectionOf(TitleGroup g) {
+    if (g.kind != MediaKind.movie) return null;
+    if (!identical(_folderColRef, groups)) {
+      _folderColRef = groups;
+      _rebuildFolderCollections();
+    }
+    return _folderColByGroup[g.key];
+  }
+
+  // First words of a title, without a leading "the/a/an", for comparing names.
+  static List<String> _nameWords(String title) {
+    final w = normalizeTitle(title).split(' ').where((x) => x.isNotEmpty).toList();
+    if (w.length > 1 && const {'the', 'a', 'an'}.contains(w.first)) w.removeAt(0);
+    return w;
+  }
+
+  // Longest run of leading words shared by every title ("sonic the hedgehog" for the three Sonic films).
+  static List<String> _commonWords(List<String> titles) {
+    final lists = titles.map(_nameWords).toList();
+    var common = lists.first;
+    for (final l in lists.skip(1)) {
+      var n = 0;
+      while (n < common.length && n < l.length && common[n] == l[n]) {
+        n++;
+      }
+      common = common.sublist(0, n);
+    }
+    return common;
+  }
+
+  String _titleCase(String s) => s
+      .split(' ')
+      .where((w) => w.isNotEmpty)
+      .map((w) => w[0].toUpperCase() + w.substring(1))
+      .join(' ');
+
+  void _rebuildFolderCollections() {
+    _folderColByGroup.clear();
+    final roots = {for (final f in settings.folders) p.normalize(f)};
+    // Folder -> the films stored somewhere inside it. Library roots themselves never count: they
+    // hold everything, and so does the download folder.
+    final byFolder = <String, Map<String, TitleGroup>>{};
+    for (final g in groups) {
+      if (g.kind != MediaKind.movie) continue;
+      for (final i in g.items) {
+        var dir = p.dirname(i.path);
+        while (!roots.contains(p.normalize(dir)) && p.dirname(dir) != dir) {
+          byFolder.putIfAbsent(dir, () => {})[g.key] = g;
+          dir = p.dirname(dir);
+        }
+      }
+    }
+    // Deepest folders first, so a film joins the closest folder that holds a series.
+    final folders = byFolder.keys.toList()
+      ..sort((a, b) => p.split(b).length.compareTo(p.split(a).length));
+    for (final dir in folders) {
+      final members = byFolder[dir]!.values.where((g) => !_folderColByGroup.containsKey(g.key)).toList();
+      if (members.length < 2) continue;
+      final folderName = p.basename(dir);
+      final lower = folderName.toLowerCase();
+      final named = _seriesWords.any(lower.contains);
+      final common = _commonWords([for (final g in members) g.title]);
+      final shared = common.join(' ');
+      // Accept a folder called "... Collection", or one whose films all start with the same name.
+      if (!named && shared.length < 4) continue;
+      // Reuse the TMDB series id when the films have one, so the full film list still loads.
+      MovieCollection? tmdbCol;
+      for (final g in members) {
+        tmdbCol ??= _rawCollectionOfGroup(g);
+      }
+      final name = named
+          ? folderName
+              .replaceAll(RegExp(r'\b(collection|saga|trilogy|franchise|anthology)\b', caseSensitive: false), '')
+              .replaceAll(RegExp(r'[\s._-]+$|^[\s._-]+'), '')
+          : _titleCase(shared);
+      final id = tmdbCol?.id ?? -(dir.hashCode.abs() + 1); // negative: not a TMDB id
+      final col = MovieCollection(
+        id,
+        name.isEmpty ? (tmdbCol?.name ?? folderName) : '$name Collection',
+        collectionIds: tmdbCol?.collectionIds ?? const [],
+      );
+      for (final g in members) {
+        _folderColByGroup[g.key] = col;
+      }
+    }
   }
 
   // Keep the actual TMDB collection for validation and collection-cache lookups.
@@ -388,6 +510,8 @@ class AppState extends ChangeNotifier {
   Future<List<TmdbSuggestion>> collectionPartsFor(
     MovieCollection collection,
   ) async {
+    // A negative id is a series made from folders: TMDB has no film list for it.
+    if (collection.id < 0 && collection.collectionIds.isEmpty) return const [];
     final ids = collection.collectionIds.isEmpty
         ? <int>[collection.id]
         : collection.collectionIds;
@@ -404,6 +528,9 @@ class AppState extends ChangeNotifier {
     return combined;
   }
 
+  /// Why the last full-series list could not be loaded (null when it loaded fine). Shown in the series sheet.
+  String? collectionError;
+
   /// The films of a series in release order (cached).
   Future<List<TmdbSuggestion>> collectionPartsOf(int collectionId) async {
     final key = 'colp:$collectionId';
@@ -413,16 +540,24 @@ class AppState extends ChangeNotifier {
         for (final e in jsonDecode(cached) as List)
           _sugFromJson(e as Map<String, dynamic>),
       ];
-    if (!_canUseTmdb) return const [];
+    if (!_canUseTmdb) {
+      collectionError = settings.offlineMode
+          ? 'Offline mode is on, so the full list cannot be loaded. Showing only the films in your library.'
+          : 'TMDB lookups are off or there is no key/sign-in yet. Showing only the films in your library.';
+      return const [];
+    }
     try {
       final parts = await tmdb.collectionParts(settings.tmdbKey, collectionId);
-      if (parts.isNotEmpty)
+      if (parts.isNotEmpty) {
+        collectionError = null;
         await db.cachePut(
           key,
           jsonEncode([for (final p in parts) _sugToJson(p)]),
         );
+      }
       return parts;
-    } catch (_) {
+    } catch (e) {
+      collectionError = 'Could not reach TMDB ($e). Check your connection and tap Retry.';
       return const [];
     }
   }
@@ -479,7 +614,35 @@ class AppState extends ChangeNotifier {
   }
 
   // One group per movie, and one per series (all its episodes together).
-  List<TitleGroup> _buildGroups(List<LibraryItem> all) {
+  // Folder names that hold bonus material for the title next to them.
+  static const _extrasFolders = {
+    'featurettes', 'featurette', 'extras', 'extra', 'bonus', 'bonus features', 'bonus content',
+    'behind the scenes', 'deleted scenes', 'special features', 'trailers', 'interviews',
+    'making of', 'shorts', 'scenes',
+  };
+
+  // The folder that holds the title when [i] sits inside an extras folder (null otherwise).
+  String? _extrasHostDir(LibraryItem i, Set<String> roots) {
+    var dir = p.dirname(i.path);
+    while (!roots.contains(p.normalize(dir)) && p.dirname(dir) != dir) {
+      if (_extrasFolders.contains(p.basename(dir).toLowerCase())) return p.dirname(dir);
+      dir = p.dirname(dir);
+    }
+    return null;
+  }
+
+  List<TitleGroup> _buildGroups(List<LibraryItem> allItems) {
+    // Videos inside "Featurettes", "Extras" ... folders belong to the title in the folder above.
+    // They are taken out of the normal grouping and attached to that title afterwards.
+    final roots = {for (final f in settings.folders) p.normalize(f)};
+    final extraHost = <LibraryItem, String>{};
+    for (final i in allItems) {
+      if (i.kind != MediaKind.movie) continue;
+      final host = _extrasHostDir(i, roots);
+      if (host != null) extraHost[i] = host;
+    }
+    final all = [for (final i in allItems) if (!extraHost.containsKey(i)) i];
+
     // Pick one stable key per TMDB id (the alphabetically first name), so duplicates merge.
     _canonKeys.clear();
     for (final i in all) {
@@ -505,6 +668,33 @@ class AppState extends ChangeNotifier {
       g.isAnime = settings.animeOverrides[key] ?? list.any((i) => i.anime);
       result.add(g);
     });
+    // Attach each extra to the title that has files in its host folder (the one with most files wins).
+    // With no such title the video stays a normal library entry.
+    final stray = <LibraryItem>[];
+    for (final e in extraHost.entries) {
+      TitleGroup? best;
+      var bestCount = 0;
+      for (final g in result) {
+        final n = g.items.where((i) => p.isWithin(e.value, i.path)).length;
+        if (n > bestCount) {
+          best = g;
+          bestCount = n;
+        }
+      }
+      if (best != null) {
+        best.extras.add(e.key);
+      } else {
+        stray.add(e.key);
+      }
+    }
+    for (final g in result) {
+      g.extras.sort((a, b) => a.fileName.compareTo(b.fileName));
+    }
+    for (final i in stray) {
+      final g = TitleGroup(groupKeyOf(i), i.title, i.kind, [i]);
+      g.isAnime = settings.animeOverrides[g.key] ?? i.anime;
+      result.add(g);
+    }
     // Newest additions first.
     int newest(TitleGroup g) => g.items.map((i) => i.addedAt).reduce(max);
     result.sort((a, b) => newest(b).compareTo(newest(a)));
@@ -560,9 +750,10 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     try {
       final hidden = settings.hiddenPaths.toSet();
+      final partial = downloads.partialPaths;
       final files = (await _scanner.findVideos(
         settings.folders,
-      )).where((f) => !hidden.contains(f)).toList();
+      )).where((f) => !hidden.contains(f) && !_isPartial(f, partial)).toList();
       filesFound = files.length;
       notifyListeners();
 
@@ -576,6 +767,10 @@ class AppState extends ChangeNotifier {
         if (filesProcessed % 5 == 0) notifyListeners();
       }
 
+      // Rows saved by an earlier scan from a file that is still downloading are dropped again.
+      for (final item in await db.allItems()) {
+        if (_isPartial(item.path, partial) && item.id != null) await db.deleteItem(item.id!);
+      }
       for (final item in items) {
         // Forget files that were deleted from disk. If their whole scan folder is missing
         // (an unplugged drive, a network share that is down) keep them: the renames and
@@ -647,7 +842,14 @@ class AppState extends ChangeNotifier {
   // Turn wishlist entries into "downloaded" when a matching file shows up.
   Future<void> _reconcileWishlist() async {
     var changed = false;
-    for (final w in wishlist) {
+    for (final w in wishlist.toList()) {
+      // A title that arrived through the app's own download leaves the wishlist for good.
+      // (Titles that were already on the device stay, in the "On this device" section.)
+      if (groupForWish(w) != null && downloads.finishedFor(w.title, w.year) != null) {
+        await deleteWish(w);
+        changed = true;
+        continue;
+      }
       if (w.status == WishStatus.downloaded) continue;
       if (groupForWish(w) != null) {
         w.status = WishStatus.downloaded;
@@ -1307,10 +1509,27 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
-  /// Which state a wishlist title is in on this device: wanted, or its file is in the library.
-  /// It comes from local files only, never from the synced status.
-  TitleBadge badgeFor(WishlistEntry w) =>
-      groupForWish(w) != null ? TitleBadge.downloaded : TitleBadge.want;
+  /// The running download for a wishlist title, or null.
+  DownloadRecord? downloadForWish(WishlistEntry w) => downloads.activeFor(w.title, w.year);
+
+  /// Which state a wishlist title is in on this device: downloading right now, its file is in the
+  /// library, or just wanted. It comes from local state only, never from the synced status.
+  TitleBadge badgeFor(WishlistEntry w) {
+    if (downloadForWish(w) != null) return TitleBadge.downloading;
+    return groupForWish(w) != null ? TitleBadge.downloaded : TitleBadge.want;
+  }
+
+  // A finished download takes its title off the wishlist: it now lives in the library.
+  Future<void> _onDownloadDone(DownloadRecord r) async {
+    final parsed = FilenameParser.parse(r.title);
+    final title = normalizeTitle(parsed.title);
+    final year = r.year ?? parsed.year;
+    for (final w in wishlist.toList()) {
+      if (normalizeTitle(w.title) != title) continue;
+      if (w.year != null && year != null && w.year != year) continue;
+      await deleteWish(w);
+    }
+  }
 
   /// Starts a torrent download. The save folder is added to the scanned folders if needed, so the
   /// finished file turns up in the library by itself.

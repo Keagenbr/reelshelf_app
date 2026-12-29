@@ -5,7 +5,7 @@
 /// The two states a wishlist title can be in on this device.
 /// Want = the file is not on this device yet. Downloaded = the file is in the library
 /// (the name is kept so saved data and screens that use it keep working).
-enum TitleBadge { want, downloaded }
+enum TitleBadge { want, downloading, downloaded }
 
 /// Where a download is in its life. Saved in the database as the enum name.
 enum DownloadStatus {
@@ -34,6 +34,7 @@ class DownloadRecord {
     this.error,
     this.position = 0,
     this.finishedAt = 0,
+    this.contentName = '',
     required this.createdAt,
     required this.updatedAt,
   });
@@ -53,6 +54,8 @@ class DownloadRecord {
   String? error;
   int position; // order in the queue: the smaller, the sooner it runs
   int finishedAt; // when the download finished (ms), 0 while it is still running
+  // File or folder name the torrent creates inside [savePath]. Known once the file list arrives.
+  String contentName;
   final int createdAt;
   int updatedAt;
 
@@ -95,6 +98,7 @@ class DownloadRecord {
     'error': error,
     'position': position,
     'finished_at': finishedAt,
+    'content_name': contentName,
     'created_at': createdAt,
     'updated_at': updatedAt,
   };
@@ -116,6 +120,7 @@ class DownloadRecord {
     error: m['error'] as String?,
     position: m['position'] as int? ?? 0,
     finishedAt: m['finished_at'] as int? ?? 0,
+    contentName: m['content_name'] as String? ?? '',
     createdAt: m['created_at'] as int? ?? 0,
     updatedAt: m['updated_at'] as int? ?? 0,
   );

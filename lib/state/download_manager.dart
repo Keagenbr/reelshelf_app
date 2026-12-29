@@ -10,10 +10,12 @@ import 'dart:io';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:network_info_plus/network_info_plus.dart';
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../core/download_models.dart';
+import '../core/filename_parser.dart';
 import '../core/torrent_link.dart';
 import '../data/database.dart';
 import '../services/download_service.dart';
@@ -27,10 +29,12 @@ class DownloadManager extends ChangeNotifier {
     required AppDatabase db,
     required SettingsStore settings,
     required Future<void> Function() onFinished,
+    Future<void> Function(DownloadRecord)? onCompleted,
     TorrentEngine? engine,
   }) : _db = db,
        _settings = settings,
        _onFinished = onFinished,
+       _onCompleted = onCompleted,
        _engine = engine ?? createTorrentEngine();
 
   final AppDatabase _db;
@@ -39,11 +43,70 @@ class DownloadManager extends ChangeNotifier {
   final DownloadService _service = DownloadService();
   // Called when a download completes, so the app can rescan and pick the new file up.
   final Future<void> Function() _onFinished;
+  // Called after the rescan, with the finished record, so the app can tidy the wishlist.
+  final Future<void> Function(DownloadRecord)? _onCompleted;
 
   /// Downloads run on Android only.
   static bool get supported => Platform.isAndroid;
 
   List<DownloadRecord> records = []; // in queue order
+
+  // The name the torrent will use inside the save folder. Known from the engine once the file list
+  // arrives; until then (for example while "Waiting for Wi-Fi") the magnet's "dn=" name is used.
+  static String _expectedName(DownloadRecord r) {
+    if (r.contentName.isNotEmpty) return r.contentName;
+    try {
+      final dn = Uri.parse(r.magnet).queryParameters['dn'];
+      return dn == null ? '' : dn.replaceAll('+', ' ').trim();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// Files and folders that are still being downloaded. The library ignores everything under them,
+  /// so a half-finished movie never shows up as "Continue watching".
+  Set<String> get partialPaths => {
+    for (final r in records)
+      if (!r.finished && _expectedName(r).isNotEmpty) p.join(r.savePath, _expectedName(r)),
+  };
+
+  /// True when [path] sits directly in a save folder of an unfinished download whose title matches
+  /// the file's name. Backup for downloads whose real file name is not known yet.
+  bool looksLikeActive(String path) {
+    final parsed = FilenameParser.parse(p.basenameWithoutExtension(path));
+    final wanted = normalizeTitle(parsed.title);
+    for (final r in records) {
+      if (r.finished || r.status == DownloadStatus.error) continue;
+      if (!p.isWithin(r.savePath, path)) continue;
+      final rp = FilenameParser.parse(r.title);
+      final ry = r.year ?? rp.year;
+      if (normalizeTitle(rp.title) == wanted &&
+          (parsed.year == null || ry == null || parsed.year == ry)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// The finished download for a title, or null.
+  DownloadRecord? finishedFor(String title, int? year) => _match(title, year, finished: true);
+
+  DownloadRecord? _match(String title, int? year, {required bool finished}) {
+    final wanted = normalizeTitle(title);
+    for (final r in records) {
+      if (finished ? !r.finished : (r.finished || r.status == DownloadStatus.error)) continue;
+      final parsed = FilenameParser.parse(r.title);
+      final ry = r.year ?? parsed.year;
+      if (normalizeTitle(parsed.title) == wanted && (year == null || ry == null || ry == year)) {
+        return r;
+      }
+    }
+    return null;
+  }
+
+  /// The unfinished download for a title (matched the same way the library matches files), or null.
+  /// Failed downloads do not count: the wish goes back to "Wanted".
+  DownloadRecord? activeFor(String title, int? year) => _match(title, year, finished: false);
 
   /// Set when the engine could not start (for example a missing native library). Shown in the UI.
   String? engineError;
@@ -447,6 +510,10 @@ class DownloadManager extends ChangeNotifier {
       r.upRate = s.upRate;
       r.peers = s.peers;
       changed = true;
+      if (s.name.isNotEmpty && s.name != r.contentName) {
+        r.contentName = s.name; // remembered so the library can skip the half-done file
+        _saveThrottled(r);
+      }
 
       if (r.status == DownloadStatus.seeding) {
         _saveThrottled(r);
@@ -494,6 +561,9 @@ class DownloadManager extends ChangeNotifier {
     } catch (_) {
       // _complete is not awaited, so a failing rescan must not become an unhandled error
     }
+    try {
+      await _onCompleted?.call(r); // for example: take the title off the wishlist
+    } catch (_) {}
     await reconcile(); // a slot is free: start the next queued download
   }
 
@@ -548,7 +618,24 @@ class DownloadManager extends ChangeNotifier {
       final why = records.map((r) => r.waitReason).whereType<String>().firstOrNull;
       text = why ?? (live.any((r) => r.status == DownloadStatus.queued) ? 'Queued' : 'Sharing  ↑ ${_speed(up)}');
     }
-    await _service.show(text: text, paused: _allPaused);
+    // Pull the notification down (expand it) to see every download on its own line.
+    final lines = <String>[];
+    final shown = live.where((r) => r.status != DownloadStatus.seeding).toList();
+    for (final r in shown.take(6)) {
+      final parsed = FilenameParser.parse(r.title);
+      final name = parsed.title.isEmpty ? r.title : parsed.title;
+      final pct = '${(r.progress * 100).round()}%';
+      final detail = r.status == DownloadStatus.fetchingInfo
+          ? 'finding file…'
+          : r.held || r.status == DownloadStatus.queued
+              ? 'queued'
+              : r.status == DownloadStatus.waiting
+                  ? 'waiting'
+                  : '$pct · ${_speed(r.downRate)}';
+      lines.add('• $name — $detail');
+    }
+    if (shown.length > 6) lines.add('+ ${shown.length - 6} more');
+    await _service.show(text: [text, ...lines].join('\n'), paused: _allPaused);
   }
 
   static String _speed(int bytesPerSecond) {

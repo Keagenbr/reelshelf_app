@@ -2,6 +2,21 @@
 # One section per version, newest first: "## <version> - <date>" then "- " lines.
 # The app shows the newest section once after each update, and the release notes on GitHub use it too.
 
+## 4.0.2 - 2026-12-29
+- Films that are still downloading no longer show up in your library or "Continue watching". They appear there once they finish.
+- Wishlist: a title that is downloading is marked "Downloading" with live progress, and it leaves the wishlist when the download finishes.
+- The wishlist "view more" sheet shows the download status, and the "Your sites" list is gone.
+- Movie series: the sheet now lists every film in the series, with Wishlist, Download and link-a-file buttons for the ones you do not have yet.
+- The download notification lists every active download when you pull it down.
+- Wishlist: titles that arrived through the app's downloader leave the wishlist; titles you already had move to a separate "On this device" section.
+- Info popup: new "Play now" button.
+- Details page: Rename sits next to Play when the file name does not follow the TMDB name, and Rename, Thumbnail, Count as anime and Hide from friends are grouped in a Settings menu.
+- Movie series: films stored in the same folder (a "... Collection" folder, or films whose names start the same) now form a series first; TMDB fills in the rest. The series popup shows a watch-status icon on each film and the whole row opens the film.
+- Details page: the Settings section is now a gear menu at the top right.
+- Bonus videos in "Featurettes", "Extras", "Deleted Scenes" and similar folders now belong to the title next to them (for example Loki) and are listed under Extras on its page, instead of showing as separate films.
+- Series page: choose a season (or all seasons) and flip the episode order between oldest and newest first.
+- A download that is still waiting (for example for Wi-Fi) no longer shows in the library.
+
 ## 4.0.1 - 2026-12-29
 - New Windows installer (Reelshelf-setup.exe). Updates now install themselves in one click.
 - Crash reports: Settings has a new "Crash reports" screen. Copy a report, or send it to your own server.

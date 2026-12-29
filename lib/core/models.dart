@@ -123,6 +123,10 @@ class TitleGroup {
   bool isAnime =
       false; // set by AppState: the user's override, else what TMDB said
 
+  // Bonus videos (featurettes, deleted scenes ...) found in an "Extras"-style folder next to this
+  // title's files. They are not counted as episodes or films and are listed on the details page.
+  List<LibraryItem> extras = [];
+
   int? get year => items.first.year;
 
   String? get posterLocal {

@@ -19,6 +19,11 @@ class BadgeStyle {
       Palette.amber,
       'Wanted',
     ),
+    TitleBadge.downloading => const BadgeStyle(
+      AppIcons.download,
+      Palette.sky,
+      'Downloading',
+    ),
     TitleBadge.downloaded => const BadgeStyle(
       AppIcons.watched,
       Color(0xFF7BD88F),
