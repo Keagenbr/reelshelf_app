@@ -27,6 +27,8 @@ class WishlistScreen extends StatelessWidget {
     final list = app.wishlist;
     // The three counters follow what is on THIS device, not the synced status.
     int count(TitleBadge b) => list.where((w) => app.badgeFor(w) == b).length;
+    final onDevice = list.where((w) => app.badgeFor(w) == TitleBadge.downloaded).toList();
+    final wanted = list.where((w) => app.badgeFor(w) != TitleBadge.downloaded).toList();
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -89,9 +91,33 @@ class WishlistScreen extends StatelessWidget {
                 style: TextStyle(color: Palette.muted),
               ),
             ),
-          for (final w in list)
-            // Swipe a row away to delete it.
-            Dismissible(
+          // Titles still wanted or downloading come first.
+          for (final w in wanted) _row(context, app, w),
+          // Titles whose file is already on this device get their own section.
+          if (onDevice.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            const Text(
+              'On this device',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+            ),
+            const Text(
+              'Already in your library. Swipe a row to take it off the wishlist.',
+              style: TextStyle(color: Palette.muted, fontSize: 13),
+            ),
+            const SizedBox(height: 8),
+            for (final w in onDevice) _row(context, app, w),
+          ],
+          const SizedBox(
+            height: 80,
+          ), // room so the button never covers the last row
+        ],
+      ),
+    );
+  }
+
+  // One wishlist row: poster, status chip, live download progress, swipe to delete.
+  Widget _row(BuildContext context, AppState app, WishlistEntry w) {
+    return Dismissible(
               key: ValueKey('wish-${w.uid}'),
               direction: DismissDirection.endToStart,
               background: Container(
@@ -144,13 +170,7 @@ class WishlistScreen extends StatelessWidget {
                         ),
                 ),
               ),
-            ),
-          const SizedBox(
-            height: 80,
-          ), // room so the button never covers the last row
-        ],
-      ),
-    );
+            );
   }
 
   // Dialog with live TMDB search. With nothing typed it shows what is trending (recommended).

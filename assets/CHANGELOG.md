@@ -8,6 +8,8 @@
 - The wishlist "view more" sheet shows the download status, and the "Your sites" list is gone.
 - Movie series: the sheet now lists every film in the series, with Wishlist, Download and link-a-file buttons for the ones you do not have yet.
 - The download notification lists every active download when you pull it down.
+- Wishlist: titles that arrived through the app's downloader leave the wishlist; titles you already had move to a separate "On this device" section.
+- A download that is still waiting (for example for Wi-Fi) no longer shows in the library.
 
 ## 4.0.1 - 2026-12-29
 - New Windows installer (Reelshelf-setup.exe). Updates now install themselves in one click.

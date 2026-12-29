@@ -51,19 +51,50 @@ class DownloadManager extends ChangeNotifier {
 
   List<DownloadRecord> records = []; // in queue order
 
+  // The name the torrent will use inside the save folder. Known from the engine once the file list
+  // arrives; until then (for example while "Waiting for Wi-Fi") the magnet's "dn=" name is used.
+  static String _expectedName(DownloadRecord r) {
+    if (r.contentName.isNotEmpty) return r.contentName;
+    try {
+      final dn = Uri.parse(r.magnet).queryParameters['dn'];
+      return dn == null ? '' : dn.replaceAll('+', ' ').trim();
+    } catch (_) {
+      return '';
+    }
+  }
+
   /// Files and folders that are still being downloaded. The library ignores everything under them,
   /// so a half-finished movie never shows up as "Continue watching".
   Set<String> get partialPaths => {
     for (final r in records)
-      if (!r.finished && r.contentName.isNotEmpty) p.join(r.savePath, r.contentName),
+      if (!r.finished && _expectedName(r).isNotEmpty) p.join(r.savePath, _expectedName(r)),
   };
 
-  /// The unfinished download for a title (matched the same way the library matches files), or null.
-  /// Failed downloads do not count: the wish goes back to "Wanted".
-  DownloadRecord? activeFor(String title, int? year) {
-    final wanted = normalizeTitle(title);
+  /// True when [path] sits directly in a save folder of an unfinished download whose title matches
+  /// the file's name. Backup for downloads whose real file name is not known yet.
+  bool looksLikeActive(String path) {
+    final parsed = FilenameParser.parse(p.basenameWithoutExtension(path));
+    final wanted = normalizeTitle(parsed.title);
     for (final r in records) {
       if (r.finished || r.status == DownloadStatus.error) continue;
+      if (!p.isWithin(r.savePath, path)) continue;
+      final rp = FilenameParser.parse(r.title);
+      final ry = r.year ?? rp.year;
+      if (normalizeTitle(rp.title) == wanted &&
+          (parsed.year == null || ry == null || parsed.year == ry)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// The finished download for a title, or null.
+  DownloadRecord? finishedFor(String title, int? year) => _match(title, year, finished: true);
+
+  DownloadRecord? _match(String title, int? year, {required bool finished}) {
+    final wanted = normalizeTitle(title);
+    for (final r in records) {
+      if (finished ? !r.finished : (r.finished || r.status == DownloadStatus.error)) continue;
       final parsed = FilenameParser.parse(r.title);
       final ry = r.year ?? parsed.year;
       if (normalizeTitle(parsed.title) == wanted && (year == null || ry == null || ry == year)) {
@@ -72,6 +103,10 @@ class DownloadManager extends ChangeNotifier {
     }
     return null;
   }
+
+  /// The unfinished download for a title (matched the same way the library matches files), or null.
+  /// Failed downloads do not count: the wish goes back to "Wanted".
+  DownloadRecord? activeFor(String title, int? year) => _match(title, year, finished: false);
 
   /// Set when the engine could not start (for example a missing native library). Shown in the UI.
   String? engineError;

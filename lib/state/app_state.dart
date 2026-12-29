@@ -165,8 +165,8 @@ class AppState extends ChangeNotifier {
   // The unfinished-download paths the library was last built with. A change rebuilds the library.
   String _partialSig = '';
 
-  static bool _isPartial(String path, Set<String> partial) =>
-      partial.any((x) => path == x || p.isWithin(x, path));
+  bool _isPartial(String path, Set<String> partial) =>
+      partial.any((x) => path == x || p.isWithin(x, path)) || downloads.looksLikeActive(path);
 
   // Download progress redraws the screens; when a file starts or stops being "partial" the library
   // is rebuilt too, so the title moves between Downloads and the library at the right moment.
@@ -685,7 +685,14 @@ class AppState extends ChangeNotifier {
   // Turn wishlist entries into "downloaded" when a matching file shows up.
   Future<void> _reconcileWishlist() async {
     var changed = false;
-    for (final w in wishlist) {
+    for (final w in wishlist.toList()) {
+      // A title that arrived through the app's own download leaves the wishlist for good.
+      // (Titles that were already on the device stay, in the "On this device" section.)
+      if (groupForWish(w) != null && downloads.finishedFor(w.title, w.year) != null) {
+        await deleteWish(w);
+        changed = true;
+        continue;
+      }
       if (w.status == WishStatus.downloaded) continue;
       if (groupForWish(w) != null) {
         w.status = WishStatus.downloaded;
