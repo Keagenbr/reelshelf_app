@@ -120,13 +120,35 @@ class AppState extends ChangeNotifier {
   List<WishlistEntry> get wishlist =>
       _allWishes.where((w) => !w.deleted).toList();
 
-  /// Called once at start-up from main.dart.
+  /// Why start-up failed (null when it did not). Shown on screen instead of an endless spinner.
+  String? initError;
+
+  /// Called once at start-up from main.dart. Never throws: if the database or settings cannot be opened,
+  /// the problem is written to the crash log and shown on screen, with a Retry button.
   Future<void> init() async {
+    initError = null;
+    try {
+      // The timeout turns a silent hang (seen on a Windows install) into a readable error.
+      await _openStorage().timeout(const Duration(seconds: 30));
+    } catch (e, st) {
+      initError = '$e';
+      CrashLog.instance.record('startup', '$e', '$st');
+      notifyListeners();
+      return;
+    }
+    await _finishInit();
+  }
+
+  // Opens the database and settings and loads the library into memory.
+  Future<void> _openStorage() async {
     await db.open();
     await settings.load();
     await _seedDefaultFolders();
     profile = settings.profile;
     await _load();
+  }
+
+  Future<void> _finishInit() async {
     downloads.addListener(_onDownloadsChanged); // progress redraws screens; partial files leave the library
     ready = true;
     notifyListeners();

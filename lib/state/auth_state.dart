@@ -26,10 +26,11 @@ class AuthState extends ChangeNotifier {
   /// Called once at start-up: restore a saved login if there is one.
   Future<void> init() async {
     try {
-      serverUrl = await _storage.read(key: 'serverUrl') ?? '';
-      _token = await _storage.read(key: 'token');
-      username = await _storage.read(key: 'username') ?? '';
-      isAdmin = (await _storage.read(key: 'isAdmin')) == '1';
+      // A timeout so a stuck keychain read can never leave the app on the loading spinner.
+      serverUrl = await _storage.read(key: 'serverUrl').timeout(const Duration(seconds: 10)) ?? '';
+      _token = await _storage.read(key: 'token').timeout(const Duration(seconds: 10));
+      username = await _storage.read(key: 'username').timeout(const Duration(seconds: 10)) ?? '';
+      isAdmin = (await _storage.read(key: 'isAdmin').timeout(const Duration(seconds: 10))) == '1';
     } catch (_) {
       // Secure storage can fail on a locked-down Linux desktop: start signed out.
       _token = null;

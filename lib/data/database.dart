@@ -18,6 +18,10 @@ class AppDatabase {
     _db = await openDatabase(
       path,
       version: 6,
+      // A newer build (for example a test build run from the source folder) may have raised the version.
+      // Opening it with this older build used to throw and leave the app on the loading spinner; the extra
+      // columns are simply ignored here.
+      onDowngrade: (db, oldVersion, newVersion) async {},
       onCreate: (db, version) => _createTables(db),
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {

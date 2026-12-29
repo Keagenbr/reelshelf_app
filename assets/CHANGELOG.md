@@ -3,6 +3,7 @@
 # The app shows the newest section once after each update, and the release notes on GitHub use it too.
 
 ## 4.0.2 - 2026-12-29
+- If the library cannot be opened at start-up, a message with Try again is shown instead of a spinner that never ends.
 - Films that are still downloading no longer show up in your library or "Continue watching". They appear there once they finish.
 - Wishlist: a title that is downloading is marked "Downloading" with live progress, and it leaves the wishlist when the download finishes.
 - The wishlist "view more" sheet shows the download status, and the "Your sites" list is gone.

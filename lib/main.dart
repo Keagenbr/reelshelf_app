@@ -109,10 +109,46 @@ class AuthGate extends StatelessWidget {
       case AuthStatus.signedIn:
         // Wait until the app's settings and database have loaded. Without this, the tabs were built too
         // early and threw "LateInitializationError" (seen in the crash log on every start).
-        if (!context.watch<AppState>().ready) {
+        final app = context.watch<AppState>();
+        if (app.initError != null) return _StartupError(app: app); // explain instead of spinning forever
+        if (!app.ready) {
           return const Scaffold(body: Center(child: CircularProgressIndicator()));
         }
         return const HomeShell();
     }
+  }
+}
+
+/// Shown when the library database or settings could not be opened at start-up.
+class _StartupError extends StatelessWidget {
+  const _StartupError({required this.app});
+
+  final AppState app;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Reelshelf could not start', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 12),
+                const Text('The library database could not be opened. The details were saved to the crash log.'),
+                const SizedBox(height: 12),
+                SelectableText(app.initError ?? '', style: const TextStyle(fontSize: 12)),
+                const SizedBox(height: 16),
+                FilledButton(onPressed: app.init, child: const Text('Try again')),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
