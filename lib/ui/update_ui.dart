@@ -56,6 +56,16 @@ class _UpdateDialogState extends State<_UpdateDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('You have ${i.currentVersion}.'),
+          // What changed, from the GitHub release description (scrolls when long).
+          if (i.notes.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            const Text("What's new", style: TextStyle(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 4),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 200),
+              child: SingleChildScrollView(child: Text(i.notes, style: const TextStyle(fontSize: 13))),
+            ),
+          ],
           const SizedBox(height: 8),
           const Text('The app closes, installs the new version and opens again.', style: TextStyle(color: Palette.muted, fontSize: 12)),
           if (_busy) ...[const SizedBox(height: 12), LinearProgressIndicator(value: _progress > 0 ? _progress : null)],

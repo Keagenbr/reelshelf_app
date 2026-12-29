@@ -354,4 +354,18 @@ await test('download info and delete account need the password and remove everyt
   assert.equal(login.status, 401);
 });
 
+await test('crash reports: signed-in users send, only admins read and clear', async () => {
+  assert.equal((await call('POST', '/reports', { body: { kind: 'x' } })).status, 401);
+  const sent = await call('POST', '/reports', { token: friendToken, body: { kind: 'Dart error', message: 'boom', stack: 'a\nb', appVersion: '2.0.3', platform: 'android', device: 'Redmi' } });
+  assert.equal(sent.status, 201);
+  assert.equal((await call('GET', '/admin/reports', { token: friendToken })).status, 403);
+  const list = await call('GET', '/admin/reports', { token: adminToken });
+  assert.equal(list.status, 200);
+  assert.equal(list.data.reports[0].message, 'boom');
+  assert.equal(list.data.reports[0].device, 'Redmi');
+  assert.equal((await call('POST', '/admin/reports/clear', { token: friendToken, body: {} })).status, 403);
+  assert.equal((await call('POST', '/admin/reports/clear', { token: adminToken, body: {} })).status, 200);
+  assert.equal((await call('GET', '/admin/reports', { token: adminToken })).data.reports.length, 0);
+});
+
 console.log(`\n${passed} tests passed`);

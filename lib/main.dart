@@ -8,6 +8,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:media_kit/media_kit.dart';
 
+import 'services/crash_log.dart';
 import 'services/download_service.dart';
 import 'services/link_intake.dart';
 import 'state/app_state.dart';
@@ -17,8 +18,21 @@ import 'ui/home_shell.dart';
 import 'ui/theme.dart';
 import 'ui/video_player_screen.dart';
 
+// Android also hands the opened magnet: link to Flutter's page router, which has no page by that name and
+// crashed ("Null check operator used on a null value"). This app has no named pages, and magnet links are
+// handled by LinkIntake, so route information is simply swallowed here. Registered before the app's own
+// observer, so it gets the message first.
+class _SwallowRouteInfo with WidgetsBindingObserver {
+  @override
+  Future<bool> didPushRouteInformation(RouteInformation routeInformation) async => true;
+}
+
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  WidgetsBinding.instance.addObserver(_SwallowRouteInfo());
+
+  // Start the crash log first, so even start-up problems are recorded.
+  await CrashLog.instance.init();
 
   // Windows and Linux do not ship SQLite, so use the FFI version there.
   if (Platform.isWindows || Platform.isLinux) {
@@ -93,6 +107,11 @@ class AuthGate extends StatelessWidget {
         });
         return const AuthScreen();
       case AuthStatus.signedIn:
+        // Wait until the app's settings and database have loaded. Without this, the tabs were built too
+        // early and threw "LateInitializationError" (seen in the crash log on every start).
+        if (!context.watch<AppState>().ready) {
+          return const Scaffold(body: Center(child: CircularProgressIndicator()));
+        }
         return const HomeShell();
     }
   }

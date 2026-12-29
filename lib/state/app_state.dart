@@ -22,6 +22,7 @@ import '../data/api_client.dart';
 import '../data/database.dart';
 import '../data/tmdb_client.dart';
 import '../services/anilist_service.dart';
+import '../services/crash_log.dart';
 import '../services/android_access.dart';
 import '../services/metadata_service.dart';
 import '../services/poster_service.dart';
@@ -869,6 +870,8 @@ class AppState extends ChangeNotifier {
     // This runs while widgets are building, so start the work after the frame.
     if (client != null) {
       Future.microtask(syncNow);
+      // Crash reports go to the server on their own only when the person turned that on.
+      if (CrashLog.instance.autoSend) Future.microtask(() => CrashLog.instance.sendPending(client));
     } else if (wasSignedIn) {
       Future.microtask(clearUserData);
     }
@@ -1132,6 +1135,9 @@ class AppState extends ChangeNotifier {
   bool checkingUpdate = false;
   bool updateDismissed = false;
   String? updateError;
+  // True after the start-up check finds a new version, until the screen has shown the popup once.
+  bool updatePromptPending = false;
+  String? _promptedVersion;
 
   /// Looks for a newer release on GitHub. [manual] shows errors; the start-up check stays quiet.
   Future<void> checkUpdate({bool manual = false}) async {
@@ -1142,6 +1148,12 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     try {
       update = await UpdateService.check();
+      // Ask for the "Update available" popup once per version and start (the banner stays after "Later").
+      final u = update;
+      if (!manual && u != null && u.available && _promptedVersion != u.latestVersion) {
+        _promptedVersion = u.latestVersion;
+        updatePromptPending = true;
+      }
     } catch (e) {
       if (manual) updateError = '$e'.replaceFirst('Exception: ', '');
     } finally {

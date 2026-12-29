@@ -8,7 +8,10 @@ import 'app_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../services/link_intake.dart';
+import '../state/app_state.dart';
 import '../state/download_manager.dart';
+import 'changelog_ui.dart';
+import 'update_ui.dart';
 import 'add_download_sheet.dart';
 import 'downloads_screen.dart';
 import 'library_screen.dart';
@@ -34,7 +37,11 @@ class _HomeShellState extends State<HomeShell> {
     // Open the "Add download" sheet for magnet links that arrive from outside the app,
     // including ones that arrived before this screen existed.
     _intake = context.read<LinkIntake>()..addListener(_drainLinks);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _drainLinks());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _drainLinks();
+      // After an update, tell the person what changed (once per version).
+      if (mounted) maybeShowWhatsNew(context);
+    });
   }
 
   @override
@@ -83,6 +90,16 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
+    // When the start-up check found a new version, show the "Update available" popup (once).
+    final app = context.watch<AppState>();
+    if (app.updatePromptPending && app.update != null) {
+      app.updatePromptPending = false;
+      final info = app.update!;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) showUpdateDialog(context, info);
+      });
+    }
+
     // IndexedStack keeps each screen alive so scroll positions are not lost.
     final body = IndexedStack(index: _index, children: _pages);
 

@@ -128,7 +128,8 @@ async function vLogin() {
   <form id="f"><label>Username</label><input name="u" autocomplete="username" required minlength="3">
   <label>Password</label><input name="p" type="password" autocomplete="current-password" required>
   <div id="inv" hidden><label>Invite code (or the bootstrap code for the very first account)</label><input name="c"></div>
-  <p class="mut" id="hint" hidden>Use at least 12 characters. A few random words make a strong password.</p><p class="err" id="e"></p><button>Sign in</button> <button type="button" class="sec" id="tog">Create account</button></form></div>`;
+  <p class="mut" id="hint" hidden>Use at least 12 characters. A few random words make a strong password.</p><p class="err" id="e"></p><button>Sign in</button> <button type="button" class="sec" id="tog">Create account</button></form>
+  <p class="mut" style="margin-top:18px"><a href="welcome" style="color:var(--acc)">See what Reelshelf does (demo)</a> · <a href="welcome#selfhost" style="color:var(--acc)">Host your own</a></p></div>`;
 }
 
 // The small three-dot menu used on tiles and rows. [actions] is a list of {label, attrs}.
@@ -493,7 +494,8 @@ async function vProfile() {
   <p class="mut">You will stay signed in here. Every other device is signed out.</p><p class="err" id="pe"></p><button>Change password</button></form>
   <a class="row nav-row" href="#/anilist">${icon('sparkles', 22)}<div class="sp"><b>Connect AniList</b><small>Show your anime list in the Anime tab</small></div>${icon('chevron', 20)}</a>
   <h2>Use a friend's sources</h2><div class="card"><input id="fu" placeholder="Friend's username"><button id="fi" class="sec">Import</button></div>
-  ${user?.isAdmin ? `<h2>Invite someone</h2><div class="card"><button id="iv">Create 7-day invite code</button><p id="ic" class="ok"></p></div>` : ''}
+  ${user?.isAdmin ? `<h2>Invite someone</h2><div class="card"><button id="iv">Create 7-day invite code</button><p id="ic" class="ok"></p></div>
+  <h2>Crash reports</h2><div class="card"><p class="mut">Sent by apps whose owners turned on "Send crash reports".</p><button id="cr" class="sec">Show reports</button> <button id="crx" class="sec" hidden>Clear all</button><div id="crl"></div></div>` : ''}
   <h2>Your account data</h2><div class="card"><p class="mut">Download a copy of everything the server holds about your account, or delete the account for good.</p>
   <input id="ap" type="password" placeholder="Your password" autocomplete="current-password"><p class="err" id="ae"></p>
   <button class="sec" id="adl">Download my info</button> <button class="bad" id="adel">Delete account</button></div>
@@ -538,6 +540,7 @@ function bind(route, arg) {
       pw.minLength = signup ? 12 : 0;
       $('hint').hidden = !signup;
     };
+    if (arg === 'signup') $('tog').click(); // the welcome page's "Create account" button opens this form directly
     $('f').onsubmit = async (ev) => {
       ev.preventDefault();
       const f = new FormData(ev.target);
@@ -901,6 +904,19 @@ function bindProfile() {
       await sync.saveProfile(db, p); scheduleSync(); render();
     } catch (e) { toast(e.message); }
   };
+  // Admin: read the crash reports apps have sent (text is escaped, it comes from other devices).
+  if ($('cr')) {
+    const showReports = async () => {
+      try {
+        const { reports } = await api.reports();
+        $('crx').hidden = reports.length === 0;
+        $('crl').innerHTML = reports.length ? reports.map((r) => `<details class="card"><summary>${esc(r.kind)} · ${esc(r.username)} · v${esc(r.appVersion)} · ${esc(new Date(r.occurredAt).toLocaleString())}</summary>
+          <p class="mut">${esc(r.device)} (${esc(r.platform)})</p><p>${esc(r.message)}</p><pre style="white-space:pre-wrap;font-size:11px;max-height:240px;overflow:auto">${esc(r.stack)}</pre></details>`).join('') : '<p class="mut">No reports.</p>';
+      } catch (e) { toast(e.message); }
+    };
+    $('cr').onclick = showReports;
+    $('crx').onclick = async () => { try { await api.clearReports(); await showReports(); } catch (e) { toast(e.message); } };
+  }
   if ($('iv')) $('iv').onclick = async () => { try { $('ic').textContent = (await api.invite(false)).code; } catch (e) { toast(e.message); } };
 }
 

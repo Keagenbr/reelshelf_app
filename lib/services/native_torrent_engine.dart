@@ -92,6 +92,16 @@ class NativeTorrentEngine implements TorrentEngine {
   @override
   void setUploadLimit(int bytesPerSecond) => _send('setUploadLimit', {'bytes': bytesPerSecond});
 
+  // Asks Kotlin which call the engine was inside when the app last crashed (null when it did not).
+  @override
+  Future<String?> crashNote() async {
+    try {
+      return await _channel.invokeMethod<String>('crashNote');
+    } catch (_) {
+      return null;
+    }
+  }
+
   // Stops asking for progress. The Kotlin side keeps the downloads going while the app process is alive.
   @override
   Future<void> dispose() async {

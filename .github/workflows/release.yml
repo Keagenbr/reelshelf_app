@@ -104,12 +104,25 @@ jobs:
     if: ${{ !cancelled() && (needs.windows.result == 'success' || needs.android.result == 'success') }}
     runs-on: ubuntu-24.04
     steps:
+      # Checked out first, because checkout can clear the workspace; the downloads come after it.
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { path: dist, merge-multiple: true }
+      # The server folder as a zip, for people who host their own server (linked from the /welcome page).
+      - name: Zip the server folder
+        run: |
+          zip -qr dist/Reelshelf-server.zip server -x 'server/node_modules/*' 'server/.wrangler/*'
+      # The release description (also shown in the app's update popup) comes from assets/CHANGELOG.md:
+      # the section whose heading starts with the tag's version, for example "## 4.0.1 - ...".
+      - name: Write the release notes from the changelog
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          awk -v v="$v" '/^## /{p=($2==v)} p && !/^## /' assets/CHANGELOG.md > release_notes.md
+          [ -s release_notes.md ] || echo "See the commit history for changes." > release_notes.md
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*
-          generate_release_notes: true
+          body_path: release_notes.md
           # Publish as a normal "latest" release: the in-app updater ignores pre-releases.
           prerelease: false
           make_latest: true

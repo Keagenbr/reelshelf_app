@@ -19,6 +19,7 @@ import '../data/database.dart';
 import '../services/download_service.dart';
 import '../services/engine_factory.dart';
 import '../services/settings_store.dart';
+import '../services/crash_log.dart';
 import '../services/torrent_engine.dart';
 
 class DownloadManager extends ChangeNotifier {
@@ -162,6 +163,13 @@ class DownloadManager extends ChangeNotifier {
       await _engine.start(await defaultFolder());
       _started = true;
       _engineSub = _engine.updates.listen(_onUpdates);
+      // If the app crashed inside the torrent library last time, record which call it was in the log.
+      final note = await _engine.crashNote();
+      if (note != null) {
+        _log('Torrent engine', 'Crashed last time', note);
+        // Also add it to the crash log, so it can be copied or sent with the rest.
+        CrashLog.instance.record('Torrent engine crash', 'The app was inside this torrent call when it died: $note');
+      }
     } catch (e) {
       engineError = e is Exception ? '$e' : 'Downloads are unavailable: $e';
     }

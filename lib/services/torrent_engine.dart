@@ -51,6 +51,9 @@ abstract class TorrentEngine {
   void setDownloadLimit(int bytesPerSecond);
   void setUploadLimit(int bytesPerSecond);
 
+  /// Text naming the call the engine died in last time (a native crash), or null when the last run was clean.
+  Future<String?> crashNote();
+
   Future<void> dispose();
 }
 
@@ -75,6 +78,8 @@ class UnavailableEngine implements TorrentEngine {
   void setDownloadLimit(int bytesPerSecond) {}
   @override
   void setUploadLimit(int bytesPerSecond) {}
+  @override
+  Future<String?> crashNote() async => null;
   @override
   Future<void> dispose() async {}
 }

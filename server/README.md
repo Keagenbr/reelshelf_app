@@ -79,3 +79,11 @@ npx wrangler d1 execute reelshelf --remote --file=server/migrations/0002_friends
 ```
 
 Users generate a shareable friend code and give it to another Reelshelf account. Connecting creates a mutual relationship; it does not grant account access. A connected user can view titles only when the owner enables **Share my library** in Profile. The shared response contains titles, years, episode counts, and TMDB poster paths only—never local paths or filenames. Generating a new code invalidates the previous code.
+
+
+## Crash reports and the welcome page
+
+- Apply `server/migrations/0003_crash_reports.sql` to an existing database before deploying this version:
+  `npx wrangler d1 execute reelshelf --remote --file=server/migrations/0003_crash_reports.sql`
+- `POST /reports` (signed in) stores a crash report sent by an app that has "Send crash reports" turned on. Admins read them with `GET /admin/reports` (shown in the web app under Settings) and clear them with `POST /admin/reports/clear`.
+- `public/welcome.html` is a public page at `/welcome` with a sample-data demo, Sign in / Create account links and a self-hosting guide. It needs no account and calls no API.

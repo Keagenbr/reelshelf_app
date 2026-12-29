@@ -148,6 +148,9 @@ class ApiClient {
   Future<void> deleteAccount(String password) =>
       _send('POST', '/account/delete', body: {'password': password});
 
+  /// Sends one crash report to the server (the person turned this on, or tapped Send).
+  Future<void> sendReport(Map<String, dynamic> report) => _send('POST', '/reports', body: report);
+
   /// Upload this computer's library list (replaces the previous upload from the same device).
   Future<void> putLibrary({
     required String deviceId,

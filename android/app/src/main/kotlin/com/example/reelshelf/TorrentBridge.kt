@@ -15,6 +15,7 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import org.libtorrent4j.SessionHandle
+import org.libtorrent4j.Sha1Hash
 import org.libtorrent4j.SessionManager
 import org.libtorrent4j.AlertListener
 import org.libtorrent4j.alerts.AddTorrentAlert
@@ -42,12 +43,55 @@ object TorrentBridge {
     private val hashById = HashMap<Int, String>()
     private var nextId = 1
 
-    // The live libtorrent handle for each info hash. libtorrent adds torrents in the background and tells us
-    // through an "add torrent" alert; that is where each handle is stored. Filled on libtorrent's alert thread.
-    private val handles = ConcurrentHashMap<String, TorrentHandle>()
+    // The info hash (kept as libtorrent's own hash object) of each torrent libtorrent has finished adding.
+    // libtorrent adds torrents in the background and tells us through an "add torrent" alert, which fills this
+    // on libtorrent's alert thread.
+    //
+    // IMPORTANT: we keep the HASH, never the handle that comes inside the alert. That handle points into the
+    // alert's own memory, which libtorrent frees as soon as the alert has been handled. Calling status() on it
+    // later read freed memory and crashed the app natively (SIGSEGV, "snapshot:status()" in the crash log).
+    // Instead a fresh, safe handle is looked up from the hash each time it is needed (see handleFor).
+    private val known = ConcurrentHashMap<String, Sha1Hash>()
+
+    // ---- crash breadcrumbs ----------------------------------------------------------------------
+    // A native crash (SIGSEGV) kills the app instantly and cannot be caught, so before every risky call we
+    // write its name to a tiny file, and write "idle" when it returns. If the app dies mid-call, the file
+    // still names the call, and the next launch reports it (see crashNote). One file per thread.
+    private var crumbDir: File? = null
+
+    // Set at start-up when the previous run died inside a call, for example "addMagnet:download".
+    @Volatile private var crashNote: String? = null
+
+    private fun crumb(stage: String) {
+        val dir = crumbDir ?: return
+        try {
+            val name = Thread.currentThread().name.replace(Regex("[^A-Za-z0-9_-]"), "_")
+            File(dir, "crumb-$name.txt").writeText(stage)
+        } catch (_: Throwable) {
+            // Diagnostics must never break the engine.
+        }
+    }
+
+    // Reads the files left by the last run, remembers any that did not finish, then clears them.
+    private fun loadCrashNote(dir: File) {
+        val notes = ArrayList<String>()
+        try {
+            dir.listFiles { f -> f.name.startsWith("crumb-") }?.forEach { f ->
+                val text = f.readText().trim()
+                if (text.isNotEmpty() && text != "idle") notes.add(text)
+                f.delete()
+            }
+        } catch (_: Throwable) {
+        }
+        crashNote = if (notes.isEmpty()) null else notes.joinToString(" | ")
+    }
 
     /** Connects the channel. Called from MainActivity when the Flutter engine is ready. */
-    fun register(messenger: BinaryMessenger) {
+    fun register(messenger: BinaryMessenger, filesDir: File) {
+        if (crumbDir == null) {
+            crumbDir = File(filesDir, "torrent-crumbs").apply { mkdirs() }
+            loadCrashNote(crumbDir!!)
+        }
         val channel = MethodChannel(messenger, CHANNEL)
         channel.setMethodCallHandler { call, result -> handle(call, result) }
     }
@@ -75,6 +119,7 @@ object TorrentBridge {
             "setDownloadLimit" -> setDownloadLimit(call.argument<Int>("bytes") ?: 0)
             "setUploadLimit" -> setUploadLimit(call.argument<Int>("bytes") ?: 0)
             "snapshot" -> snapshot()
+            "crashNote" -> crashNote
             else -> throw IllegalArgumentException("Unknown torrent call: ${call.method}")
         }
     }
@@ -84,23 +129,34 @@ object TorrentBridge {
     // Starts libtorrent once. Calling it again (for example after the screen was closed and reopened) does nothing.
     private fun start(): Boolean {
         if (session?.isRunning == true) return true
+        crumb("start:SessionManager()")
         val s = SessionManager()
         s.addListener(object : AlertListener {
             // null means "tell me about every alert"; we only act on the one below.
             override fun types(): IntArray? = null
 
             override fun alert(alert: Alert<*>) {
-                if (alert.type() == AlertType.ADD_TORRENT) {
-                    val th = (alert as AddTorrentAlert).handle()
-                    if (th != null && th.isValid) {
-                        // Key the handle by the hash inside its own magnet link.
-                        infoHashOf(th.makeMagnetUri())?.let { handles[it] = th }
+                // Runs on libtorrent's own thread: nothing may escape from here, or the app would crash.
+                try {
+                    if (alert.type() == AlertType.ADD_TORRENT) {
+                        crumb("alert:add_torrent handle()")
+                        val th = (alert as AddTorrentAlert).handle()
+                        if (th != null && th.isValid) {
+                            // infoHash() returns a copy that libtorrent hands over to us, so it stays valid.
+                            crumb("alert:infoHash")
+                            val sha = th.infoHash()
+                            known[sha.toHex().lowercase()] = sha
+                        }
+                        crumb("idle")
                     }
+                } catch (_: Throwable) {
                 }
             }
         })
+        crumb("start:s.start()")
         s.start()
         session = s
+        crumb("idle")
         return true
     }
 
@@ -108,9 +164,13 @@ object TorrentBridge {
         session ?: throw IllegalStateException("The torrent engine has not been started.")
 
     // Finds the live torrent for an id, or null while libtorrent is still adding it.
+    // Always asks the session for a fresh handle, so it never points at freed memory.
     private fun handleFor(id: Int): TorrentHandle? {
         val hash = hashById[id] ?: return null
-        val th = handles[hash]
+        val sha = known[hash] ?: return null
+        crumb("find torrent")
+        val th = sm().find(sha)
+        crumb("idle")
         return if (th != null && th.isValid) th else null
     }
 
@@ -129,7 +189,9 @@ object TorrentBridge {
         if (!dir.exists()) dir.mkdirs()
 
         // libtorrent adds the torrent in the background; it checks files already on disk and carries on.
+        crumb("addMagnet:download")
         sm().download(magnet, dir, torrent_flags_t())
+        crumb("idle")
 
         val id = idByHash.getOrPut(hash) { nextId++ }
         hashById[id] = hash
@@ -158,19 +220,23 @@ object TorrentBridge {
         }
         hashById.remove(id)?.let {
             idByHash.remove(it)
-            handles.remove(it)
+            known.remove(it)
         }
         return true
     }
 
     // Speed limits in bytes per second. 0 means unlimited.
     private fun setDownloadLimit(bytes: Int): Boolean {
+        crumb("limit:downloadRateLimit")
         sm().downloadRateLimit(if (bytes < 0) 0 else bytes)
+        crumb("idle")
         return true
     }
 
     private fun setUploadLimit(bytes: Int): Boolean {
+        crumb("limit:uploadRateLimit")
         sm().uploadRateLimit(if (bytes < 0) 0 else bytes)
+        crumb("idle")
         return true
     }
 
@@ -182,9 +248,13 @@ object TorrentBridge {
         val s = session ?: return out
         if (!s.isRunning) return out
         for ((id, hash) in hashById.entries.toList()) {
-            val th = handles[hash]
+            val sha = known[hash] ?: continue
+            crumb("snapshot:find id=$id")
+            val th = s.find(sha)
             if (th == null || !th.isValid) continue
-            val st = th.status()
+            crumb("snapshot:status() id=$id")
+            val st = th.status(true)
+            crumb("snapshot:read fields id=$id")
             out.add(
                 mapOf(
                     "id" to id,
@@ -199,6 +269,7 @@ object TorrentBridge {
                 )
             )
         }
+        crumb("idle")
         return out
     }
 

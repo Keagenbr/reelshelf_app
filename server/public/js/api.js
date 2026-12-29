@@ -30,6 +30,8 @@ export function makeApi({ getToken, onUnauthorized, fetchImpl = (...a) => fetch(
     me: () => call('GET', '/me'),
     sync: (payload) => call('POST', '/sync', payload),
     invite: (makeAdmin) => call('POST', '/admin/invites', { days: 7, makeAdmin: !!makeAdmin }),
+    reports: () => call('GET', '/admin/reports'),
+    clearReports: () => call('POST', '/admin/reports/clear', {}),
     changePassword: (currentPassword, newPassword) => call('POST', '/auth/password', { currentPassword, newPassword, device }),
     exportAccount: (password) => call('POST', '/account/export', { password }),
     deleteAccount: (password) => call('POST', '/account/delete', { password }),

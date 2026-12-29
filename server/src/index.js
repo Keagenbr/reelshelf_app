@@ -464,6 +464,7 @@ async function deleteAccount(request, env) {
     env.DB.prepare('DELETE FROM friendships WHERE user_a = ? OR user_b = ?').bind(me.id, me.id),
     env.DB.prepare('DELETE FROM friend_codes WHERE user_id = ?').bind(me.id),
     env.DB.prepare('DELETE FROM library_snapshots WHERE user_id = ?').bind(me.id),
+    env.DB.prepare('DELETE FROM crash_reports WHERE user_id = ?').bind(me.id),
     env.DB.prepare('DELETE FROM watched WHERE user_id = ?').bind(me.id),
     env.DB.prepare('DELETE FROM wishlist WHERE user_id = ?').bind(me.id),
     env.DB.prepare('DELETE FROM profiles WHERE user_id = ?').bind(me.id),
@@ -483,6 +484,56 @@ async function createInvite(request, env) {
   await env.DB.prepare('INSERT INTO invites(code_hash, created_by, created_at, expires_at, make_admin) VALUES(?,?,?,?,?)')
     .bind(await sha256Hex(normalizeCode(code)), me.id, now(), expiresAt, body.makeAdmin === true ? 1 : 0).run();
   return json({ code, expiresAt }, 201);
+}
+
+// ---------- Crash reports ----------
+// Signed-in apps may send a crash report (only when the person turned that on or tapped Send).
+// Reports hold technical details only: app version, device model, error text. Admins can read them.
+const MAX_REPORTS_PER_USER = 200; // oldest ones are dropped
+const MAX_REPORTS_PER_HOUR = 60;
+const clip = (v, n) => String(v ?? '').slice(0, n);
+
+async function postReport(request, env) {
+  const me = await authenticate(request, env);
+  const body = await readJson(request);
+  const recent = await env.DB.prepare('SELECT COUNT(*) AS n FROM crash_reports WHERE user_id = ? AND created_at > ?')
+    .bind(me.id, now() - 3600000).first();
+  if (recent.n >= MAX_REPORTS_PER_HOUR) fail(429, 'Too many reports. Try again later.');
+  const id = randomHex(8);
+  await env.DB.prepare(
+    'INSERT INTO crash_reports(id, user_id, created_at, occurred_at, app_version, platform, device, kind, message, stack) VALUES(?,?,?,?,?,?,?,?,?,?)',
+  ).bind(
+    id, me.id, now(), isInt(body.occurredAt) ? body.occurredAt : now(),
+    clip(body.appVersion, 40), clip(body.platform, 80), clip(body.device, 120),
+    clip(body.kind, 80), clip(body.message, 4000), clip(body.stack, 16000),
+  ).run();
+  // Keep only the newest reports for this person.
+  await env.DB.prepare(
+    'DELETE FROM crash_reports WHERE user_id = ? AND id NOT IN (SELECT id FROM crash_reports WHERE user_id = ? ORDER BY created_at DESC LIMIT ?)',
+  ).bind(me.id, me.id, MAX_REPORTS_PER_USER).run();
+  return json({ ok: true, id }, 201);
+}
+
+async function listReports(request, env) {
+  const me = await authenticate(request, env);
+  if (!me.isAdmin) fail(403, 'Only an admin can read crash reports');
+  const { results } = await env.DB.prepare(
+    `SELECT r.id, r.created_at, r.occurred_at, r.app_version, r.platform, r.device, r.kind, r.message, r.stack, u.username
+     FROM crash_reports r JOIN users u ON u.id = r.user_id ORDER BY r.created_at DESC LIMIT 100`,
+  ).all();
+  return json({
+    reports: results.map((r) => ({
+      id: r.id, username: r.username, createdAt: r.created_at, occurredAt: r.occurred_at,
+      appVersion: r.app_version, platform: r.platform, device: r.device, kind: r.kind, message: r.message, stack: r.stack,
+    })),
+  });
+}
+
+async function clearReports(request, env) {
+  const me = await authenticate(request, env);
+  if (!me.isAdmin) fail(403, 'Only an admin can clear crash reports');
+  await env.DB.prepare('DELETE FROM crash_reports').run();
+  return json({ ok: true });
 }
 
 // Insert rows in multi-row statements: D1 allows only 100 bound values per statement.
@@ -774,6 +825,9 @@ export default {
       }
       if (path === '/sync' && method === 'POST') return await sync(request, env);
       if (path === '/admin/invites' && method === 'POST') return await createInvite(request, env);
+      if (path === '/reports' && method === 'POST') return await postReport(request, env);
+      if (path === '/admin/reports' && method === 'GET') return await listReports(request, env);
+      if (path === '/admin/reports/clear' && method === 'POST') return await clearReports(request, env);
       const friend = path.match(/^\/users\/([A-Za-z0-9_.-]{3,32})\/sources$/);
       if (friend && method === 'GET') return await friendSources(request, env, friend[1]);
       const friendLib = path.match(/^\/users\/([A-Za-z0-9_.-]{3,32})\/library$/);

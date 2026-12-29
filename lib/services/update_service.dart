@@ -12,12 +12,14 @@ class UpdateInfo {
     required this.releaseUrl,
     this.downloadUrl,
     this.sha256,
+    this.notes = '',
   });
 
   final String currentVersion;
   final String latestVersion;
   final String releaseUrl;
   final String? downloadUrl;
+  final String notes; // the release description from GitHub, shown in the update popup
   final String? sha256; // from GitHub ("sha256:..."), used to check the download
 
   bool get available =>
@@ -104,6 +106,7 @@ class UpdateService {
         releaseUrl: releaseUrl,
         downloadUrl: downloadUrl,
         sha256: sha256,
+        notes: ((release['body'] as String?) ?? '').trim(),
       );
     } finally {
       if (client == null) ownClient.close();

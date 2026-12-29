@@ -7,6 +7,7 @@ class MainActivity : FlutterActivity() {
     // Connects the torrent engine (TorrentBridge.kt) to the Dart side once Flutter is ready.
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        TorrentBridge.register(flutterEngine.dartExecutor.binaryMessenger)
+        DiagBridge.register(flutterEngine.dartExecutor.binaryMessenger, applicationContext)
+        TorrentBridge.register(flutterEngine.dartExecutor.binaryMessenger, applicationContext.filesDir)
     }
 }

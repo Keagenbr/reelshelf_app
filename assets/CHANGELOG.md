@@ -1,0 +1,18 @@
+# Reelshelf changelog
+# One section per version, newest first: "## <version> - <date>" then "- " lines.
+# The app shows the newest section once after each update, and the release notes on GitHub use it too.
+
+## 4.0.1 - 2026-12-29
+- New Windows installer (Reelshelf-setup.exe). Updates now install themselves in one click.
+- Crash reports: Settings has a new "Crash reports" screen. Copy a report, or send it to your own server.
+- Fixed the Android crash that closed the app a few seconds after starting a download.
+- Fixed errors that flashed on every start while the app was loading.
+- Fixed a crash when opening a magnet link from the browser.
+- Collections: a film that is in your library now shows "In your library" even if it was matched wrongly. Tap the link icon next to a film to point one of your files at it.
+- You now get an "Update available" popup, and a "What's new" popup after updating.
+- New public welcome page on your server (/welcome) with a demo, sign in and a self-hosting guide.
+
+## 4.0.0 - 2026-12-01
+- Android download manager with limits, schedule and Wi-Fi only.
+- Modern Download settings page and a shortcut in Settings.
+- Continue watching and watch status sync between your devices.
