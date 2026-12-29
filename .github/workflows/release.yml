@@ -23,8 +23,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
-          T=${GITHUB_REF_NAME#v}
-          sed -i "s/^version:.*/version: ${T%%-*}+${GITHUB_RUN_NUMBER}/" pubspec.yaml
+          sed -i "s/^version:.*/version: ${GITHUB_REF_NAME#v}+${GITHUB_RUN_NUMBER}/" pubspec.yaml
       - run: flutter pub get
       - run: flutter build windows --release
       # Zip of the Release folder: kept so apps older than the installer can still update themselves.
@@ -67,20 +66,12 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
-          # The build number must only ever go up (Android refuses to install a lower one over a higher one).
-          # It is made from the version: 2.0.1 becomes 200019. A beta such as 4.0.2-beta.3 gets ...3,
-          # a final release gets ...9, so the final build always replaces its betas.
-          TAG=${GITHUB_REF_NAME#v}
-          V=${TAG%%-*}                       # 4.0.2-beta.3 -> 4.0.2
-          PRE=9
-          if [[ "$TAG" == *-* ]]; then
-            N=${TAG##*.}                      # last number of the suffix, e.g. 3
-            [[ "$N" =~ ^[0-9]+$ ]] && PRE=$(( N > 8 ? 8 : N )) || PRE=0
-          fi
+          # The build number must only ever go up (Android refuses to install a lower one over a higher one),
+          # so it is made from the version itself: 2.0.1 becomes 20001.
+          V=${GITHUB_REF_NAME#v}
           IFS=. read -r MA MI PA <<< "$V"
-          BUILD=$(( (MA*10000 + MI*100 + PA)*10 + PRE ))
-          echo "Version $V, build number $BUILD"
-          sed -i "s/^version:.*/version: $V+$BUILD/" pubspec.yaml
+          echo "Version $V, build number $((MA*10000 + MI*100 + PA))"
+          sed -i "s/^version:.*/version: $V+$((MA*10000 + MI*100 + PA))/" pubspec.yaml
       # Signs the APK with the same key every time, so each release installs over the last one.
       - name: Set up the release signing key
         shell: bash
@@ -125,14 +116,13 @@ jobs:
       # the section whose heading starts with the tag's version, for example "## 4.0.1 - ...".
       - name: Write the release notes from the changelog
         run: |
-          v="${GITHUB_REF_NAME#v}"; v="${v%%-*}"  # drop a "-beta.1" style suffix
+          v="${GITHUB_REF_NAME#v}"
           awk -v v="$v" '/^## /{p=($2==v)} p && !/^## /' assets/CHANGELOG.md > release_notes.md
           [ -s release_notes.md ] || echo "See the commit history for changes." > release_notes.md
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*
           body_path: release_notes.md
-          # A tag with a suffix (v4.0.1-beta.1) is a pre-release and is not "latest";
-          # a plain tag (v4.0.1) is a normal release. The in-app updater ignores pre-releases.
-          prerelease: ${{ contains(github.ref_name, '-') }}
-          make_latest: ${{ !contains(github.ref_name, '-') }}
+          # Publish as a normal "latest" release: the in-app updater ignores pre-releases.
+          prerelease: false
+          make_latest: true
