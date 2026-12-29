@@ -62,7 +62,6 @@ class DownloadManager extends ChangeNotifier {
       return '';
     }
   }
-
   /// Files and folders that are still being downloaded. The library ignores everything under them,
   /// so a half-finished movie never shows up as "Continue watching".
   Set<String> get partialPaths => {
@@ -107,7 +106,6 @@ class DownloadManager extends ChangeNotifier {
   /// The unfinished download for a title (matched the same way the library matches files), or null.
   /// Failed downloads do not count: the wish goes back to "Wanted".
   DownloadRecord? activeFor(String title, int? year) => _match(title, year, finished: false);
-
   /// Set when the engine could not start (for example a missing native library). Shown in the UI.
   String? engineError;
 
