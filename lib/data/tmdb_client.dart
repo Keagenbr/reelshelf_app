@@ -472,6 +472,16 @@ class TmdbClient {
   }
 
   /// Episode names, thumbnails and air dates for one season of a series.
+  /// The season numbers a series has on TMDB (specials and empty, unaired seasons left out).
+  Future<List<int>> seasonNumbers(String apiKey, int tvId) async {
+    final json = await _get('/tv/$tvId', {'api_key': apiKey});
+    return [
+      for (final s in (json['seasons'] as List?) ?? const [])
+        if (((s['season_number'] as num?) ?? 0) > 0 && ((s['episode_count'] as num?) ?? 0) > 0)
+          (s['season_number'] as num).toInt(),
+    ];
+  }
+
   Future<List<TmdbEpisode>> seasonEpisodes(
     String apiKey,
     int tvId,

@@ -1,12 +1,22 @@
 # Builds the Windows and Android apps and attaches them to a GitHub Release.
 # Start it by pushing a tag:  git tag v1.0.0 && git push origin v1.0.0
-# (or run it by hand from the Actions tab). The in-app update check reads these two file names.
+# or by PUBLISHING a release on GitHub (a DRAFT release does not start anything: GitHub sends no event for
+# drafts and creates no tag until the draft is published), or run it by hand from the Actions tab.
+# The in-app update check reads these file names.
 name: Release apps
 
 on:
   push:
     tags: ['v*']
+  release:
+    types: [published] # publishing a draft release starts the build; its tag (v4.1.2) becomes the version
   workflow_dispatch:
+
+# Publishing a release that makes a new tag fires both the tag push and the release event. Only one build
+# per tag is needed, so the second one cancels the first.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: write # needed to create the release

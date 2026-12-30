@@ -38,21 +38,27 @@ class AppDatabase {
           }
           await _createTables(db);
         } else {
-          // Later upgrades keep all data and only add what is new.
+          // Later upgrades keep all data and only add what is new. Each column is added only if it is
+          // missing, because a database made by a test build may already have it ("duplicate column name").
           if (oldVersion < 3) await _createPosterTable(db);
           if (oldVersion < 5) await _createDownloadTable(db);
           // Version 6: remember the torrent's folder/file name so half-done files stay out of the library.
-          if (oldVersion >= 5 && oldVersion < 6)
-            await db.execute(
-              "ALTER TABLE dl_torrents ADD COLUMN content_name TEXT NOT NULL DEFAULT ''",
-            );
-          if (oldVersion < 4)
-            await db.execute(
-              'ALTER TABLE items ADD COLUMN anime INTEGER NOT NULL DEFAULT 0',
-            );
+          if (oldVersion >= 5 && oldVersion < 6) {
+            await _addColumnIfMissing(db, 'dl_torrents', 'content_name', "TEXT NOT NULL DEFAULT ''");
+          }
+          if (oldVersion < 4) {
+            await _addColumnIfMissing(db, 'items', 'anime', 'INTEGER NOT NULL DEFAULT 0');
+          }
         }
       },
     );
+  }
+
+  // Adds a column unless the table already has it (reads the table's column list first).
+  Future<void> _addColumnIfMissing(Database db, String table, String column, String definition) async {
+    final cols = await db.rawQuery('PRAGMA table_info($table)');
+    if (cols.any((c) => c['name'] == column)) return;
+    await db.execute('ALTER TABLE $table ADD COLUMN $column $definition');
   }
 
   Future<void> _createTables(Database db) async {

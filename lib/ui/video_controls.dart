@@ -1,7 +1,8 @@
 // The controls drawn on top of the in-app video player (Windows).
 //
 //  - seek bar with a preview thumbnail and time while you hover it, and click or drag to seek
-//  - double-click the picture to pause / play, mouse wheel for volume
+//  - click the picture to pause / play, double-click for fullscreen, mouse wheel for volume
+//  - mini-player button (I): the video keeps playing in a small floating window inside the app
 //  - play/pause, previous/next file, volume, time (click to show time left), speed, audio and
 //    subtitle tracks, fullscreen
 //  - controls and mouse pointer hide after a few seconds without movement
@@ -10,6 +11,7 @@
 //          0 to 9 jump to that tenth of the video
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart';
@@ -18,7 +20,10 @@ import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
+import '../core/models.dart';
+import '../services/segment_service.dart';
 import '../services/settings_store.dart';
+import 'playlist_sheet.dart';
 
 /// Makes the small preview pictures for the seek bar. It uses a second, silent player that is
 /// moved to the hovered time and photographed. Any failure just means "no picture".
@@ -127,7 +132,13 @@ class VideoControls extends StatefulWidget {
     required this.title,
     required this.currentPath,
     required this.onBack,
+    required this.onMini,
     required this.playlistLength,
+    required this.items,
+    required this.labels,
+    required this.currentIndex,
+    required this.watchedAt,
+    required this.loadSegments,
   });
 
   final Player player;
@@ -136,7 +147,14 @@ class VideoControls extends StatefulWidget {
   final String Function() title; // the file name shown in the top bar
   final String Function() currentPath; // the file playing now (for thumbnails)
   final VoidCallback onBack;
+  final VoidCallback onMini; // shrink into the floating mini-player
   final int playlistLength;
+  final List<LibraryItem> items; // the playlist files (for the playlist popup)
+  final List<String> labels; // one name per playlist entry
+  final int Function() currentIndex; // the entry playing now
+  final bool Function(int) watchedAt; // is that entry already watched?
+  // Asks TheIntroDB about the entry at an index (second argument: file length in ms).
+  final Future<Segments?> Function(int index, int durationMs) loadSegments;
 
   @override
   State<VideoControls> createState() => _VideoControlsState();
@@ -151,9 +169,150 @@ class _VideoControlsState extends State<VideoControls> {
   Timer? _toastTimer;
   double _lastVolume = 100; // to come back to after un-muting
   late bool _remaining = widget.settings.timeRemaining;
+  bool _nextCard = false; // the "Play next" card is showing
+  StreamSubscription<Duration>? _posSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _posSub = _p.stream.position.listen(_checkNextCard);
+  }
+
+  // ---- Credits, intro and recap detection ----
+  // Two sources, read once per file:
+  //  1. Chapter markers inside the file (names like "Credits", "Outro", "Intro", "Recap").
+  //  2. TheIntroDB timestamps (community database), used where the file has no matching chapter.
+  Duration? _creditsAt; // where the credits start in the current file, or null when unknown
+  final List<(Duration, Duration, String)> _skips = []; // (from, to, label) for intro and recap
+  int _chaptersFor = -1; // the playlist entry the markers were read for
+  bool _skipShown = false; // the Skip button is showing
+  String _skipLabel = 'Skip intro';
+  Duration _skipTo = Duration.zero;
+
+  static final _creditsName = RegExp(r'credit|outro|ending|end roll|closing', caseSensitive: false);
+  static final _introName = RegExp(r'^\s*(intro|opening|op|title)\b', caseSensitive: false);
+  static final _recapName = RegExp(r'recap|previously', caseSensitive: false);
+
+  Future<void> _readMarkers(int forIndex, Duration total) async {
+    _chaptersFor = forIndex;
+    _creditsAt = null;
+    _skips.clear();
+    if (_skipShown && mounted) setState(() => _skipShown = false);
+
+    // 1. Chapters from the file itself.
+    try {
+      // mpv gives the chapter list as JSON text: [{"title": "...", "time": 12.5}, ...]
+      final raw = await (_p.platform as dynamic).getProperty('chapter-list') as String;
+      final list = (jsonDecode(raw) as List).cast<Map>();
+      for (var i = 0; i < list.length; i++) {
+        final title = '${list[i]['title'] ?? ''}';
+        final time = (list[i]['time'] as num?)?.toDouble();
+        if (time == null || _chaptersFor != forIndex) continue;
+        final at = Duration(milliseconds: (time * 1000).round());
+        // A credits chapter only counts in the second half (a "Previously on ..." is not the credits).
+        if (_creditsName.hasMatch(title) && at.inMilliseconds > total.inMilliseconds * 0.5) {
+          _creditsAt ??= at;
+        }
+        // Intro / recap chapters in the first half end where the next chapter starts.
+        final isIntro = _introName.hasMatch(title);
+        final isRecap = _recapName.hasMatch(title);
+        if ((isIntro || isRecap) && at.inMilliseconds < total.inMilliseconds * 0.5 && i + 1 < list.length) {
+          final next = (list[i + 1]['time'] as num?)?.toDouble();
+          if (next != null) {
+            _skips.add((at, Duration(milliseconds: (next * 1000).round()), isRecap ? 'Skip recap' : 'Skip intro'));
+          }
+        }
+      }
+    } catch (_) {
+      // no chapters, or this player cannot say: TheIntroDB is the other source
+    }
+
+    // 2. TheIntroDB (only fills in what the chapters did not give).
+    try {
+      final seg = await widget.loadSegments(forIndex, total.inMilliseconds);
+      if (seg == null || _chaptersFor != forIndex || !mounted) return;
+      if (_creditsAt == null) {
+        for (final c in seg.credits) {
+          final st = c.startMs ?? 0;
+          if (st > total.inMilliseconds * 0.5) {
+            _creditsAt = Duration(milliseconds: st);
+            break;
+          }
+        }
+      }
+      void addSkips(List<Seg> segs, String label) {
+        for (final x in segs) {
+          final end = x.endMs;
+          if (end == null) continue; // an open end cannot be skipped to
+          _skips.add((Duration(milliseconds: x.startMs ?? 0), Duration(milliseconds: end), label));
+        }
+      }
+
+      // Only add database stretches that do not overlap one already found in the chapters.
+      final have = List.of(_skips);
+      final before = _skips.length;
+      addSkips(seg.recap, 'Skip recap');
+      addSkips(seg.intro, 'Skip intro');
+      for (var i = _skips.length - 1; i >= before; i--) {
+        final n = _skips[i];
+        if (have.any((h) => h.$1 < n.$2 && n.$1 < h.$2)) _skips.removeAt(i);
+      }
+    } catch (_) {}
+  }
+
+  // Runs on every position update:
+  //  - "Skip intro / recap" button while inside such a stretch (first 3 s of the stretch onward, until it ends).
+  //  - "Play next" card for 20 s from the start of the credits, when there is a next file.
+  // With no chapter and no database entry there is no credits time, so no card shows.
+  void _checkNextCard(Duration pos) {
+    final total = _p.state.duration;
+    final index = widget.currentIndex();
+    final hasNext = index < widget.playlistLength - 1;
+    if (total > Duration.zero && _chaptersFor != index) _readMarkers(index, total);
+
+    // Skip button
+    var skipShown = false;
+    for (final k in _skips) {
+      if (pos >= k.$1 && pos < k.$2 - const Duration(seconds: 2)) {
+        skipShown = true;
+        _skipLabel = k.$3;
+        _skipTo = k.$2;
+        break;
+      }
+    }
+
+    // Play next card
+    var show = false;
+    final credits = _creditsAt;
+    if (hasNext && credits != null && total > Duration.zero && pos > const Duration(seconds: 30)) {
+      show = pos >= credits && pos < credits + const Duration(seconds: 20);
+    }
+    if ((show != _nextCard || skipShown != _skipShown) && mounted) {
+      setState(() {
+        _nextCard = show;
+        _skipShown = skipShown;
+      });
+    }
+  }
+
+  // Opens the playlist popup (thumbnails, same layout as the series sheet); tap one to jump to it.
+  Future<void> _showPlaylist() async {
+    final current = widget.currentIndex();
+    final picked = await showPlaylistSheet(
+      context,
+      items: widget.items,
+      current: current,
+      watchedAt: widget.watchedAt,
+    );
+    if (picked != null && picked != current) {
+      await _p.jump(picked);
+      _wake();
+    }
+  }
 
   @override
   void dispose() {
+    _posSub?.cancel();
     _hideTimer?.cancel();
     _toastTimer?.cancel();
     super.dispose();
@@ -251,6 +410,8 @@ class _VideoControlsState extends State<VideoControls> {
       if (event is KeyDownEvent) _toggleMute();
     } else if (key == LogicalKeyboardKey.keyF) {
       if (event is KeyDownEvent) _fullscreen();
+    } else if (key == LogicalKeyboardKey.keyI) {
+      if (event is KeyDownEvent) widget.onMini();
     } else if (key == LogicalKeyboardKey.keyN) {
       if (event is KeyDownEvent && widget.playlistLength > 1) _p.next();
     } else if (key == LogicalKeyboardKey.keyP) {
@@ -294,12 +455,12 @@ class _VideoControlsState extends State<VideoControls> {
           },
           child: Stack(
             children: [
-              // The picture: double-click pauses / plays, a single click just shows the controls.
+              // The picture: a single click plays / pauses, a double click toggles fullscreen.
               Positioned.fill(
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: _wake,
-                  onDoubleTap: _playPause,
+                  onTap: _playPause,
+                  onDoubleTap: _fullscreen,
                   child: const SizedBox.expand(),
                 ),
               ),
@@ -337,6 +498,64 @@ class _VideoControlsState extends State<VideoControls> {
                   ),
                 ),
               ),
+              // "Skip intro" / "Skip recap" button (bottom left, see _checkNextCard).
+              if (_skipShown)
+                Positioned(
+                  left: 20,
+                  bottom: 120,
+                  child: FilledButton.icon(
+                    icon: const Icon(Icons.fast_forward_rounded),
+                    label: Text(_skipLabel),
+                    onPressed: () {
+                      // Jump to the end of the stretch and hide the button.
+                      _p.seek(_skipTo);
+                      setState(() => _skipShown = false);
+                    },
+                  ),
+                ),
+              // "Play next" card (see _checkNextCard for when it shows).
+              if (_nextCard && widget.currentIndex() < widget.playlistLength - 1)
+                Positioned(
+                  right: 20,
+                  bottom: 120,
+                  child: Material(
+                    color: const Color(0xE61B1E26),
+                    borderRadius: BorderRadius.circular(12),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 260),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text('Up next', style: TextStyle(color: Colors.white60, fontSize: 12)),
+                                Text(
+                                  widget.labels[widget.currentIndex() + 1],
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: Colors.white, fontSize: 14),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          FilledButton.icon(
+                            icon: const Icon(Icons.skip_next_rounded),
+                            label: const Text('Play next'),
+                            onPressed: () {
+                              setState(() => _nextCard = false);
+                              _p.next();
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               // Short message ("+10 s", "Volume 70%").
               if (_toast != null)
                 Positioned(
@@ -497,6 +716,17 @@ class _VideoControlsState extends State<VideoControls> {
         ),
         _timeLabel(),
         const Spacer(),
+        if (widget.playlistLength > 1)
+          IconButton(
+            tooltip: 'View playlist',
+            icon: const Icon(Icons.queue_music_rounded, color: Colors.white),
+            onPressed: _showPlaylist,
+          ),
+        IconButton(
+          tooltip: 'Mini-player (I)',
+          icon: const Icon(Icons.picture_in_picture_alt_rounded, color: Colors.white),
+          onPressed: widget.onMini,
+        ),
         _speedMenu(),
         _tracksMenu(),
         IconButton(

@@ -11,6 +11,7 @@ import 'package:provider/provider.dart';
 import '../core/download_models.dart';
 import '../core/models.dart';
 import '../state/app_state.dart';
+import 'download_settings_screen.dart';
 import 'download_status.dart';
 import 'find_online_sheet.dart';
 import 'play_helper.dart';
@@ -199,17 +200,149 @@ class _DownloadingBody extends StatelessWidget {
   const _DownloadingBody({required this.wish});
   final WishlistEntry wish;
 
+  // A bordered card like the ones in the design.
+  Widget _card(Widget child) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Palette.surface,
+          border: Border.all(color: Palette.border),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: child,
+      );
+
+  Widget _info(IconData icon, String text, Color color) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Row(
+          children: [
+            Icon(icon, size: 20, color: color),
+            const SizedBox(width: 10),
+            Expanded(child: Text(text, style: TextStyle(fontSize: 13, color: color))),
+          ],
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
-    final r = context.watch<AppState>().downloadForWish(wish);
+    final app = context.watch<AppState>();
+    final r = app.downloadForWish(wish);
+    if (r == null) return const SizedBox.shrink();
+    final pct = (r.progress.clamp(0.0, 1.0) * 100).round();
+    final paused = isPausedDownload(r);
+    final eta = etaText(r);
+    final peers = '${r.peers} peers';
+    final btnStyle = OutlinedButton.styleFrom(
+      minimumSize: const Size.fromHeight(48),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      side: const BorderSide(color: Palette.border),
+      foregroundColor: Palette.text,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (r != null) DownloadProgress(r),
-        const SizedBox(height: 12),
-        const Text(
-          'Downloading now. When it finishes it moves into your library and leaves the wishlist.',
-          style: TextStyle(height: 1.5, color: Color(0xFFC9CDD6)),
+        // Progress ring, sizes, speeds and the Pause / Cancel buttons.
+        _card(
+          Column(
+            children: [
+              Row(
+                children: [
+                  SizedBox(
+                    width: 84,
+                    height: 84,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        SizedBox.expand(
+                          child: CircularProgressIndicator(
+                            value: r.status == DownloadStatus.fetchingInfo ? null : r.progress.clamp(0.0, 1.0),
+                            strokeWidth: 8,
+                            strokeCap: StrokeCap.round,
+                            color: Palette.teal,
+                            backgroundColor: Palette.border,
+                          ),
+                        ),
+                        Text('$pct%', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: DefaultTextStyle(
+                      style: const TextStyle(fontSize: 13, color: Color(0xFFC9CDD6), height: 1.5),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (r.totalBytes > 0)
+                            Text.rich(TextSpan(children: [
+                              TextSpan(
+                                text: formatBytes(r.doneBytes),
+                                style: const TextStyle(color: Palette.text, fontWeight: FontWeight.w700),
+                              ),
+                              TextSpan(text: ' of ${formatBytes(r.totalBytes)}'),
+                            ]))
+                          else
+                            Text(downloadStatusLine(r)),
+                          Text(paused ? 'Paused' : '${formatRate(r.downRate)} down · ${formatRate(r.upRate)} up'),
+                          Text([if (!paused && eta != null) eta, peers].join(' · ')),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: btnStyle,
+                      icon: Icon(paused ? Icons.play_arrow_rounded : Icons.pause_rounded, size: 20),
+                      label: Text(paused ? 'Resume' : 'Pause'),
+                      onPressed: () => togglePause(context, r),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton(
+                      style: btnStyle,
+                      onPressed: () => confirmCancelDownload(context, r),
+                      child: const Text('Cancel'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        // Network rule, save folder and a shortcut to the speed settings.
+        _card(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (app.settings.dlWifiOnly)
+                _info(Icons.wifi_rounded, 'Wi-Fi only is on. Pauses on mobile data.', Palette.teal)
+              else
+                _info(Icons.wifi_rounded, 'Downloads on Wi-Fi and mobile data.', const Color(0xFFC9CDD6)),
+              _info(Icons.folder_outlined, r.savePath, const Color(0xFFC9CDD6)),
+              InkWell(
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const DownloadSettingsScreen()),
+                ),
+                child: const SizedBox(
+                  height: 44,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Speed and data settings',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Palette.amber),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     );

@@ -29,11 +29,25 @@ android {
         versionName = flutter.versionName
     }
 
+    // The permanent release key. The GitHub release workflow passes it in through these environment variables
+    // (from the ANDROID_KEYSTORE_* secrets), so every release is signed by the same key and installs over the last.
+    // Without them (a local build) the debug key is used, so `flutter run --release` still works.
+    val releaseKeystore: String? = System.getenv("RELEASE_KEYSTORE")
+    if (releaseKeystore != null) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("RELEASE_KEY_ALIAS")
+                keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Release key when the environment provides one, otherwise the debug key.
+            signingConfig = if (releaseKeystore != null) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
             // Keeps the torrent library's classes when the release build shrinks the code.
             proguardFiles("proguard-rules.pro")
         }

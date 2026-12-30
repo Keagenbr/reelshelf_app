@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import '../core/models.dart';
 import '../services/player_launcher.dart';
 import '../state/app_state.dart';
+import 'playback_session.dart';
 import 'video_player_screen.dart';
 
 /// True when the in-app player can be used on this device (Windows, library loaded).
@@ -16,10 +17,13 @@ bool get _inAppAvailable => Platform.isWindows && inAppPlayerReady;
 
 /// Opens the in-app player for [items]. Returns false when it could not play them, so the caller
 /// can fall back to VLC. The player marks the files Watching / Watched itself.
-Future<bool> _playInApp(BuildContext context, List<LibraryItem> items) async {
+Future<bool> _playInApp(BuildContext context, List<LibraryItem> items, [int start = 0]) async {
   try {
+    // One session owns the player; it replaces any video that is still playing in the mini-player.
+    final session = PlaybackSession(context.read<AppState>(), items, start);
+    replaceSession(session);
     final ok = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(builder: (_) => VideoPlayerScreen(items: items)),
+      MaterialPageRoute(builder: (_) => VideoPlayerScreen(session: session)),
     );
     return ok ?? true; // closed with the system back gesture: it did play
   } catch (_) {
@@ -41,7 +45,9 @@ Future<void> playItem(BuildContext context, LibraryItem item) async {
     choice = picked;
   }
   if (choice == 'inapp') {
-    if (_inAppAvailable && await _playInApp(context, [item])) return;
+    // The in-app player gets the whole series / film collection as a playlist, starting at this file.
+    final queue = app.queueFor(item);
+    if (_inAppAvailable && await _playInApp(context, queue.items, queue.start)) return;
     if (_inAppAvailable) {
       messenger.showSnackBar(
         const SnackBar(content: Text('The in-app player could not play this file. Opening VLC.')),
@@ -78,7 +84,9 @@ Future<void> playContinue(BuildContext context, TitleGroup g) async {
     choice = picked;
   }
   if (choice == 'inapp') {
-    if (_inAppAvailable && await _playInApp(context, list)) return;
+    // Whole series in the playlist, starting at the next unwatched episode.
+    final queue = app.queueFromNext(g);
+    if (_inAppAvailable && await _playInApp(context, queue.items, queue.start)) return;
     if (_inAppAvailable) {
       messenger.showSnackBar(
         const SnackBar(content: Text('The in-app player could not play this file. Opening VLC.')),

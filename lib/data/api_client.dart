@@ -326,6 +326,15 @@ class FriendTitle {
   final String? posterPath; // TMDB poster path, never a local path
 }
 
+/// One episode of a series that lives on another device (view only: no file is available here).
+class RemoteEpisode {
+  const RemoteEpisode({required this.season, required this.episode, required this.key});
+
+  final int season;
+  final int episode;
+  final String key; // watched-status key, shared with the other device
+}
+
 /// A title that lives on another of your devices (view only here).
 class RemoteTitle {
   const RemoteTitle({
@@ -341,7 +350,34 @@ class RemoteTitle {
     this.added = 0,
     this.keys = const [],
     this.tmdbId,
+    this.episodes = const [],
+    this.extras = const [],
   });
+
+  /// The same title with its extras (featurette file names) attached.
+  RemoteTitle withExtras(List<String> names) => RemoteTitle(
+        title: title,
+        year: year,
+        isTv: isTv,
+        anime: anime,
+        count: count,
+        device: device,
+        poster: poster,
+        collId: collId,
+        collName: collName,
+        added: added,
+        keys: keys,
+        tmdbId: tmdbId,
+        episodes: episodes,
+        extras: names,
+      );
+
+  /// Episodes of a series, for the season dropdowns. Never includes extras.
+  final List<RemoteEpisode> episodes;
+
+  /// Names of the extras (featurettes, deleted scenes ...) that belong to this title. They are not episodes.
+  final List<String> extras;
+
   /// The watched-status keys of this title's files (one per film, one per episode). They are the
   /// same keys the other device saves statuses under, so the synced Watching/Watched state lines up.
   final List<String> keys;

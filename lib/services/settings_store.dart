@@ -57,6 +57,14 @@ class SettingsStore {
   set playerVolume(double v) => _p.setDouble('playerVolume', v);
 
   // In the video player: show the time left instead of the total length.
+  // Skip intro / Play next at the credits: timestamps from TheIntroDB (a community database).
+  bool get introDbEnabled => _p.getBool('introDbEnabled') ?? true;
+  set introDbEnabled(bool v) => _p.setBool('introDbEnabled', v);
+
+  // Optional TheIntroDB API key. Reading works without one; a key raises the request limits.
+  String get introDbKey => _p.getString('introDbKey') ?? '';
+  set introDbKey(String v) => _p.setString('introDbKey', v.trim());
+
   bool get timeRemaining => _p.getBool('timeRemaining') ?? false;
   set timeRemaining(bool v) => _p.setBool('timeRemaining', v);
 

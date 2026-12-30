@@ -27,6 +27,7 @@ import '../services/android_access.dart';
 import '../services/metadata_service.dart';
 import '../services/poster_service.dart';
 import '../services/scanner.dart';
+import '../services/segment_service.dart';
 import '../services/update_service.dart';
 import '../services/settings_store.dart';
 import 'download_manager.dart';
@@ -1177,11 +1178,22 @@ class AppState extends ChangeNotifier {
       final devices = await api.deviceLibraries();
       final mine = {for (final i in items) _rawKeyOf(i)};
       final seen = <String, RemoteTitle>{};
+      // Extras (featurettes ...) by the key of the title they belong to. They never become tiles.
+      final extrasOf = <String, List<String>>{};
       for (final d in devices) {
         if (d['deviceId'] == settings.deviceId)
           continue; // this device's own upload
         for (final e in (d['items'] as List)) {
           final m = e as Map;
+          // An extra: the other device says which title it belongs to. Keep its name for that title's
+          // Extras dropdown and skip it here, so it does not appear as a tile of its own.
+          final host = m['extraOf'];
+          if (host is String && host.isNotEmpty) {
+            final name = _remoteExtraName(m);
+            final list = extrasOf.putIfAbsent(host, () => []);
+            if (name.isNotEmpty && !list.contains(name)) list.add(name); // no duplicates
+            continue;
+          }
           final isTv = m['season'] != null;
           final title = (m['title'] as String?) ?? '';
           final year = m['year'] as int?;
@@ -1189,6 +1201,10 @@ class AppState extends ChangeNotifier {
               ? 'tv:${normalizeTitle(title)}'
               : 'movie:${normalizeTitle(title)}:${year ?? ''}';
           if (mine.contains(key)) continue;
+          final wk = m['watchKey'] is String ? m['watchKey'] as String : null;
+          final episode = isTv && wk != null && m['episode'] is int
+              ? RemoteEpisode(season: m['season'] as int, episode: m['episode'] as int, key: wk)
+              : null;
           final cur = seen[key];
           if (cur == null) {
             seen[key] = RemoteTitle(
@@ -1203,10 +1219,12 @@ class AppState extends ChangeNotifier {
               collId: m['collId'] as int?,
               collName: m['collName'] as String?,
               added: seen.length,
-              keys: [if (m['watchKey'] is String) m['watchKey'] as String],
+              keys: [if (wk != null) wk],
               tmdbId: m['tmdbId'] as int?,
+              episodes: [if (episode != null) episode],
             );
           } else if (isTv) {
+            if (wk != null && cur.keys.contains(wk)) continue; // the same episode listed twice counts once
             seen[key] = RemoteTitle(
               title: cur.title,
               isTv: true,
@@ -1215,11 +1233,17 @@ class AppState extends ChangeNotifier {
               device: cur.device,
               poster: cur.poster ?? m['poster'] as String?,
               added: cur.added,
-              keys: [...cur.keys, if (m['watchKey'] is String) m['watchKey'] as String],
+              keys: [...cur.keys, if (wk != null) wk],
               tmdbId: cur.tmdbId ?? m['tmdbId'] as int?,
+              episodes: [...cur.episodes, if (episode != null) episode],
             );
           }
         }
+      }
+      // Attach the extras now that every title is known (extras may be listed before their title).
+      for (final entry in extrasOf.entries) {
+        final t = seen[entry.key];
+        if (t != null) seen[entry.key] = t.withExtras(entry.value..sort());
       }
       remoteTitles = seen.values.toList()
         ..sort(
@@ -1230,6 +1254,15 @@ class AppState extends ChangeNotifier {
       debugPrint('Other devices library skipped: $e');
     }
   }
+
+  // The file name of a remote extra without its extension, for the Extras dropdown.
+  String _remoteExtraName(Map m) {
+    final file = (m['file'] as String?) ?? (m['title'] as String?) ?? '';
+    return file.replaceFirst(RegExp(r'\.[^.]+$'), '').trim();
+  }
+
+  /// Whether a remote episode is marked watched (synced status).
+  bool remoteWatched(String key) => (_watched[key]?.status ?? 0) == 1;
 
   // ---- Status of titles that live on other devices ----
 
@@ -1305,6 +1338,43 @@ class AppState extends ChangeNotifier {
   List<LibraryItem> playlistFrom(TitleGroup g) {
     final n = g.items.indexWhere((x) => !x.watched);
     return n < 0 ? [] : g.items.sublist(n);
+  }
+
+  /// The playlist for playing [item]: every episode of its series (or every owned film of its collection)
+  /// in order, and where [item] sits in it. A film without a collection plays alone.
+  ({List<LibraryItem> items, int start}) queueFor(LibraryItem item) {
+    TitleGroup? g;
+    for (final x in groups) {
+      if (x.items.any((i) => i.path == item.path)) {
+        g = x;
+        break;
+      }
+    }
+    if (g == null) return (items: [item], start: 0);
+    if (g.kind == MediaKind.episode) {
+      final n = g.items.indexWhere((i) => i.path == item.path);
+      return (items: List.of(g.items), start: n < 0 ? 0 : n);
+    }
+    // A film: its collection (series of films), the films this device has, oldest first.
+    final col = collectionOfGroup(g);
+    if (col == null) return (items: [item], start: 0);
+    final mates = [
+      for (final h in groups)
+        if (h.kind == MediaKind.movie && collectionOfGroup(h)?.id == col.id) h,
+    ]..sort((a, b) {
+        final y = (a.year ?? 9999).compareTo(b.year ?? 9999);
+        return y != 0 ? y : a.title.compareTo(b.title);
+      });
+    final list = [for (final h in mates) h.items.first];
+    final n = list.indexWhere((i) => i.path == item.path);
+    if (list.length < 2 || n < 0) return (items: [item], start: 0);
+    return (items: list, start: n);
+  }
+
+  /// The whole series as a playlist, starting at the next unwatched episode (or the first one).
+  ({List<LibraryItem> items, int start}) queueFromNext(TitleGroup g) {
+    final n = g.items.indexWhere((x) => !x.watched);
+    return (items: List.of(g.items), start: n < 0 ? 0 : n);
   }
 
   /// An episode that was played but not (known to be) finished is kept as "Watching".
@@ -1443,9 +1513,21 @@ class AppState extends ChangeNotifier {
           if (c != null) colOf[id] = c;
         }
       }
+      // Extras: file path -> key of the title they belong to, so other devices can list them under that title
+      // instead of showing each one as its own tile. (The key has the same form the receivers build.)
+      final extraHost = <String, String>{};
+      for (final g in groups) {
+        if (g.extras.isEmpty) continue;
+        final first = watchKey(g.items.first);
+        final hostKey = g.kind == MediaKind.episode ? first.split(':').take(2).join(':') : first;
+        for (final e in g.extras) {
+          extraHost[e.path] = hostKey;
+        }
+      }
       final rows = <Map<String, Object?>>[
         for (final i in items.take(5000))
           {
+            'extraOf': extraHost[i.path], // null for normal files
             'tmdbId': i.tmdbId,
             'poster': i.tmdbId == null ? null : posterOf[i.tmdbId],
             'collId': i.tmdbId == null ? null : colOf[i.tmdbId]?.id,
@@ -1589,6 +1671,62 @@ class AppState extends ChangeNotifier {
 
   // ---- Episode names and thumbnails ----
 
+  /// Intro / recap / credits timestamps for one file from TheIntroDB, or null when unknown.
+  /// Answers are cached (30 days when found, the usual short "nothing" window when not), so a title is
+  /// asked about once, and the lookup is skipped in offline mode or when switched off in Settings.
+  final Map<String, Segments?> _segMemo = {};
+  Future<Segments?> segmentsFor(LibraryItem item, {int? durationMs}) async {
+    if (!settings.introDbEnabled) return null;
+    final id = item.tmdbId;
+    if (id == null) return null;
+    final tv = item.kind == MediaKind.episode;
+    if (tv && (item.season == null || item.episode == null)) return null;
+    final key = 'idb:${tv ? 'tv' : 'film'}:$id:${item.season ?? 0}:${item.episode ?? 0}';
+    if (_segMemo.containsKey(key)) return _segMemo[key];
+    try {
+      final cached = await db.cacheGet(key);
+      if (cached != null) {
+        final d = jsonDecode(cached) as Map<String, dynamic>;
+        // Positive answers older than 30 days are asked again; "nothing" is handled by cacheGet itself.
+        final seg = Segments.fromJson(d);
+        return _segMemo[key] = seg;
+      }
+    } catch (_) {}
+    if (settings.offlineMode) return null;
+    final seg = await SegmentService.fetch(
+      tmdbId: id,
+      tv: tv,
+      season: item.season,
+      episode: item.episode,
+      durationMs: durationMs,
+      apiKey: settings.introDbKey,
+    );
+    if (seg == null) return null; // could not ask: try again next time
+    // Store "nothing known" as {} so cacheGet's short negative window applies.
+    await db.cachePut(key, seg.isEmpty ? '{}' : jsonEncode(seg.toJson()));
+    return _segMemo[key] = seg;
+  }
+
+  /// Every season number TMDB lists for a series (cached; empty when it cannot be asked).
+  Future<List<int>> seasonsOf(int tmdbId) async {
+    final key = 'tvseasons:$tmdbId';
+    try {
+      final cached = await db.cacheGet(key);
+      if (cached != null) {
+        final d = jsonDecode(cached);
+        if (d is List) return [for (final n in d) (n as num).toInt()];
+      }
+    } catch (_) {}
+    if (!_canUseTmdb) return const [];
+    try {
+      final list = await tmdb.seasonNumbers(settings.tmdbKey, tmdbId);
+      if (list.isNotEmpty) await db.cachePut(key, jsonEncode(list));
+      return list;
+    } catch (_) {
+      return const [];
+    }
+  }
+
   /// Episodes of one season with TMDB names and thumbnails. Cached, so it also works offline once seen.
   Future<List<TmdbEpisode>> episodesOf(int tmdbId, int season) async {
     final key = 'eps:$tmdbId:$season';
@@ -1685,6 +1823,18 @@ class AppState extends ChangeNotifier {
     if (item.id != null) await db.deleteItem(item.id!);
     await _reload();
     _scheduleSync(); // updates the list shown in the web app
+  }
+
+  /// Take every file of a title out of the library. The files stay on disk and scans skip them from now on.
+  Future<void> removeTitleFromLibrary(TitleGroup g) async {
+    final paths = <String>{...settings.hiddenPaths};
+    for (final i in [...g.items, ...g.extras]) {
+      paths.add(i.path);
+      if (i.id != null) await db.deleteItem(i.id!);
+    }
+    settings.hiddenPaths = paths.toList();
+    await _reload();
+    _scheduleSync();
   }
 
   /// Number of files removed from the library by the user.

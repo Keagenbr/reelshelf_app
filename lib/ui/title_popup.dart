@@ -12,6 +12,7 @@ import '../data/api_client.dart';
 import '../state/app_state.dart';
 import 'details_screen.dart';
 import 'play_helper.dart';
+import 'season_dropdowns.dart';
 import 'remote_tiles.dart';
 import 'status_pill.dart';
 import 'theme.dart';
@@ -154,6 +155,46 @@ class _TitlePopupState extends State<_TitlePopup> {
               const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: LinearProgressIndicator())
             else if (_error != null)
               Text(_error!, style: const TextStyle(color: Palette.muted)),
+            const SizedBox(height: 8),
+            // Seasons and extras. Series: one dropdown per season (the one with the earliest unwatched episode
+            // starts open). Extras: a separate dropdown, closed. Titles on another device are view only,
+            // so their rows have no play button.
+            if (isTv)
+              SeasonDropdowns(
+                groupKey: g?.key ?? 'remote:${r!.title}',
+                episodes: [
+                  if (g != null)
+                    for (final i in g.items)
+                      EpisodeEntry(
+                        season: i.season ?? 0,
+                        episode: i.episode ?? 0,
+                        label: i.episode == null ? i.fileName : 'Episode ${i.episode}',
+                        watched: i.watched,
+                        onPlay: () => _play(i),
+                      )
+                  else
+                    for (final e in r!.episodes)
+                      EpisodeEntry(
+                        season: e.season,
+                        episode: e.episode,
+                        label: 'Episode ${e.episode}',
+                        watched: app.remoteWatched(e.key),
+                      ),
+                ],
+              ),
+            ExtrasDropdown(
+              groupKey: g?.key ?? 'remote:${r!.title}',
+              extras: [
+                if (g != null)
+                  for (final e in g.extras)
+                    ExtraEntry(
+                      name: e.fileName.replaceFirst(RegExp(r'\.[^.]+$'), ''),
+                      onPlay: () => _play(e),
+                    )
+                else
+                  for (final n in r!.extras) ExtraEntry(name: n),
+              ],
+            ),
             const SizedBox(height: 16),
             // Play now: the next unwatched file (an episode for a series), straight from the popup.
             if (g != null) ...[
@@ -205,6 +246,13 @@ class _TitlePopupState extends State<_TitlePopup> {
         ),
       ),
     );
+  }
+
+  // Closes the popup, then plays from the app's root context (the popup's own context is gone by then).
+  void _play(LibraryItem item) {
+    final rootContext = Navigator.of(context, rootNavigator: true).context;
+    Navigator.of(context).pop();
+    playItem(rootContext, item);
   }
 
   Widget _fallback(String title) => Container(
