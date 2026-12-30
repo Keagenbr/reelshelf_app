@@ -15,6 +15,7 @@ import 'state/app_state.dart';
 import 'state/auth_state.dart';
 import 'ui/auth_screen.dart';
 import 'ui/home_shell.dart';
+import 'ui/mini_player.dart';
 import 'ui/theme.dart';
 import 'ui/video_player_screen.dart';
 
@@ -84,6 +85,8 @@ class ReelshelfApp extends StatelessWidget {
       title: 'Reelshelf',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
+      navigatorKey: rootNavigatorKey, // lets the mini-player open the full player
+      builder: withMiniPlayer, // draws the floating mini-player above every screen
       home: const AuthGate(),
     );
   }

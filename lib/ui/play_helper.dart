@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import '../core/models.dart';
 import '../services/player_launcher.dart';
 import '../state/app_state.dart';
+import 'playback_session.dart';
 import 'video_player_screen.dart';
 
 /// True when the in-app player can be used on this device (Windows, library loaded).
@@ -18,8 +19,11 @@ bool get _inAppAvailable => Platform.isWindows && inAppPlayerReady;
 /// can fall back to VLC. The player marks the files Watching / Watched itself.
 Future<bool> _playInApp(BuildContext context, List<LibraryItem> items, [int start = 0]) async {
   try {
+    // One session owns the player; it replaces any video that is still playing in the mini-player.
+    final session = PlaybackSession(context.read<AppState>(), items, start);
+    replaceSession(session);
     final ok = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(builder: (_) => VideoPlayerScreen(items: items, startIndex: start)),
+      MaterialPageRoute(builder: (_) => VideoPlayerScreen(session: session)),
     );
     return ok ?? true; // closed with the system back gesture: it did play
   } catch (_) {

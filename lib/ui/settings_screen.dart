@@ -27,6 +27,7 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   final _keyController = TextEditingController();
+  final _introKeyController = TextEditingController(); // optional TheIntroDB key
   bool _vlcFound = true;
 
   @override
@@ -35,6 +36,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     // Fill the API key box from saved settings, and check whether VLC exists.
     final app = context.read<AppState>();
     _keyController.text = app.settings.tmdbKey;
+    _introKeyController.text = app.settings.introDbKey;
     PlayerLauncher.vlcDetected().then((v) {
       if (mounted) setState(() => _vlcFound = v);
     });
@@ -43,6 +45,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void dispose() {
     _keyController.dispose();
+    _introKeyController.dispose();
     super.dispose();
   }
 
@@ -219,6 +222,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   // Save every change so nothing is lost when the user leaves the screen.
                   onChanged: (v) => s.tmdbKey = v,
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        _section('SKIP INTRO AND CREDITS'),
+        Card(
+          child: Column(
+            children: [
+              // Timestamps come from TheIntroDB, a community database. Reading needs no account.
+              SwitchListTile(
+                title: const Text('Use TheIntroDB'),
+                subtitle: const Text('Adds "Skip intro" and times the "Play next" card to the credits'),
+                value: s.introDbEnabled,
+                onChanged: (v) => app.updateSettings((x) => x.introDbEnabled = v),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                child: TextField(
+                  controller: _introKeyController,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'TheIntroDB API key (optional)',
+                    helperText: 'Not needed. A key from theintrodb.org allows more requests.',
+                    border: OutlineInputBorder(),
+                  ),
+                  // Saved on every change, like the TMDB key.
+                  onChanged: (v) => s.introDbKey = v,
                 ),
               ),
             ],

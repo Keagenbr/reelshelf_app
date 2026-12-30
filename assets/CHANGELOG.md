@@ -4,8 +4,12 @@
 
 ## 4.1.2 - 2026-12-30
 - Video player (Windows): a single click plays or pauses, a double click toggles fullscreen.
-- Video player: a "Play next" card shows for 5 seconds when 10 minutes are left and for 20 seconds when 5 minutes are left.
+- Video player: a "Play next" card shows for 20 seconds as the credits begin.
 - Video player: "View playlist" lists every episode of the series, or every film of the collection, and jumps to the one you pick. Playing any episode now queues the whole series.
+- Video player: a mini-player button (or the I key) shrinks the video into a small floating window that you can drag around while you browse the library. Expand returns to full screen.
+- The playlist popup now shows thumbnails (episode pictures or posters) in the same layout as the series sheet, grouped by season, and opens at the item playing now.
+- "Play next" now finds the credits by itself when the file has a Credits/Outro/Ending chapter, and shows the card as they begin. The fixed 10 and 5 minute timers are gone.
+- New "Skip intro" (and "Skip recap") button, using chapters in the file or TheIntroDB, a community timestamp database. The credits time for "Play next" also comes from TheIntroDB. Settings has a switch and an optional API key (not needed for reading).
 
 ## 4.1.1 - 2026-12-30
 - Extras (featurettes, deleted scenes ...) are listed under their title on every device, in an "Extras" dropdown, and no longer show up as separate tiles on Android or the web.

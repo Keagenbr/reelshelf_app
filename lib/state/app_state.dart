@@ -27,6 +27,7 @@ import '../services/android_access.dart';
 import '../services/metadata_service.dart';
 import '../services/poster_service.dart';
 import '../services/scanner.dart';
+import '../services/segment_service.dart';
 import '../services/update_service.dart';
 import '../services/settings_store.dart';
 import 'download_manager.dart';
@@ -1669,6 +1670,42 @@ class AppState extends ChangeNotifier {
   void _publishedLibrarySigReset() => settings.librarySig = '';
 
   // ---- Episode names and thumbnails ----
+
+  /// Intro / recap / credits timestamps for one file from TheIntroDB, or null when unknown.
+  /// Answers are cached (30 days when found, the usual short "nothing" window when not), so a title is
+  /// asked about once, and the lookup is skipped in offline mode or when switched off in Settings.
+  final Map<String, Segments?> _segMemo = {};
+  Future<Segments?> segmentsFor(LibraryItem item, {int? durationMs}) async {
+    if (!settings.introDbEnabled) return null;
+    final id = item.tmdbId;
+    if (id == null) return null;
+    final tv = item.kind == MediaKind.episode;
+    if (tv && (item.season == null || item.episode == null)) return null;
+    final key = 'idb:${tv ? 'tv' : 'film'}:$id:${item.season ?? 0}:${item.episode ?? 0}';
+    if (_segMemo.containsKey(key)) return _segMemo[key];
+    try {
+      final cached = await db.cacheGet(key);
+      if (cached != null) {
+        final d = jsonDecode(cached) as Map<String, dynamic>;
+        // Positive answers older than 30 days are asked again; "nothing" is handled by cacheGet itself.
+        final seg = Segments.fromJson(d);
+        return _segMemo[key] = seg;
+      }
+    } catch (_) {}
+    if (settings.offlineMode) return null;
+    final seg = await SegmentService.fetch(
+      tmdbId: id,
+      tv: tv,
+      season: item.season,
+      episode: item.episode,
+      durationMs: durationMs,
+      apiKey: settings.introDbKey,
+    );
+    if (seg == null) return null; // could not ask: try again next time
+    // Store "nothing known" as {} so cacheGet's short negative window applies.
+    await db.cachePut(key, seg.isEmpty ? '{}' : jsonEncode(seg.toJson()));
+    return _segMemo[key] = seg;
+  }
 
   /// Episodes of one season with TMDB names and thumbnails. Cached, so it also works offline once seen.
   Future<List<TmdbEpisode>> episodesOf(int tmdbId, int season) async {
