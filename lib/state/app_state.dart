@@ -1707,26 +1707,6 @@ class AppState extends ChangeNotifier {
     return _segMemo[key] = seg;
   }
 
-  /// Every season number TMDB lists for a series (cached; empty when it cannot be asked).
-  Future<List<int>> seasonsOf(int tmdbId) async {
-    final key = 'tvseasons:$tmdbId';
-    try {
-      final cached = await db.cacheGet(key);
-      if (cached != null) {
-        final d = jsonDecode(cached);
-        if (d is List) return [for (final n in d) (n as num).toInt()];
-      }
-    } catch (_) {}
-    if (!_canUseTmdb) return const [];
-    try {
-      final list = await tmdb.seasonNumbers(settings.tmdbKey, tmdbId);
-      if (list.isNotEmpty) await db.cachePut(key, jsonEncode(list));
-      return list;
-    } catch (_) {
-      return const [];
-    }
-  }
-
   /// Episodes of one season with TMDB names and thumbnails. Cached, so it also works offline once seen.
   Future<List<TmdbEpisode>> episodesOf(int tmdbId, int season) async {
     final key = 'eps:$tmdbId:$season';

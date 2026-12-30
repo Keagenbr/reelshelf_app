@@ -770,9 +770,6 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
                 children: [bodyFor(eps)],
               );
             }),
-          // Seasons the series has but the library does not: offer them as a wishlist entry or a download.
-          for (final n in _allSeasons.where((n) => !seasons.contains(n)))
-            _missingSeason(app, n),
         ],
       ),
     );
