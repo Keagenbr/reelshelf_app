@@ -25,10 +25,13 @@ bool inAppPlayerReady = false;
 const _watchedFraction = 0.9;
 
 class VideoPlayerScreen extends StatefulWidget {
-  const VideoPlayerScreen({super.key, required this.items});
+  const VideoPlayerScreen({super.key, required this.items, this.startIndex = 0});
 
   /// The files to play, in order. The first one starts straight away.
   final List<LibraryItem> items;
+
+  /// Which file of [items] starts playing (earlier ones stay in the playlist).
+  final int startIndex;
 
   @override
   State<VideoPlayerScreen> createState() => _VideoPlayerScreenState();
@@ -42,7 +45,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   late final AppState _app;
   final _subs = <StreamSubscription<dynamic>>[];
 
-  int _index = 0; // which file of the playlist is playing
+  late int _index = widget.startIndex.clamp(0, widget.items.length - 1); // which file of the playlist is playing
   bool _started = false; // playback has really begun at least once
   bool _closed = false; // the screen has already been popped
   Duration _position = Duration.zero;
@@ -113,10 +116,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   Future<void> _open() async {
     try {
       await _player.open(
-        Playlist([for (final i in widget.items) Media(i.path)]),
+        Playlist([for (final i in widget.items) Media(i.path)], index: _index),
       );
-      // Continue where the first file was stopped last time (if it was at least 30 s in).
-      final saved = _app.settings.resumeMs(widget.items.first.path);
+      // Continue where the starting file was stopped last time (if it was at least 30 s in).
+      final saved = _app.settings.resumeMs(widget.items[_index].path);
       if (saved >= 30000) {
         final total = await _player.stream.duration
             .firstWhere((d) => d > Duration.zero)
@@ -170,6 +173,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
         : item.title;
   }
 
+  /// Name of one playlist entry, for the playlist list and the "Play next" card.
+  String _labelOf(int i) {
+    final item = widget.items[i];
+    if (item.kind == MediaKind.episode) return '${item.title}  S${item.season} E${item.episode}';
+    return item.year == null ? item.title : '${item.title} (${item.year})';
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -185,6 +195,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
           currentPath: () => widget.items[_index.clamp(0, widget.items.length - 1)].path,
           onBack: () => _close(true),
           playlistLength: widget.items.length,
+          labels: [for (var i = 0; i < widget.items.length; i++) _labelOf(i)],
+          currentIndex: () => _index,
+          watchedAt: (i) => widget.items[i].watched || _watched.contains(i),
         ),
       ),
     );

@@ -2,6 +2,11 @@
 # One section per version, newest first: "## <version> - <date>" then "- " lines.
 # The app shows the newest section once after each update, and the release notes on GitHub use it too.
 
+## 4.1.2 - 2026-12-30
+- Video player (Windows): a single click plays or pauses, a double click toggles fullscreen.
+- Video player: a "Play next" card shows for 5 seconds when 10 minutes are left and for 20 seconds when 5 minutes are left.
+- Video player: "View playlist" lists every episode of the series, or every film of the collection, and jumps to the one you pick. Playing any episode now queues the whole series.
+
 ## 4.1.1 - 2026-12-30
 - Extras (featurettes, deleted scenes ...) are listed under their title on every device, in an "Extras" dropdown, and no longer show up as separate tiles on Android or the web.
 - Series now show one dropdown per season. The season with your earliest unwatched episode opens first, and that episode is highlighted.

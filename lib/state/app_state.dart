@@ -1339,6 +1339,43 @@ class AppState extends ChangeNotifier {
     return n < 0 ? [] : g.items.sublist(n);
   }
 
+  /// The playlist for playing [item]: every episode of its series (or every owned film of its collection)
+  /// in order, and where [item] sits in it. A film without a collection plays alone.
+  ({List<LibraryItem> items, int start}) queueFor(LibraryItem item) {
+    TitleGroup? g;
+    for (final x in groups) {
+      if (x.items.any((i) => i.path == item.path)) {
+        g = x;
+        break;
+      }
+    }
+    if (g == null) return (items: [item], start: 0);
+    if (g.kind == MediaKind.episode) {
+      final n = g.items.indexWhere((i) => i.path == item.path);
+      return (items: List.of(g.items), start: n < 0 ? 0 : n);
+    }
+    // A film: its collection (series of films), the films this device has, oldest first.
+    final col = collectionOfGroup(g);
+    if (col == null) return (items: [item], start: 0);
+    final mates = [
+      for (final h in groups)
+        if (h.kind == MediaKind.movie && collectionOfGroup(h)?.id == col.id) h,
+    ]..sort((a, b) {
+        final y = (a.year ?? 9999).compareTo(b.year ?? 9999);
+        return y != 0 ? y : a.title.compareTo(b.title);
+      });
+    final list = [for (final h in mates) h.items.first];
+    final n = list.indexWhere((i) => i.path == item.path);
+    if (list.length < 2 || n < 0) return (items: [item], start: 0);
+    return (items: list, start: n);
+  }
+
+  /// The whole series as a playlist, starting at the next unwatched episode (or the first one).
+  ({List<LibraryItem> items, int start}) queueFromNext(TitleGroup g) {
+    final n = g.items.indexWhere((x) => !x.watched);
+    return (items: List.of(g.items), start: n < 0 ? 0 : n);
+  }
+
   /// An episode that was played but not (known to be) finished is kept as "Watching".
   Future<void> markStarted(LibraryItem item) => item.watched ? Future.value() : _setStatusMany([item], 3);
 

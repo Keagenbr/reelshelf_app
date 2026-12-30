@@ -128,6 +128,9 @@ class VideoControls extends StatefulWidget {
     required this.currentPath,
     required this.onBack,
     required this.playlistLength,
+    required this.labels,
+    required this.currentIndex,
+    required this.watchedAt,
   });
 
   final Player player;
@@ -137,6 +140,9 @@ class VideoControls extends StatefulWidget {
   final String Function() currentPath; // the file playing now (for thumbnails)
   final VoidCallback onBack;
   final int playlistLength;
+  final List<String> labels; // one name per playlist entry
+  final int Function() currentIndex; // the entry playing now
+  final bool Function(int) watchedAt; // is that entry already watched?
 
   @override
   State<VideoControls> createState() => _VideoControlsState();
@@ -151,9 +157,74 @@ class _VideoControlsState extends State<VideoControls> {
   Timer? _toastTimer;
   double _lastVolume = 100; // to come back to after un-muting
   late bool _remaining = widget.settings.timeRemaining;
+  bool _nextCard = false; // the "Play next" card is showing
+  StreamSubscription<Duration>? _posSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _posSub = _p.stream.position.listen(_checkNextCard);
+  }
+
+  // "Play next" card: shown for 5 seconds when 10 minutes are left, and again for 20 seconds when 5 minutes
+  // are left. Only when there is a next file in the playlist (and not in the first 30 seconds, so a very
+  // short video does not show it straight away).
+  void _checkNextCard(Duration pos) {
+    final total = _p.state.duration;
+    final hasNext = widget.currentIndex() < widget.playlistLength - 1;
+    var show = false;
+    if (hasNext && total > Duration.zero && pos > const Duration(seconds: 30)) {
+      final left = total - pos;
+      bool inWindow(Duration from, Duration length) => left <= from && left > from - length;
+      show = inWindow(const Duration(minutes: 10), const Duration(seconds: 5)) ||
+          inWindow(const Duration(minutes: 5), const Duration(seconds: 20));
+    }
+    if (show != _nextCard && mounted) setState(() => _nextCard = show);
+  }
+
+  // Opens the list of every file in the playlist; tap one to jump to it.
+  Future<void> _showPlaylist() async {
+    final current = widget.currentIndex();
+    final picked = await showDialog<int>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        backgroundColor: const Color(0xFF1B1E26),
+        title: const Text('Playlist', style: TextStyle(color: Colors.white)),
+        children: [
+          SizedBox(
+            width: 420,
+            height: 360,
+            child: ListView.builder(
+              itemCount: widget.labels.length,
+              itemBuilder: (_, i) => ListTile(
+                dense: true,
+                selected: i == current,
+                selectedColor: Theme.of(ctx).colorScheme.primary,
+                textColor: Colors.white,
+                leading: Icon(
+                  i == current
+                      ? Icons.play_arrow_rounded
+                      : (widget.watchedAt(i) ? Icons.check_circle_outline : Icons.circle_outlined),
+                  size: 20,
+                  color: i == current ? null : Colors.white70,
+                ),
+                title: Text(widget.labels[i], maxLines: 2, overflow: TextOverflow.ellipsis),
+                onTap: () => Navigator.pop(ctx, i),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (picked != null && picked != current) {
+      await _p.jump(picked);
+      _wake();
+    }
+  }
 
   @override
   void dispose() {
+    _posSub?.cancel();
     _hideTimer?.cancel();
     _toastTimer?.cancel();
     super.dispose();
@@ -294,12 +365,12 @@ class _VideoControlsState extends State<VideoControls> {
           },
           child: Stack(
             children: [
-              // The picture: double-click pauses / plays, a single click just shows the controls.
+              // The picture: a single click plays / pauses, a double click toggles fullscreen.
               Positioned.fill(
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: _wake,
-                  onDoubleTap: _playPause,
+                  onTap: _playPause,
+                  onDoubleTap: _fullscreen,
                   child: const SizedBox.expand(),
                 ),
               ),
@@ -337,6 +408,49 @@ class _VideoControlsState extends State<VideoControls> {
                   ),
                 ),
               ),
+              // "Play next" card (see _checkNextCard for when it shows).
+              if (_nextCard && widget.currentIndex() < widget.playlistLength - 1)
+                Positioned(
+                  right: 20,
+                  bottom: 120,
+                  child: Material(
+                    color: const Color(0xE61B1E26),
+                    borderRadius: BorderRadius.circular(12),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 260),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text('Up next', style: TextStyle(color: Colors.white60, fontSize: 12)),
+                                Text(
+                                  widget.labels[widget.currentIndex() + 1],
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: Colors.white, fontSize: 14),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          FilledButton.icon(
+                            icon: const Icon(Icons.skip_next_rounded),
+                            label: const Text('Play next'),
+                            onPressed: () {
+                              setState(() => _nextCard = false);
+                              _p.next();
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               // Short message ("+10 s", "Volume 70%").
               if (_toast != null)
                 Positioned(
@@ -497,6 +611,12 @@ class _VideoControlsState extends State<VideoControls> {
         ),
         _timeLabel(),
         const Spacer(),
+        if (widget.playlistLength > 1)
+          IconButton(
+            tooltip: 'View playlist',
+            icon: const Icon(Icons.queue_music_rounded, color: Colors.white),
+            onPressed: _showPlaylist,
+          ),
         _speedMenu(),
         _tracksMenu(),
         IconButton(
