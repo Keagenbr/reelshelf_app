@@ -1805,6 +1805,18 @@ class AppState extends ChangeNotifier {
     _scheduleSync(); // updates the list shown in the web app
   }
 
+  /// Take every file of a title out of the library. The files stay on disk and scans skip them from now on.
+  Future<void> removeTitleFromLibrary(TitleGroup g) async {
+    final paths = <String>{...settings.hiddenPaths};
+    for (final i in [...g.items, ...g.extras]) {
+      paths.add(i.path);
+      if (i.id != null) await db.deleteItem(i.id!);
+    }
+    settings.hiddenPaths = paths.toList();
+    await _reload();
+    _scheduleSync();
+  }
+
   /// Number of files removed from the library by the user.
   int get hiddenCount => settings.hiddenPaths.length;
 

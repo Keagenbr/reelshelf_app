@@ -9,6 +9,7 @@ import '../core/download_models.dart';
 import '../core/models.dart';
 import '../data/tmdb_client.dart';
 import '../state/app_state.dart';
+import 'find_online_sheet.dart';
 import 'linked_sites.dart';
 import 'play_helper.dart';
 import 'season_dropdowns.dart';
@@ -54,6 +55,37 @@ class DetailsScreen extends StatelessWidget {
       }
     }
 
+    // "Delete file": ask whether to only take it out of the library or to delete it from the device too.
+    Future<void> deleteFiles() async {
+      final many = group.items.length > 1;
+      final choice = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(many ? 'Delete these files?' : 'Delete this file?'),
+          content: Text(
+            'Remove from library keeps ${many ? 'the files' : 'the file'} on your device but hides '
+            '${many ? 'them' : 'it'} in Reelshelf.\n\n'
+            'Delete from device removes ${many ? 'them' : 'it'} from your storage for good.',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            TextButton(onPressed: () => Navigator.pop(ctx, 'library'), child: const Text('Remove from library')),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, 'device'),
+              child: const Text('Delete from device', style: TextStyle(color: Colors.redAccent)),
+            ),
+          ],
+        ),
+      );
+      if (choice == null) return;
+      if (choice == 'device') {
+        await app.deleteTitleFiles(group);
+      } else {
+        await app.removeTitleFromLibrary(group);
+      }
+      if (context.mounted) Navigator.of(context).pop();
+    }
+
     // The files are not named the way the app names a matched title (see core/rename.dart),
     // so a Rename button is offered right next to Play.
     final needsRename =
@@ -80,6 +112,8 @@ class DetailsScreen extends StatelessWidget {
                   app.setGroupAnime(group, !group.isAnime);
                 case 'hide':
                   app.setHiddenFromFriends(group, !app.isHiddenFromFriends(group));
+                case 'delete':
+                  deleteFiles();
               }
             },
             itemBuilder: (_) => [
@@ -99,15 +133,33 @@ class DetailsScreen extends StatelessWidget {
                   contentPadding: EdgeInsets.zero,
                 ),
               ),
-              CheckedPopupMenuItem(
+              // The two switches always show their state: a ticked box when on, an empty box when off.
+              PopupMenuItem(
                 value: 'anime',
-                checked: group.isAnime,
-                child: const Text('Count as anime'),
+                child: ListTile(
+                  leading: Icon(group.isAnime ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
+                      color: group.isAnime ? Palette.amber : null),
+                  title: const Text('Count as anime'),
+                  contentPadding: EdgeInsets.zero,
+                ),
               ),
-              CheckedPopupMenuItem(
+              PopupMenuItem(
                 value: 'hide',
-                checked: app.isHiddenFromFriends(group),
-                child: const Text('Hide from friends'),
+                child: ListTile(
+                  leading: Icon(app.isHiddenFromFriends(group) ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
+                      color: app.isHiddenFromFriends(group) ? Palette.amber : null),
+                  title: const Text('Hide from friends'),
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+              const PopupMenuDivider(),
+              const PopupMenuItem(
+                value: 'delete',
+                child: ListTile(
+                  leading: Icon(Icons.delete_outline_rounded, color: Colors.redAccent),
+                  title: Text('Delete file', style: TextStyle(color: Colors.redAccent)),
+                  contentPadding: EdgeInsets.zero,
+                ),
               ),
             ],
           ),
@@ -281,6 +333,8 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
     _load();
   }
 
+  List<int> _allSeasons = const []; // all seasons TMDB lists for this series
+
   Future<void> _load() async {
     final app = context.read<AppState>();
     final id = widget.group.items.first.tmdbId;
@@ -290,6 +344,10 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
         .map((e) => e.season)
         .whereType<int>()
         .toSet();
+    // Every season TMDB knows, so the ones missing from the library can offer "Add to wishlist".
+    app.seasonsOf(id).then((all) {
+      if (mounted) setState(() => _allSeasons = all);
+    });
     for (final s in seasons) {
       if (_info.keys.any((k) => k.startsWith('$s:'))) continue;
       final eps = await app.episodesOf(id, s);
@@ -300,6 +358,63 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
         }
       });
     }
+  }
+
+  // The wishlist entry for one missing season ("Loki Season 2"), made when first needed.
+  Future<WishlistEntry> _wishForSeason(AppState app, int n) async {
+    final title = '${widget.group.title} Season $n';
+    for (final w in app.wishlist) {
+      if (w.title == title) return w;
+    }
+    return app.addWish(title, widget.group.year);
+  }
+
+  // A row for a season that is not in the library: "Add to wishlist" and "Download".
+  Widget _missingSeason(AppState app, int n) {
+    final title = '${widget.group.title} Season $n';
+    final wished = app.wishlist.any((w) => w.title == title);
+    return Container(
+      margin: const EdgeInsets.only(top: 6, bottom: 6),
+      padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+      decoration: BoxDecoration(
+        color: Palette.surface,
+        border: Border.all(color: Palette.border),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(seasonName(n), style: const TextStyle(fontWeight: FontWeight.w600)),
+                const Text('Not in your library', style: TextStyle(color: Palette.muted, fontSize: 12)),
+              ],
+            ),
+          ),
+          if (!wished)
+            OutlinedButton.icon(
+              icon: const Icon(Icons.bookmark_add_outlined, size: 18),
+              label: const Text('Wishlist'),
+              onPressed: () => _wishForSeason(app, n),
+            )
+          else
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 8),
+              child: Text('Wanted', style: TextStyle(color: Palette.amber, fontSize: 12, fontWeight: FontWeight.w600)),
+            ),
+          const SizedBox(width: 6),
+          FilledButton.icon(
+            icon: const Icon(Icons.download_rounded, size: 18),
+            label: const Text('Download'),
+            onPressed: () async {
+              final w = await _wishForSeason(app, n);
+              if (mounted) showFindOnline(context, w);
+            },
+          ),
+        ],
+      ),
+    );
   }
 
   // Poster-like thumbnail from TMDB, with a plain box when there is none or we are offline.
