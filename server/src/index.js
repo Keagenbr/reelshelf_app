@@ -637,6 +637,7 @@ function cleanLibraryItem(i) {
     collId: toInt(i.collId), // TMDB movie series (collection) id
     collName: i.collName ? String(i.collName).trim().slice(0, 100) : null,
     file: String(i.file ?? '').slice(0, 200),
+    extraOf: i.extraOf ? String(i.extraOf).slice(0, 200) : null, // set when this file is an extra (featurette ...) of that title
   };
 }
 
@@ -757,6 +758,7 @@ async function friendLibrary(request, env, username) {
   const seen = new Map();
   for (const r of rows.results ?? []) {
     for (const i of JSON.parse(r.data)) {
+      if (i.extraOf) continue; // extras belong to their title and are never listed as titles
       const key = groupKeyOfItem(i);
       if (hidden.has(key)) continue;
       const cur = seen.get(key);

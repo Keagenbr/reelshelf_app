@@ -11,6 +11,7 @@ import '../data/tmdb_client.dart';
 import '../state/app_state.dart';
 import 'linked_sites.dart';
 import 'play_helper.dart';
+import 'season_dropdowns.dart';
 import 'poster_sheet.dart';
 import 'rename_dialog.dart';
 import 'status_chip.dart';
@@ -234,23 +235,18 @@ class DetailsScreen extends StatelessWidget {
             _EpisodeSection(group: group)
           else
             _MatchCard(item: group.items.first),
-          // Featurettes, deleted scenes and other bonus videos found next to the title's files.
-          if (group.extras.isNotEmpty) ...[
-            const SizedBox(height: 20),
-            const Text(
-              'Extras',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 4),
-            for (final e in group.extras)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.movie_filter_outlined),
-                title: Text(e.fileName.replaceFirst(RegExp(r'\.[^.]+$'), '')),
-                trailing: const Icon(Icons.play_arrow_rounded),
-                onTap: () => playItem(context, e),
-              ),
-          ],
+          // Featurettes, deleted scenes and other bonus videos next to the title's files: a separate dropdown,
+          // closed by default. They are not episodes, so they never change episode or watched counts.
+          ExtrasDropdown(
+            groupKey: group.key,
+            extras: [
+              for (final e in group.extras)
+                ExtraEntry(
+                  name: e.fileName.replaceFirst(RegExp(r'\.[^.]+$'), ''),
+                  onPlay: () => playItem(context, e),
+                ),
+            ],
+          ),
         ],
       ),
     );
@@ -270,7 +266,6 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
   // Episode info from TMDB, keyed by "season:episode". Filled in the background.
   final Map<String, TmdbEpisode> _info = {};
   bool _renaming = false;
-  int? _season; // null shows every season
   bool _newestFirst = false; // episode order inside the list
 
   @override
@@ -415,17 +410,38 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
     final view = app.settings.episodeView;
-    // The season picker and the sort order only change what is listed here, not the files.
-    final seasons = widget.group.items.map((e) => e.season ?? 0).toSet().toList()..sort();
-    if (_season != null && !seasons.contains(_season)) _season = null; // that season is gone
-    var items = [
-      for (final e in widget.group.items)
-        if (_season == null || (e.season ?? 0) == _season) e,
-    ];
-    if (_newestFirst) items = items.reversed.toList();
+    // Episodes in a fixed order. Extras are not part of group.items, so they never count as episodes.
+    final sortedAll = [...widget.group.items]..sort((a, b) {
+        final s = (a.season ?? 0).compareTo(b.season ?? 0);
+        if (s != 0) return s;
+        final e = (a.episode ?? 0).compareTo(b.episode ?? 0);
+        return e != 0 ? e : a.fileName.compareTo(b.fileName);
+      });
+    final seasons = sortedAll.map((e) => e.season ?? 0).toSet().toList()..sort();
+    // The earliest unwatched episode is highlighted and its season starts open; when everything is
+    // watched, the very first episode is used instead.
+    final focus = sortedAll.isEmpty ? null : sortedAll.firstWhere((e) => !e.watched, orElse: () => sortedAll.first);
+    // The episodes of one season (the sort button reverses the order inside each season).
+    List<LibraryItem> itemsOf(int n) {
+      final l = [for (final e in sortedAll) if ((e.season ?? 0) == n) e];
+      return _newestFirst ? l.reversed.toList() : l;
+    }
+    // Outlines the highlighted episode.
+    Widget hl(LibraryItem e, Widget child) => !identical(e, focus)
+        ? child
+        : Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.6), width: 1.5),
+              color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.08),
+            ),
+            child: child,
+          );
     // 10% margin on the left and right of the episode section.
     final side = MediaQuery.of(context).size.width * 0.10;
 
+    // Builds the episode list for one season in the chosen view (list, grid or compact).
+    Widget bodyFor(List<LibraryItem> items) {
     Widget body;
     if (view == 'grid') {
       body = LayoutBuilder(
@@ -440,7 +456,7 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
             childAspectRatio: 1.15,
             children: [
               for (final e in items)
-                Card(
+                hl(e, Card(
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
                     onTap: () => playItem(context, e),
@@ -476,7 +492,7 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
                       ],
                     ),
                   ),
-                ),
+                )),
             ],
           );
         },
@@ -485,7 +501,7 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
       body = Column(
         children: [
           for (final e in items)
-            ListTile(
+            hl(e, ListTile(
               dense: true,
               contentPadding: EdgeInsets.zero,
               leading: Checkbox(
@@ -502,7 +518,7 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
                 icon: const Icon(Icons.play_arrow_rounded),
                 onPressed: () => playItem(context, e),
               ),
-            ),
+            )),
         ],
       );
     } else {
@@ -510,7 +526,7 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
       body = Column(
         children: [
           for (final e in items)
-            Padding(
+            hl(e, Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
               child: Row(
                 children: [
@@ -552,9 +568,12 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
                   ),
                 ],
               ),
-            ),
+            )),
         ],
       );
+    }
+
+    return body;
     }
 
     return Padding(
@@ -596,38 +615,9 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
               ),
             ],
           ),
-          // Season picker (only when there is more than one season) and sort order.
+          // Sort order inside each season. Every season is its own dropdown below.
           Row(
             children: [
-              if (seasons.length > 1)
-                PopupMenuButton<int>(
-                  tooltip: 'Choose season',
-                  onSelected: (v) => setState(() => _season = v < 0 ? null : v),
-                  itemBuilder: (_) => [
-                    const PopupMenuItem(value: -1, child: Text('All seasons')),
-                    for (final n in seasons)
-                      PopupMenuItem(
-                        value: n,
-                        child: Text(n == 0 ? 'Specials' : 'Season $n'),
-                      ),
-                  ],
-                  child: Padding(
-                    padding: const EdgeInsets.all(8),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.layers_outlined, size: 18),
-                        const SizedBox(width: 6),
-                        Text(
-                          _season == null
-                              ? 'All seasons'
-                              : (_season == 0 ? 'Specials' : 'Season $_season'),
-                        ),
-                        const Icon(Icons.arrow_drop_down),
-                      ],
-                    ),
-                  ),
-                ),
               TextButton.icon(
                 onPressed: () => setState(() => _newestFirst = !_newestFirst),
                 icon: Icon(
@@ -649,7 +639,22 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
             ),
           ),
           const SizedBox(height: 8),
-          body,
+          // One dropdown per season; only the season with the earliest unwatched episode starts open.
+          // The key includes the title, so open/closed state never carries over to another series.
+          for (final n in seasons)
+            Builder(builder: (_) {
+              final eps = itemsOf(n);
+              final done = eps.where((e) => e.watched).length;
+              return ExpansionTile(
+                key: PageStorageKey('${widget.group.key}|season$n'),
+                initiallyExpanded: focus != null && (focus.season ?? 0) == n,
+                tilePadding: EdgeInsets.zero,
+                childrenPadding: EdgeInsets.zero,
+                title: Text(seasonName(n), style: const TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: Text('$done / ${eps.length} watched', style: const TextStyle(color: Palette.muted, fontSize: 12)),
+                children: [bodyFor(eps)],
+              );
+            }),
         ],
       ),
     );

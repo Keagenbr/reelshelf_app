@@ -379,19 +379,55 @@ async function vLibrary() {
   <input type="file" id="files" accept="video/*" multiple hidden></main>`;
 }
 
+// ----- Seasons and extras (same organisation as the apps) -----
+// Seasons become dropdowns; only the one holding the earliest unwatched episode starts open (the first season
+// when everything is watched). Extras are a separate dropdown, closed, and are never counted as episodes.
+const seasonLabel = (n) => (n === 0 ? 'Specials' : `Season ${n}`);
+const epSort = (a, b) => (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0) || String(a.file ?? a.name ?? '').localeCompare(String(b.file ?? b.name ?? ''));
+
+// [eps] are episode records, [isDone(ep)] says if one is watched, [row(ep, isFocus)] returns its HTML.
+function seasonsHtml(eps, isDone, row) {
+  const sorted = [...eps].sort(epSort);
+  if (!sorted.length) return '';
+  const focus = sorted.find((e) => !isDone(e)) ?? sorted[0];
+  const nums = [...new Set(sorted.map((e) => e.season ?? 0))].sort((a, b) => a - b);
+  return nums.map((n) => {
+    const list = sorted.filter((e) => (e.season ?? 0) === n);
+    const done = list.filter(isDone).length;
+    return `<details class="sea"${(focus.season ?? 0) === n ? ' open' : ''}><summary><b>${seasonLabel(n)}</b><small>${done} / ${list.length} watched</small></summary>
+      ${list.map((e) => row(e, e === focus)).join('')}</details>`;
+  }).join('');
+}
+
+// [names] are extra file names. The dropdown is closed by default.
+function extrasHtml(names) {
+  const list = [...new Set(names)].sort((a, b) => a.localeCompare(b));
+  if (!list.length) return '';
+  return `<details class="sea"><summary><b>Extras</b><small>${list.length} video${list.length === 1 ? '' : 's'}</small></summary>
+    ${list.map((n) => `<div class="row"><div class="sp"><b>${esc(n.replace(/\.[^.]+$/, ''))}</b></div></div>`).join('')}</details>`;
+}
+
 // Merge the lists from every computer into one set of tiles. Episodes of a series become one tile.
 function groupDesktop(devices) {
   const map = new Map();
+  const extras = new Map(); // host title key -> extra file names
   for (const d of devices) for (const it of d.items) {
+    // An extra (featurette ...) belongs to a title; it is attached below and never gets a tile of its own.
+    if (it.extraOf) {
+      if (!extras.has(it.extraOf)) extras.set(it.extraOf, []);
+      extras.get(it.extraOf).push(it.file || it.title);
+      continue;
+    }
     const wk = it.watchKey || '';
     const isTv = wk.startsWith('tv:') || it.season != null;
     const key = isTv ? (wk ? wk.split(':').slice(0, 2).join(':') : `tv:${normalizeTitle(it.title)}`) : (wk || `movie:${normalizeTitle(it.title)}:${it.year ?? ''}`);
-    if (!map.has(key)) map.set(key, { ord: map.size, key: `d:${key}`, gk: key, title: it.title, year: isTv ? null : it.year, isTv, items: [], seen: new Set() });
+    if (!map.has(key)) map.set(key, { ord: map.size, key: `d:${key}`, gk: key, title: it.title, year: isTv ? null : it.year, isTv, items: [], seen: new Set(), extras: [] });
     const g = map.get(key);
     const id = wk || `${it.title}|${it.file}`;
     if (g.seen.has(id)) continue; // the same file listed by two computers counts once
     g.seen.add(id); g.items.push(it);
   }
+  for (const [k, names] of extras) if (map.has(k)) map.get(k).extras = names;
   return [...map.values()].sort((a, b) => a.title.localeCompare(b.title));
 }
 
@@ -436,10 +472,14 @@ async function vTitle(key) {
   if (!g) return `<header><a href="#/library">‹</a><h1>Not found</h1></header>`;
   const w = await watchedMap();
   const url = await posterFor(g);
-  const files = g.items.map((i, n) => `<div class="row"><div class="sp"><b>${esc(i.episodeKind ? `S${String(i.season).padStart(2, '0')}E${String(i.episode).padStart(2, '0')}` : i.name)}</b>
-    <small>${esc(i.name)} · ${(i.size / 1e9).toFixed(2)} GB${lib.isAvailable(i) ? '' : ' · needs re-select'}</small></div>
+  const fileRow = (i, n, f) => `<div class="row${f ? ' focus' : ''}"><div class="sp"><b>${esc(i.episodeKind ? `S${String(i.season).padStart(2, '0')}E${String(i.episode).padStart(2, '0')}` : i.name)}</b>
+    <small>${esc(i.name)} · ${(i.size / 1e9).toFixed(2)} GB${lib.isAvailable(i) ? '' : ' · needs re-select'}${f ? ' · Up next' : ''}</small></div>
     <button class="sm" data-play="${n}">${lib.isAvailable(i) || i.handle ? '▶ Play' : 'Re-select'}</button>
-    <button class="sm sec" data-w="${n}">${w.get(i.wkey) === 1 ? '✓ Watched' : 'Mark watched'}</button></div>`).join('');
+    <button class="sm sec" data-w="${n}">${w.get(i.wkey) === 1 ? '✓ Watched' : 'Mark watched'}</button></div>`;
+  // Series: one dropdown per season (the buttons keep their index into g.items, which the click handlers use).
+  const files = g.isTv
+    ? seasonsHtml(g.items.map((i, n) => Object.assign({}, i, { _n: n, file: i.name })), (e) => w.get(e.wkey) === 1, (e, f) => fileRow(e, e._n, f))
+    : g.items.map((i, n) => fileRow(i, n, false)).join('');
   return `<header><a href="#/library" style="color:var(--acc);font-size:24px;text-decoration:none">‹</a><h1>${esc(g.title)}</h1></header><main>
     <div class="card" style="overflow:hidden">${url ? `<img class="poster" src="${url}" alt="">` : ''}<span class="chip">${g.isTv ? 'Series' : 'Movie'}</span>${g.year ? `<span class="chip">${g.year}</span>` : ''}
     <p class="mut">${g.items.length} file(s). <button class="sm sec" id="rp">Refresh poster</button></p></div>
@@ -574,6 +614,12 @@ function bind(route, arg) {
 
 // Info popup for a library tile: poster, overview and an inlaid YouTube trailer.
 // [ref] is "L:<key>" for videos on this phone or "D:<key>" for titles the desktop app published.
+// Season dropdowns and Extras for a title that lives on the computer. The web app cannot play those files.
+function deskParts(g, w) {
+  const eps = g.isTv ? seasonsHtml(g.items, (e) => w.get(e.watchKey) === 1, (e, f) => `<div class="row${f ? ' focus' : ''}"><div class="sp"><b>Episode ${e.episode ?? ''}</b>${f ? `<small>${w.get(e.watchKey) === 1 ? 'First episode' : 'Up next'}</small>` : ''}</div><span>${w.get(e.watchKey) === 1 ? '✓' : ''}</span></div>`) : '';
+  return eps + extrasHtml(g.extras ?? []);
+}
+
 async function openInfo(ref) {
   const [kind, key] = [ref.slice(0, 1), ref.slice(2)];
   const g = kind === 'F' ? friendTiles.get(ref)
@@ -589,6 +635,7 @@ async function openInfo(ref) {
     <div class="sp"><h2 style="margin:0">${esc(g.title)}</h2><span class="mut">${g.year ?? ''}${g.isTv ? ' Series' : ''}</span><div id="imeta" class="mut"></div></div>
     <button class="iconbtn" id="ix" aria-label="Close">${icon('x', 18)}</button></div>
     <div id="itrailer" class="trailer"><p class="mut">Loading trailer...</p></div><p id="iover" class="mut"></p>
+    ${kind === 'D' ? deskParts(g, await watchedMap()) : ''}
     <div class="sw end">${kind === 'L' ? `<a class="btn" href="#/title/${encodeURIComponent(g.key)}">${icon('play', 16)} Play files</a>`
       : siteButton('Watch now', 'play', siteFor(prof, g.anime), g.title, g.year, prof.data.region)}</div>`;
   document.body.appendChild(dlg);

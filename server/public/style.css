@@ -112,3 +112,12 @@ dialog.info{width:min(560px,calc(100vw - 20px))}
 .bar .tabs{flex:1;margin:0;background:none;padding:0;gap:4px}
 .bar .tabs button{height:44px;padding:0 14px}
 .bar select{background:none;color:#C9CDD6;border:0;border-radius:99px;height:44px;padding:0 8px;font-size:13px;max-width:40%}
+
+/* Season and Extras dropdowns */
+details.sea{margin:6px 0}
+details.sea>summary{display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer;padding:10px 4px;list-style:none}
+details.sea>summary::-webkit-details-marker{display:none}
+details.sea>summary::after{content:"▾";color:var(--mut)}
+details.sea[open]>summary::after{content:"▴"}
+details.sea>summary small{color:var(--mut);margin-left:auto}
+.row.focus{outline:1.5px solid var(--acc);background:rgba(232,168,56,.1)}

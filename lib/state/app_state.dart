@@ -1177,11 +1177,22 @@ class AppState extends ChangeNotifier {
       final devices = await api.deviceLibraries();
       final mine = {for (final i in items) _rawKeyOf(i)};
       final seen = <String, RemoteTitle>{};
+      // Extras (featurettes ...) by the key of the title they belong to. They never become tiles.
+      final extrasOf = <String, List<String>>{};
       for (final d in devices) {
         if (d['deviceId'] == settings.deviceId)
           continue; // this device's own upload
         for (final e in (d['items'] as List)) {
           final m = e as Map;
+          // An extra: the other device says which title it belongs to. Keep its name for that title's
+          // Extras dropdown and skip it here, so it does not appear as a tile of its own.
+          final host = m['extraOf'];
+          if (host is String && host.isNotEmpty) {
+            final name = _remoteExtraName(m);
+            final list = extrasOf.putIfAbsent(host, () => []);
+            if (name.isNotEmpty && !list.contains(name)) list.add(name); // no duplicates
+            continue;
+          }
           final isTv = m['season'] != null;
           final title = (m['title'] as String?) ?? '';
           final year = m['year'] as int?;
@@ -1189,6 +1200,10 @@ class AppState extends ChangeNotifier {
               ? 'tv:${normalizeTitle(title)}'
               : 'movie:${normalizeTitle(title)}:${year ?? ''}';
           if (mine.contains(key)) continue;
+          final wk = m['watchKey'] is String ? m['watchKey'] as String : null;
+          final episode = isTv && wk != null && m['episode'] is int
+              ? RemoteEpisode(season: m['season'] as int, episode: m['episode'] as int, key: wk)
+              : null;
           final cur = seen[key];
           if (cur == null) {
             seen[key] = RemoteTitle(
@@ -1203,10 +1218,12 @@ class AppState extends ChangeNotifier {
               collId: m['collId'] as int?,
               collName: m['collName'] as String?,
               added: seen.length,
-              keys: [if (m['watchKey'] is String) m['watchKey'] as String],
+              keys: [if (wk != null) wk],
               tmdbId: m['tmdbId'] as int?,
+              episodes: [if (episode != null) episode],
             );
           } else if (isTv) {
+            if (wk != null && cur.keys.contains(wk)) continue; // the same episode listed twice counts once
             seen[key] = RemoteTitle(
               title: cur.title,
               isTv: true,
@@ -1215,11 +1232,17 @@ class AppState extends ChangeNotifier {
               device: cur.device,
               poster: cur.poster ?? m['poster'] as String?,
               added: cur.added,
-              keys: [...cur.keys, if (m['watchKey'] is String) m['watchKey'] as String],
+              keys: [...cur.keys, if (wk != null) wk],
               tmdbId: cur.tmdbId ?? m['tmdbId'] as int?,
+              episodes: [...cur.episodes, if (episode != null) episode],
             );
           }
         }
+      }
+      // Attach the extras now that every title is known (extras may be listed before their title).
+      for (final entry in extrasOf.entries) {
+        final t = seen[entry.key];
+        if (t != null) seen[entry.key] = t.withExtras(entry.value..sort());
       }
       remoteTitles = seen.values.toList()
         ..sort(
@@ -1230,6 +1253,15 @@ class AppState extends ChangeNotifier {
       debugPrint('Other devices library skipped: $e');
     }
   }
+
+  // The file name of a remote extra without its extension, for the Extras dropdown.
+  String _remoteExtraName(Map m) {
+    final file = (m['file'] as String?) ?? (m['title'] as String?) ?? '';
+    return file.replaceFirst(RegExp(r'\.[^.]+$'), '').trim();
+  }
+
+  /// Whether a remote episode is marked watched (synced status).
+  bool remoteWatched(String key) => (_watched[key]?.status ?? 0) == 1;
 
   // ---- Status of titles that live on other devices ----
 
@@ -1443,9 +1475,21 @@ class AppState extends ChangeNotifier {
           if (c != null) colOf[id] = c;
         }
       }
+      // Extras: file path -> key of the title they belong to, so other devices can list them under that title
+      // instead of showing each one as its own tile. (The key has the same form the receivers build.)
+      final extraHost = <String, String>{};
+      for (final g in groups) {
+        if (g.extras.isEmpty) continue;
+        final first = watchKey(g.items.first);
+        final hostKey = g.kind == MediaKind.episode ? first.split(':').take(2).join(':') : first;
+        for (final e in g.extras) {
+          extraHost[e.path] = hostKey;
+        }
+      }
       final rows = <Map<String, Object?>>[
         for (final i in items.take(5000))
           {
+            'extraOf': extraHost[i.path], // null for normal files
             'tmdbId': i.tmdbId,
             'poster': i.tmdbId == null ? null : posterOf[i.tmdbId],
             'collId': i.tmdbId == null ? null : colOf[i.tmdbId]?.id,
