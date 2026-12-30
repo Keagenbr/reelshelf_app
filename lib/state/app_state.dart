@@ -1707,6 +1707,36 @@ class AppState extends ChangeNotifier {
     return _segMemo[key] = seg;
   }
 
+  /// "Test connection" in Settings: asks TheIntroDB about a well-known episode and reports what happened.
+  /// A 404 still proves the service and the key path work (that title just has no markers).
+  Future<SegmentResult> testIntroDb() => SegmentService.lookup(
+        tmdbId: 1396, // Breaking Bad
+        tv: true,
+        season: 1,
+        episode: 1,
+        apiKey: settings.introDbKey,
+      );
+
+  /// Every season number TMDB lists for a series (cached; empty when it cannot be asked).
+  Future<List<int>> seasonsOf(int tmdbId) async {
+    final key = 'tvseasons:$tmdbId';
+    try {
+      final cached = await db.cacheGet(key);
+      if (cached != null) {
+        final d = jsonDecode(cached);
+        if (d is List) return [for (final n in d) (n as num).toInt()];
+      }
+    } catch (_) {}
+    if (!_canUseTmdb) return const [];
+    try {
+      final list = await tmdb.seasonNumbers(settings.tmdbKey, tmdbId);
+      if (list.isNotEmpty) await db.cachePut(key, jsonEncode(list));
+      return list;
+    } catch (_) {
+      return const [];
+    }
+  }
+
   /// Episodes of one season with TMDB names and thumbnails. Cached, so it also works offline once seen.
   Future<List<TmdbEpisode>> episodesOf(int tmdbId, int season) async {
     final key = 'eps:$tmdbId:$season';
@@ -1803,6 +1833,18 @@ class AppState extends ChangeNotifier {
     if (item.id != null) await db.deleteItem(item.id!);
     await _reload();
     _scheduleSync(); // updates the list shown in the web app
+  }
+
+  /// Take every file of a title out of the library. The files stay on disk and scans skip them from now on.
+  Future<void> removeTitleFromLibrary(TitleGroup g) async {
+    final paths = <String>{...settings.hiddenPaths};
+    for (final i in [...g.items, ...g.extras]) {
+      paths.add(i.path);
+      if (i.id != null) await db.deleteItem(i.id!);
+    }
+    settings.hiddenPaths = paths.toList();
+    await _reload();
+    _scheduleSync();
   }
 
   /// Number of files removed from the library by the user.

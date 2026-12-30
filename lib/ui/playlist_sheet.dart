@@ -142,7 +142,10 @@ class _PlaylistSheetState extends State<_PlaylistSheet> {
               borderRadius: BorderRadius.circular(12),
               border: isCurrent ? Border.all(color: accent.withValues(alpha: 0.5)) : null,
             ),
-            child: ListTile(
+            // Its own transparent Material, so the tile's ink and hover show above the coloured box.
+            child: Material(
+              type: MaterialType.transparency,
+              child: ListTile(
               contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               leading: _thumb(app, item),
               title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
@@ -154,6 +157,7 @@ class _PlaylistSheetState extends State<_PlaylistSheet> {
                 color: isCurrent ? accent : (watched ? Palette.teal : Palette.muted),
               ),
               onTap: () => Navigator.of(context).pop(n),
+              ),
             ),
           ),
         ),

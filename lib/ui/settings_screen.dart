@@ -28,6 +28,8 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   final _keyController = TextEditingController();
   final _introKeyController = TextEditingController(); // optional TheIntroDB key
+  String? _introTest; // result of "Test connection"
+  bool _introTesting = false;
   bool _vlcFound = true;
 
   @override
@@ -252,6 +254,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   // Saved on every change, like the TMDB key.
                   onChanged: (v) => s.introDbKey = v,
                 ),
+              ),
+              // Checks the connection (and the key) with one real request and says what came back.
+              ListTile(
+                leading: _introTesting
+                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.network_check_rounded),
+                title: const Text('Test connection'),
+                subtitle: _introTest == null ? null : Text(_introTest!),
+                onTap: _introTesting
+                    ? null
+                    : () async {
+                        setState(() {
+                          _introTesting = true;
+                          _introTest = null;
+                        });
+                        final r = await app.testIntroDb();
+                        if (mounted) {
+                          setState(() {
+                            _introTesting = false;
+                            _introTest = r.message;
+                          });
+                        }
+                      },
               ),
             ],
           ),

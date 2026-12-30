@@ -115,7 +115,10 @@ class _EpisodeRow extends StatelessWidget {
               border: Border.all(color: accent.withValues(alpha: 0.5)),
             )
           : null,
-      child: ListTile(
+      // Its own transparent Material, so the tile's ink and hover show above the highlight box.
+      child: Material(
+        type: MaterialType.transparency,
+        child: ListTile(
         dense: true,
         contentPadding: const EdgeInsets.symmetric(horizontal: 8),
         leading: Icon(
@@ -127,6 +130,7 @@ class _EpisodeRow extends StatelessWidget {
         subtitle: highlight ? Text(entry.watched ? 'First episode' : 'Up next', style: TextStyle(color: accent, fontSize: 12)) : null,
         trailing: entry.onPlay == null ? null : const Icon(Icons.play_arrow_rounded),
         onTap: entry.onPlay,
+        ),
       ),
     );
   }

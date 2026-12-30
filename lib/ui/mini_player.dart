@@ -58,6 +58,8 @@ class _MiniPlayerState extends State<_MiniPlayer> {
 
   void _expand() {
     // Back to the full player; the same session carries on from where it is.
+    // Hide the mini window first so it is never drawn on top of the full screen.
+    _s.mini.value = false;
     rootNavigatorKey.currentState?.push(MaterialPageRoute(builder: (_) => VideoPlayerScreen(session: _s)));
   }
 
@@ -80,8 +82,8 @@ class _MiniPlayerState extends State<_MiniPlayer> {
         child: GestureDetector(
           // Drag the window by its picture.
           onPanUpdate: (d) => setState(() => _pos = at + d.delta),
-          onTap: () => _s.player.playOrPause(),
-          onDoubleTap: _expand,
+          // A single click opens the full player (the buttons on top still pause, skip and close).
+          onTap: _expand,
           child: Material(
             // A Material (and no tooltips) because this sits above the navigator, outside any Overlay.
             color: Colors.black,

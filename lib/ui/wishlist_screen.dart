@@ -100,9 +100,11 @@ class WishlistScreen extends StatelessWidget {
               'On this device',
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
             ),
-            const Text(
-              'Already in your library. Swipe a row to take it off the wishlist.',
-              style: TextStyle(color: Palette.muted, fontSize: 13),
+            Text(
+              (Platform.isWindows || Platform.isLinux || Platform.isMacOS)
+                  ? 'Already in your library. Use the bin button to take a title off the wishlist.'
+                  : 'Already in your library. Swipe a row to take it off the wishlist.',
+              style: const TextStyle(color: Palette.muted, fontSize: 13),
             ),
             const SizedBox(height: 8),
             for (final w in onDevice) _row(context, app, w),
@@ -115,62 +117,143 @@ class WishlistScreen extends StatelessWidget {
     );
   }
 
-  // One wishlist row: poster, status chip, live download progress, swipe to delete.
+  // One wishlist row, as in the design: poster, name, a note line, a thin progress bar and a status pill.
+  // While a download runs there are pause / resume and cancel buttons on the right.
   Widget _row(BuildContext context, AppState app, WishlistEntry w) {
+    final badge = app.badgeFor(w);
+    final r = app.downloadForWish(w);
+    final style = BadgeStyle.of(badge);
+    // Desktop has no swipe: it gets a remove button. Touch screens get a swipe hint.
+    final desktop = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+    final pillColor = switch (badge) {
+      TitleBadge.want => Palette.amber,
+      TitleBadge.downloading => Palette.sky,
+      TitleBadge.downloaded => Palette.teal,
+    };
+    final note = r != null
+        ? downloadStatusLine(r)
+        : (badge == TitleBadge.downloaded ? 'Already in your library' : 'Not on this device yet');
+    Widget round(IconData icon, String tip, VoidCallback onTap) => IconButton(
+          tooltip: tip,
+          visualDensity: VisualDensity.compact,
+          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+          style: IconButton.styleFrom(
+            side: const BorderSide(color: Palette.border),
+            backgroundColor: Palette.bg,
+          ),
+          icon: Icon(icon, size: 20),
+          onPressed: onTap,
+        );
     return Dismissible(
-              key: ValueKey('wish-${w.uid}'),
-              direction: DismissDirection.endToStart,
-              background: Container(
-                color: Colors.red.shade900,
-                alignment: Alignment.centerRight,
-                padding: const EdgeInsets.only(right: 20),
-                child: const Icon(AppIcons.trash),
-              ),
-              onDismissed: (_) => app.deleteWish(w),
-              child: Card(
-                child: ListTile(
-                  // Poster thumbnail (tinted film icon until it loads or when TMDB has none).
-                  leading: _WishThumb(entry: w),
-                  title: Text(
-                    '${w.title}${w.year != null ? ' (${w.year})' : ''}',
-                  ),
-                  subtitle: Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TitleStatusChip(app.badgeFor(w)),
+      key: ValueKey('wish-${w.uid}'),
+      direction: DismissDirection.endToStart,
+      background: Container(
+        decoration: BoxDecoration(color: Colors.red.shade900, borderRadius: BorderRadius.circular(14)),
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: 20),
+        child: const Icon(AppIcons.trash),
+      ),
+      onDismissed: (_) => app.deleteWish(w),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        decoration: BoxDecoration(
+          color: Palette.surface,
+          border: Border.all(color: Palette.border),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          // Tapping opens the info screen.
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => TitleInfoScreen(wishUid: w.uid)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Row(
+              children: [
+                _WishThumb(entry: w),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${w.title}${w.year != null ? ' (${w.year})' : ''}',
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(note, style: const TextStyle(fontSize: 12, color: Palette.muted)),
+                      if (r != null) ...[
+                        const SizedBox(height: 6),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: LinearProgressIndicator(
+                            value: (r.status == DownloadStatus.fetchingInfo || r.progress <= 0)
+                                ? null
+                                : r.progress.clamp(0.0, 1.0),
+                            minHeight: 4,
+                            color: Palette.sky,
+                            backgroundColor: Palette.border,
+                          ),
                         ),
-                        // Live progress while the title is downloading.
-                        if (app.downloadForWish(w) != null) ...[
-                          const SizedBox(height: 8),
-                          DownloadProgress(app.downloadForWish(w)!, compact: true),
-                        ],
                       ],
-                    ),
-                  ),
-                  // Tapping opens the info screen.
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => TitleInfoScreen(wishUid: w.uid),
-                    ),
-                  ),
-                  // Streaming options and the user's own sites, for titles not on the device yet.
-                  // "Find online" stays available while downloading: its sheet shows the progress.
-                  trailing: app.badgeFor(w) == TitleBadge.downloaded
-                      ? const Icon(AppIcons.chevronRight)
-                      : IconButton(
-                          tooltip: app.badgeFor(w) == TitleBadge.downloading
-                              ? 'Download status'
-                              : 'Find online',
-                          icon: const Icon(AppIcons.findOnline),
-                          onPressed: () => showFindOnline(context, w),
+                      const SizedBox(height: 8),
+                      // The status pill (icon and word, so colour is never the only clue).
+                      Row(children: [Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(color: pillColor, borderRadius: BorderRadius.circular(10)),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(style.icon, size: 14, color: Palette.bg),
+                            const SizedBox(width: 5),
+                            Text(
+                              r != null && isPausedDownload(r) ? 'Paused' : style.label,
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Palette.bg),
+                            ),
+                          ],
                         ),
+                      ),
+                        if (!desktop) ...[
+                          const Spacer(),
+                          // Hint that the row can be swiped away.
+                          const Icon(Icons.swipe_left_rounded, size: 14, color: Palette.muted),
+                          const SizedBox(width: 4),
+                          const Text('Swipe to remove', style: TextStyle(fontSize: 11, color: Palette.muted)),
+                        ],
+                      ]),
+                    ],
+                  ),
                 ),
-              ),
-            );
+                const SizedBox(width: 8),
+                // Controls: pause / resume and cancel while downloading; "Find online" for wanted titles.
+                if (r != null)
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      round(
+                        isPausedDownload(r) ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                        isPausedDownload(r) ? 'Resume' : 'Pause',
+                        () => togglePause(context, r),
+                      ),
+                      const SizedBox(height: 6),
+                      round(Icons.close_rounded, 'Cancel download', () => confirmCancelDownload(context, r)),
+                    ],
+                  )
+                else if (badge == TitleBadge.want)
+                  round(AppIcons.findOnline, 'Find online', () => showFindOnline(context, w))
+                else
+                  const Icon(AppIcons.chevronRight, color: Palette.muted),
+                if (desktop) ...[
+                  const SizedBox(width: 6),
+                  round(AppIcons.trash, 'Remove from wishlist', () => app.deleteWish(w)),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   // Dialog with live TMDB search. With nothing typed it shows what is trending (recommended).
@@ -426,16 +509,16 @@ class _WishThumb extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = context.read<AppState>();
     final placeholder = Container(
-      width: 48,
-      height: 72,
+      width: 44,
+      height: 64,
       color: tintFor(entry.title),
       child: const Icon(AppIcons.film, size: 20, color: Colors.white24),
     );
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
       child: SizedBox(
-        width: 48,
-        height: 72,
+        width: 44,
+        height: 64,
         child: FutureBuilder<String?>(
           future: app.posterForWish(entry),
           builder: (context, snap) {
@@ -443,8 +526,8 @@ class _WishThumb extends StatelessWidget {
             if (path == null) return placeholder;
             return Image.file(
               File(path),
-              width: 48,
-              height: 72,
+              width: 44,
+              height: 64,
               fit: BoxFit.cover,
               errorBuilder: (_, __, ___) => placeholder,
             );

@@ -2,6 +2,12 @@
 # One section per version, newest first: "## <version> - <date>" then "- " lines.
 # The app shows the newest section once after each update, and the release notes on GitHub use it too.
 
+## 4.1.4 - 2026-12-30
+- Wishlist: Windows and Linux rows have a "Remove from wishlist" button; phones and tablets show a "Swipe to remove" hint on every row.
+- TheIntroDB: Settings has a "Test connection" button that says plainly whether the service and your key work. Lookups retry once when the server is busy or the connection drops, and a refused key falls back to reading without it.
+- Fixed an error ("[Player] has been disposed") when a click on the video was handled just after the player closed.
+- Fixed highlighted playlist and episode rows hiding their tap effect.
+
 ## 4.1.2 - 2026-12-30
 - Video player (Windows): a single click plays or pauses, a double click toggles fullscreen.
 - Video player: a "Play next" card shows for 20 seconds as the credits begin.
@@ -10,6 +16,10 @@
 - The playlist popup now shows thumbnails (episode pictures or posters) in the same layout as the series sheet, grouped by season, and opens at the item playing now.
 - "Play next" now finds the credits by itself when the file has a Credits/Outro/Ending chapter, and shows the card as they begin. The fixed 10 and 5 minute timers are gone.
 - New "Skip intro" (and "Skip recap") button, using chapters in the file or TheIntroDB, a community timestamp database. The credits time for "Play next" also comes from TheIntroDB. Settings has a switch and an optional API key (not needed for reading).
+- Mini-player: one click opens the full player, and the mini window no longer stays on screen after it opens.
+- Series: seasons that are not in your library are listed with "Wishlist" and "Download" buttons.
+- Title settings: "Count as anime" and "Hide from friends" show a ticked or empty box, and there is a new "Delete file" (remove from library, or delete from the device).
+- Downloads: the download screen now follows the design (progress ring, speeds, time left, Pause and Cancel). Wishlist rows have pause/resume and cancel buttons and the new row style.
 
 ## 4.1.1 - 2026-12-30
 - Extras (featurettes, deleted scenes ...) are listed under their title on every device, in an "Extras" dropdown, and no longer show up as separate tiles on Android or the web.

@@ -35,7 +35,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   @override
   void initState() {
     super.initState();
-    _s.mini.value = false; // back from the mini-player (or a fresh start)
+    // Back from the mini-player (or a fresh start). Changing it while the tree is being built is not allowed
+    // (the mini-player listens to it), so it is done right after this frame as well.
+    if (_s.mini.value) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _s.mini.value = false;
+      });
+    }
     if (!_s.opened) {
       _s.onFailed = () => _close(false);
       _s.open();

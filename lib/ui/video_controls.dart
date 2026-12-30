@@ -340,7 +340,14 @@ class _VideoControlsState extends State<VideoControls> {
   // ---- actions ----
 
   void _playPause() {
-    _p.playOrPause();
+    // A single click is only delivered after the double-click wait, so the player may be gone by then
+    // (the screen was closed in between). Ignore it instead of touching a disposed player.
+    if (!mounted) return;
+    try {
+      _p.playOrPause();
+    } catch (_) {
+      return; // "[Player] has been disposed"
+    }
     _wake();
   }
 
