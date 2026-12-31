@@ -48,6 +48,8 @@ video{width:100%;border-radius:10px;background:#000;max-height:60vh}
 .pop{box-shadow:0 10px 28px rgba(0,0,0,.5);white-space:nowrap}
 .chk{bottom:50px;width:26px;height:26px;padding:0;font-size:13px;background:#17b8a6}
 .chk.s2{background:#8ab4f8;color:#06182f}.chk.s3{background:var(--acc);color:#2a1b00}
+/* Re-watch */
+.chk.s4{background:#b79cff;color:#1b0f3a}
 /* Tile menus are placed against the tile (not the small button), so they never run off the screen. */
 .tile .kebab{position:static}
 .tile .kebab summary{position:absolute;top:6px;left:6px;z-index:3}

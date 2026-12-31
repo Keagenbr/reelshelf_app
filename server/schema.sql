@@ -97,3 +97,13 @@ CREATE TABLE IF NOT EXISTS crash_reports (
   stack TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS crash_reports_user ON crash_reports(user_id, created_at);
+
+-- What each phone is downloading, shown read-only on your other devices.
+CREATE TABLE IF NOT EXISTS download_snapshots (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  device_id TEXT NOT NULL,
+  device_name TEXT NOT NULL,
+  data TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, device_id)
+);

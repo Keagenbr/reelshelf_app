@@ -73,7 +73,12 @@ class MetadataService {
 
     if (!haveAnswer) return; // offline and never looked up before
 
+    // A match the person accepted must survive later scans, even when TMDB does not know the title
+    // (deleted scenes, gag reels ...). Without this, every start-up flagged those files again.
+    final settled = overrideQuery == null && item.confirmed;
+
     if (match == null) {
+      if (settled) return;
       item.needsReview = true; // TMDB had no idea what this is
       item.confidence = 0.3;
       return;
@@ -92,8 +97,10 @@ class MetadataService {
     item.anime = match.anime;
     item.tmdbId = match.id;
     item.overview = match.overview;
-    item.confidence = score;
-    item.needsReview = score < 0.75;
+    if (!settled) {
+      item.confidence = score;
+      item.needsReview = score < 0.75;
+    }
     if (overrideQuery != null) {
       // The user chose this by hand, so use TMDB's spelling and trust it.
       item.title = match.title;

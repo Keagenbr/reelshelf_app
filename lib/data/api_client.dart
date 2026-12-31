@@ -171,6 +171,20 @@ class ApiClient {
     ];
   }
 
+  /// Report what this phone is downloading (replaces its previous report).
+  Future<void> putDownloads({
+    required String deviceId,
+    required String deviceName,
+    required List<Map<String, Object?>> items,
+  }) => _send(
+    'PUT',
+    '/downloads',
+    body: {'deviceId': deviceId, 'deviceName': deviceName, 'items': items},
+  );
+
+  /// What your devices last reported, with the server's clock for working out how old it is.
+  Future<Map<String, dynamic>> deviceDownloads() => _send('GET', '/downloads');
+
   Future<void> logout() async {
     try {
       await _send('POST', '/auth/logout');

@@ -57,8 +57,6 @@ class DownloadProgress extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final r = record;
-    final indeterminate =
-        r.status == DownloadStatus.fetchingInfo || r.progress <= 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -66,7 +64,7 @@ class DownloadProgress extends StatelessWidget {
         ClipRRect(
           borderRadius: BorderRadius.circular(4),
           child: LinearProgressIndicator(
-            value: indeterminate ? null : r.progress.clamp(0.0, 1.0),
+            value: r.indeterminate ? null : r.progress.clamp(0.0, 1.0), // still when paused
             minHeight: compact ? 4 : 6,
             color: Palette.sky,
             backgroundColor: Palette.border,

@@ -2,6 +2,14 @@
 # One section per version, newest first: "## <version> - <date>" then "- " lines.
 # The app shows the newest section once after each update, and the release notes on GitHub use it too.
 
+## 4.1.5 - 2026-12-31
+- New "Re-watch" watch status for titles you are watching again. They show in Continue Watching, and a series starts again at the first episode.
+- Downloads: tap a download, or choose "Info" in its menu, to open Download info.
+- Paused downloads no longer show a moving progress bar.
+- Windows and Linux: a new Downloads tab shows what your phone is downloading.
+- Scan: "Accept all" accepts and renames every file waiting for review.
+- Fixed accepted matches returning to "Needs review" the next time the app opened.
+
 ## 4.1.4 - 2026-12-30
 - Wishlist: Windows and Linux rows have a "Remove from wishlist" button; phones and tablets show a "Swipe to remove" hint on every row.
 - TheIntroDB: Settings has a "Test connection" button that says plainly whether the service and your key work. Lookups retry once when the server is busy or the connection drops, and a refused key falls back to reading without it.

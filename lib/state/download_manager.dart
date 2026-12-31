@@ -2,7 +2,8 @@
 // network rules (Wi-Fi only, allowed networks, schedule), speed limits and seeding limits, keeps the
 // notification up to date, and tells the app when a download has finished.
 //
-// Everything here is per device. Records live in the local database and are never synced.
+// Everything here is per device. Records live in the local database. Only a status summary is sent to your own server, so a
+// computer can show progress (see core/remote_downloads.dart).
 
 import 'dart:async';
 import 'dart:io';

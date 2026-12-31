@@ -16,6 +16,7 @@ import 'package:path_provider/path_provider.dart';
 import '../core/download_models.dart';
 import '../core/filename_parser.dart';
 import '../core/models.dart';
+import '../core/remote_downloads.dart';
 import '../core/rename.dart';
 import '../core/user_profile.dart';
 import '../data/api_client.dart';
@@ -113,6 +114,10 @@ class AppState extends ChangeNotifier {
   // Sync state shown in the profile screen.
   ApiClient? _api;
   Timer? _syncTimer;
+  Timer? _reportTimer; // phones only: sends the download status
+  String? _reportSig; // the last report sent, so an unchanged list is not sent again
+  DateTime _reportedAt = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _reporting = false;
   bool syncing = false;
   bool _syncQueued = false; // a change arrived while a sync was running
   String? syncError;
@@ -156,6 +161,10 @@ class AppState extends ChangeNotifier {
     unawaited(downloads.init()); // starting the torrent engine can take a moment
     if (_api != null) syncNow(); // login finished before the database was ready
     if (settings.autoScan) scan(); // fire and forget
+    // Phones report their downloads so the computer can show them.
+    if (DownloadManager.supported) {
+      _reportTimer = Timer.periodic(const Duration(seconds: 10), (_) => _reportDownloads());
+    }
     _loadAniCache();
     // Anime list: refresh AniList and the other devices' libraries every time the app opens (quiet, errors ignored).
     if (!settings.offlineMode) unawaited(refreshAnime().then((_) {}, onError: (_) {}));
@@ -165,6 +174,7 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _syncTimer?.cancel();
+    _reportTimer?.cancel();
     downloads.removeListener(_onDownloadsChanged);
     downloads.dispose();
     super.dispose();
@@ -892,7 +902,9 @@ class AppState extends ChangeNotifier {
   Future<void> setWatched(LibraryItem item, bool watched) =>
       _setStatusMany([item], watched ? 1 : 0);
 
-  /// Set To watch (2), Watching (3), Watched (1) or clear it (0) for a whole title.
+  /// Set To watch (2), Watching (3), Watched (1), Re-watch (4) or clear it (0) for a whole title.
+  /// Re-watch marks every file, so a series starts again at episode 1 and each finished
+  /// episode goes back to Watched.
   Future<void> setGroupStatus(TitleGroup g, int status) =>
       _setStatusMany(g.items, status);
 
@@ -921,6 +933,21 @@ class AppState extends ChangeNotifier {
     await db.updateItem(item);
     await _renameFileOnDisk(item);
     await _reload();
+  }
+
+  /// Accepts every guess that is waiting for review and renames those files. The library is
+  /// reloaded once at the end. Returns how many files could not be renamed (they stay accepted).
+  Future<int> acceptAllReviews() async {
+    var failed = 0;
+    for (final item in needsReview) {
+      item.needsReview = false;
+      item.confidence = 1.0;
+      await db.updateItem(item);
+      if (!await _renameFileOnDisk(item)) failed++;
+    }
+    await _reload();
+    _scheduleSync(); // the file names changed, so the uploaded library list did too
+    return failed;
   }
 
   /// The user typed a better title, so search TMDB again with it, then rename the file on disk.
@@ -996,8 +1023,9 @@ class AppState extends ChangeNotifier {
 
   /// Renames the file to its tidy name: "Title (Year).ext" for movies, "Title - S01E02.ext" for episodes.
   /// Never overwrites another file, and leaves the file alone if the rename fails (read-only folder, file in use).
-  Future<void> _renameFileOnDisk(LibraryItem item) async {
-    if (item.id == null) return;
+  /// Returns false when the file needed a new name but could not get it.
+  Future<bool> _renameFileOnDisk(LibraryItem item) async {
+    if (item.id == null) return true;
     final newName = renamedFileName(
       title: item.title,
       year: item.year,
@@ -1006,14 +1034,16 @@ class AppState extends ChangeNotifier {
       episode: item.episode,
       extension: p.extension(item.path),
     );
-    if (newName == item.fileName) return;
+    if (newName == item.fileName) return true;
     final target = p.join(p.dirname(item.path), newName);
     try {
-      if (await File(target).exists()) return; // never overwrite
+      if (await File(target).exists()) return false; // never overwrite
       await File(item.path).rename(target);
       await db.updateItemPath(item.id!, target, newName);
+      return true;
     } catch (e) {
       debugPrint('Could not rename ${item.path}: $e');
+      return false;
     }
   }
 
@@ -1089,6 +1119,7 @@ class AppState extends ChangeNotifier {
     if (identical(client, _api)) return;
     final wasSignedIn = _api != null;
     _api = client;
+    _reportSig = null; // a new sign-in gets a fresh report
     // Without a key of its own, this device asks the server (which holds one) for TMDB data.
     tmdb.proxyBase = client?.baseUrl;
     tmdb.proxyToken = client?.token;
@@ -1165,6 +1196,42 @@ class AppState extends ChangeNotifier {
         _scheduleSync();
       }
     }
+  }
+
+  // ---- Download status shared with your other devices ----
+
+  // Sends the list when it changed, and every 30 seconds while something is downloading so the
+  // reader can tell a stalled download from a phone that has gone quiet.
+  Future<void> _reportDownloads() async {
+    final api = _api;
+    if (api == null || _reporting || settings.offlineMode) return;
+    final rows = [for (final r in downloads.records) downloadReport(r)];
+    final sig = jsonEncode(rows);
+    final active = downloads.records.any((r) => r.downloading);
+    final due = active && DateTime.now().difference(_reportedAt).inSeconds >= 30;
+    if (sig == _reportSig && !due) return;
+    _reporting = true;
+    try {
+      final host = Platform.localHostname;
+      await api.putDownloads(
+        deviceId: settings.deviceId,
+        deviceName: host.isEmpty || host == 'localhost' ? 'Phone' : host,
+        items: rows,
+      );
+      _reportSig = sig;
+      _reportedAt = DateTime.now();
+    } catch (e) {
+      debugPrint('Download status not sent: $e'); // tried again on the next tick
+    } finally {
+      _reporting = false;
+    }
+  }
+
+  /// What your phone last reported. Null when signed out; throws when the server cannot be reached.
+  Future<List<RemoteDownloads>?> loadRemoteDownloads() async {
+    final api = _api;
+    if (api == null || settings.offlineMode) return null;
+    return RemoteDownloads.parse(await api.deviceDownloads(), settings.deviceId);
   }
 
   // ---- Libraries of your other devices (view only) ----
@@ -1267,10 +1334,11 @@ class AppState extends ChangeNotifier {
   // ---- Status of titles that live on other devices ----
 
   /// One status for a remote title from the synced flags of its files (same rule as TitleGroup.status):
-  /// Watched when every file is, Watching when some are or one is marked so, To watch, or 0.
+  /// Watched when every file is, Re-watch, Watching when some are or one is marked so, To watch, or 0.
   int remoteStatus(RemoteTitle t) {
     final st = [for (final k in t.keys) _watched[k]?.status ?? 0];
     if (st.isNotEmpty && st.every((x) => x == 1)) return 1;
+    if (st.any((x) => x == 4)) return 4;
     if (st.any((x) => x == 1 || x == 3)) return 3;
     if (st.any((x) => x == 2)) return 2;
     return 0;
@@ -1302,7 +1370,7 @@ class AppState extends ChangeNotifier {
   List<RemoteTitle> get remoteContinue {
     final list = remoteTitles.where((t) {
       final st = [for (final k in t.keys) _watched[k]?.status ?? 0];
-      return st.isNotEmpty && !st.every((x) => x == 1) && st.any((x) => x == 3 || (t.isTv && x == 1));
+      return st.isNotEmpty && !st.every((x) => x == 1) && st.any((x) => x == 3 || x == 4 || (t.isTv && x == 1));
     }).toList();
     list.sort((a, b) => remoteLastChanged(b).compareTo(remoteLastChanged(a)));
     return list;
@@ -1311,14 +1379,14 @@ class AppState extends ChangeNotifier {
   // ---- Continue Watching ----
 
   /// Titles that were started but not finished, newest first: a series with an episode watched or
-  /// marked Watching, or a film marked Watching (also when that was set on another device).
+  /// marked Watching or Re-watch, or a film marked so (also when that was set on another device).
   List<TitleGroup> get continueWatching {
     final list = groups
         .where((g) =>
             !g.allWatched &&
             (g.kind == MediaKind.episode
-                ? g.watchedCount > 0 || g.items.any((i) => i.status == 3)
-                : g.items.any((i) => i.status == 3)))
+                ? g.watchedCount > 0 || g.items.any((i) => i.status == 3 || i.status == 4)
+                : g.items.any((i) => i.status == 3 || i.status == 4)))
         .toList();
     list.sort((a, b) => lastPlayed(b).compareTo(lastPlayed(a)));
     return list;
@@ -1378,7 +1446,9 @@ class AppState extends ChangeNotifier {
   }
 
   /// An episode that was played but not (known to be) finished is kept as "Watching".
-  Future<void> markStarted(LibraryItem item) => item.watched ? Future.value() : _setStatusMany([item], 3);
+  /// A file marked Re-watch keeps that status until it is finished.
+  Future<void> markStarted(LibraryItem item) =>
+      item.watched || item.status == 4 ? Future.value() : _setStatusMany([item], 3);
 
   // ---- AniList list (the Anime tab) ----
   List<AniEntry> aniEntries = [];

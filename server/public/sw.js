@@ -1,6 +1,6 @@
 // Service worker: caches the app shell so Reelshelf opens offline.
 // Only the shell files below are cached. Everything else (API, TMDB lookups) always goes to the network.
-const CACHE = 'reelshelf-shell-v21';
+const CACHE = 'reelshelf-shell-v22';
 const SHELL = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'icon.svg',
   'js/app.js', 'js/api.js', 'js/db.js', 'js/sync.js', 'js/parser.js', 'js/links.js', 'js/tmdb.js', 'js/library.js', 'js/anilist.js', 'js/icons.js'];
 

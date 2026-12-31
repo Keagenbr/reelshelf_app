@@ -1,6 +1,6 @@
 // Data classes and rules for in-app torrent downloads (Android only).
-// Downloads belong to ONE device: they are saved in the local database only and are never
-// sent to the private server.
+// Downloads belong to ONE device and are saved in its local database. Only a status summary
+// (no magnet link or folder) goes to the private server for your other devices to show.
 
 /// The two states a wishlist title can be in on this device.
 /// Want = the file is not on this device yet. Downloaded = the file is in the library
@@ -77,6 +77,11 @@ class DownloadRecord {
   /// All files are on disk (whether or not it is still being shared).
   bool get finished =>
       status == DownloadStatus.seeding || status == DownloadStatus.completed;
+
+  /// True when the progress bar should animate: the download is actively running but has no
+  /// percentage to show yet. Paused, queued and waiting downloads get a still bar.
+  bool get indeterminate =>
+      running && (status == DownloadStatus.fetchingInfo || progress <= 0);
 
   /// Whether the engine should be moving data for this download right now.
   bool get running =>

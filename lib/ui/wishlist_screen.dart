@@ -188,9 +188,8 @@ class WishlistScreen extends StatelessWidget {
                         ClipRRect(
                           borderRadius: BorderRadius.circular(4),
                           child: LinearProgressIndicator(
-                            value: (r.status == DownloadStatus.fetchingInfo || r.progress <= 0)
-                                ? null
-                                : r.progress.clamp(0.0, 1.0),
+                            // null animates the bar; a paused download shows a still one.
+                            value: r.indeterminate ? null : r.progress.clamp(0.0, 1.0),
                             minHeight: 4,
                             color: Palette.sky,
                             backgroundColor: Palette.border,

@@ -100,22 +100,23 @@ const tintOf = (t) => TINTS[Math.abs([...String(t)].reduce((h, c) => (h * 31 + c
 const posterBox = (url, title) => (url
   ? `<div class="po" style="background-image:url(${url})"></div>`
   : `<div class="po ph" style="background:${tintOf(title)}">${icon('film', 34)}</div>`);
-// key -> status: 0 none, 1 watched, 2 to watch, 3 watching (older records only have the yes/no flag).
+// key -> status: 0 none, 1 watched, 2 to watch, 3 watching, 4 re-watch (older records only have the yes/no flag).
 // key -> when its status last changed (used to order Continue watching)
 const watchedTimes = async () => new Map((await db.all('watched')).map((w) => [w.key, w.updatedAt ?? 0]));
 const watchedMap = async () => new Map((await db.all('watched')).map((w) => [w.key, w.status ?? (w.watched ? 1 : 0)]));
 // One status for a whole title from the status of each file.
 function groupStatus(list) {
   if (list.length && list.every((s) => s === 1)) return 1;
+  if (list.some((s) => s === 4)) return 4;
   if (list.some((s) => s === 1 || s === 3)) return 3;
   if (list.some((s) => s === 2)) return 2;
   return 0;
 }
-const STATUS_LABEL = { 1: 'Watched', 2: 'To watch', 3: 'Watching' };
-const STATUS_ICON = { 1: icon('checkCircle', 16), 2: icon('bookmark', 16), 3: icon('playCircle', 16) };
+const STATUS_LABEL = { 1: 'Watched', 2: 'To watch', 3: 'Watching', 4: 'Re-watch' };
+const STATUS_ICON = { 1: icon('checkCircle', 16), 2: icon('bookmark', 16), 3: icon('playCircle', 16), 4: icon('repeat', 16) };
 // Small round chip at the bottom-right of a tile, and the menu entries for changing the status.
 const statusChip = (st) => (st ? `<span class="chk s${st}" title="${STATUS_LABEL[st]}">${STATUS_ICON[st]}</span>` : '');
-const statusActions = (st, attr) => [3, 2, 1].map((n) => ({ label: `${STATUS_ICON[n]}<span>${STATUS_LABEL[n]}</span>${st === n ? icon('check', 14) : ''}`, attrs: `${attr} data-s="${n}"` }))
+const statusActions = (st, attr) => [3, 2, 1, 4].map((n) => ({ label: `${STATUS_ICON[n]}<span>${STATUS_LABEL[n]}</span>${st === n ? icon('check', 14) : ''}`, attrs: `${attr} data-s="${n}"` }))
   .concat(st ? [{ label: `${icon('x', 16)}<span>Clear</span>`, attrs: `${attr} data-s="0"` }] : []);
 
 // Menu entry to move a title in or out of the Anime tab.
@@ -351,12 +352,12 @@ async function vLibrary() {
 
   const ani = libTab === 'anime' ? await aniSection(dmine, mine) : '';
 
-  // Continue Watching: anything marked Watching (here or on another device) that is not finished.
+  // Continue Watching: anything marked Watching or Re-watch (here or on another device) that is not finished.
   // Status is synced, so a film started on the computer appears here too. Tap opens the info popup.
   const started = [
     ...dg.map((g) => ({ g, ref: `D:${g.gk}`, st: g.items.map((i) => w.get(i.watchKey) ?? 0), at: Math.max(0, ...g.items.map((i) => wUpdated.get(i.watchKey) ?? 0)) })),
     ...groups.map((g) => ({ g, ref: `L:${g.key}`, st: g.items.map((i) => w.get(i.wkey) ?? 0), at: Math.max(0, ...g.items.map((i) => wUpdated.get(i.wkey) ?? 0)) })),
-  ].filter((x) => x.st.some((s) => s === 3) || (x.g.isTv && x.st.some((s) => s === 1))).filter((x) => !x.st.every((s) => s === 1))
+  ].filter((x) => x.st.some((s) => s === 3 || s === 4) || (x.g.isTv && x.st.some((s) => s === 1))).filter((x) => !x.st.every((s) => s === 1))
     .sort((a, b) => b.at - a.at);
   let cont = '';
   if (started.length) {
@@ -365,7 +366,7 @@ async function vLibrary() {
       const url = await posterFor(x.g);
       const done = x.st.filter((s) => s === 1).length;
       cards.push(`<div class="tile"><div class="tl" data-info="${esc(x.ref)}" role="button" tabindex="0">${posterBox(url, x.g.title)}
-        <div class="t">${esc(x.g.title)}<small>${x.g.isTv ? `${done} / ${x.st.length} ep` : (x.g.year ?? 'Film')}</small></div></div>${statusChip(3)}</div>`);
+        <div class="t">${esc(x.g.title)}<small>${x.g.isTv ? `${done} / ${x.st.length} ep` : (x.g.year ?? 'Film')}</small></div></div>${statusChip(x.st.includes(4) ? 4 : 3)}</div>`);
     }
     cont = `<h2>Continue watching</h2><div class="grid">${cards.join('')}</div>`;
   }

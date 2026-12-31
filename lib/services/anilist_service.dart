@@ -246,7 +246,7 @@ class _Draft {
   final Map<String, int> eps = {};
 }
 
-/// A local watch status (0 none, 1 watched, 2 to watch, 3 watching) and when it was set (ms).
+/// A local watch status (0 none, 1 watched, 2 to watch, 3 watching, 4 re-watch) and when it was set (ms).
 class AniStatus {
   const AniStatus(this.status, this.updatedAt);
   final int status;
@@ -393,7 +393,12 @@ Future<AniSyncResult> runAniListSync({
         }
       } else if (aStatus == 'CURRENT' || aStatus == 'REPEATING') {
         for (final r in rows) {
-          want[r.key] = r.ep <= aProgress ? 1 : (r.ep == aProgress + 1 ? 3 : 0);
+          // While re-watching, episodes not reached yet stay marked Re-watch.
+          want[r.key] = r.ep <= aProgress
+              ? 1
+              : aStatus == 'REPEATING'
+                  ? 4
+                  : (r.ep == aProgress + 1 ? 3 : 0);
         }
       } else if (aStatus == 'PLANNING') {
         for (final r in rows) {
@@ -410,7 +415,11 @@ Future<AniSyncResult> runAniListSync({
       // Local is newer: send it to AniList.
       String status;
       int progress;
-      if (wCount > 0 && wCount >= rows.length) {
+      if (rows.any((r) => r.cur.status == 4)) {
+        // Watching it again: AniList calls this REPEATING.
+        status = 'REPEATING';
+        progress = wCount;
+      } else if (wCount > 0 && wCount >= rows.length) {
         status = 'COMPLETED';
         progress = (media['episodes'] as int?) ?? rows.length;
       } else if (wCount > 0) {

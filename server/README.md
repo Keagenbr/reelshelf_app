@@ -87,3 +87,13 @@ Users generate a shareable friend code and give it to another Reelshelf account.
   `npx wrangler d1 execute reelshelf --remote --file=server/migrations/0003_crash_reports.sql`
 - `POST /reports` (signed in) stores a crash report sent by an app that has "Send crash reports" turned on. Admins read them with `GET /admin/reports` (shown in the web app under Settings) and clear them with `POST /admin/reports/clear`.
 - `public/welcome.html` is a public page at `/welcome` with a sample-data demo, Sign in / Create account links and a self-hosting guide. It needs no account and calls no API.
+
+## Download status migration
+
+Apply this to an existing database before deploying the updated Worker:
+
+```sh
+npx wrangler d1 execute reelshelf --remote --file=server/migrations/0004_downloads.sql
+```
+
+`PUT /downloads` stores what a signed-in phone is downloading (title, state, size, speed, peers) and `GET /downloads` returns it to the same account only. Magnet links and folder paths are never sent, and friends cannot see it.

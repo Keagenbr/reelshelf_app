@@ -368,4 +368,16 @@ await test('crash reports: signed-in users send, only admins read and clear', as
   assert.equal((await call('GET', '/admin/reports', { token: adminToken })).data.reports.length, 0);
 });
 
+await test('download status is private to the account and drops magnet links', async () => {
+  const join = await call('POST', '/auth/signup', { ip: '9.9.9.1', body: { username: 'dl_owner', password: PW, inviteCode: (await call('POST', '/admin/invites', { token: adminToken, body: { days: 1 } })).data.code } });
+  const token = join.data.token;
+  const items = [{ id: 1, title: 'Film', status: 'downloading', progress: 0.5, magnet: 'magnet:?x', savePath: '/a' }, { title: 'bad', status: 'nope' }];
+  assert.equal((await call('PUT', '/downloads', { token, body: { deviceId: 'phone-0001', deviceName: 'Phone', items } })).status, 200);
+  const mine = await call('GET', '/downloads', { token });
+  assert.equal(mine.data.devices[0].items.length, 1);
+  assert.equal(mine.data.devices[0].items[0].magnet, undefined);
+  assert.equal((await call('GET', '/downloads', { token: adminToken })).data.devices.length, 0);
+  assert.equal((await call('GET', '/downloads')).status, 401);
+});
+
 console.log(`\n${passed} tests passed`);

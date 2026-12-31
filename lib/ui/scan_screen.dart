@@ -68,9 +68,22 @@ class ScanScreen extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 20),
-        const Text(
-          'Needs review',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Needs review',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+              ),
+            ),
+            // Only worth a button when there is more than one to accept.
+            if (review.length > 1)
+              FilledButton.icon(
+                icon: const Icon(Icons.done_all_rounded, size: 18),
+                label: Text('Accept all (${review.length})'),
+                onPressed: app.scanning ? null : () => _confirmAcceptAll(context, app),
+              ),
+          ],
         ),
         const SizedBox(height: 8),
         if (review.isEmpty)
@@ -119,6 +132,30 @@ class ScanScreen extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+// Ask first, because this renames many files at once.
+Future<void> _confirmAcceptAll(BuildContext context, AppState app) async {
+  final count = app.needsReview.length;
+  final messenger = ScaffoldMessenger.of(context);
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text('Accept all $count?'),
+      content: const Text('Each best guess is accepted and the files are renamed to match.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Accept all')),
+      ],
+    ),
+  );
+  if (ok != true) return;
+  final failed = await app.acceptAllReviews();
+  if (failed > 0) {
+    messenger.showSnackBar(SnackBar(
+      content: Text('Accepted. $failed could not be renamed (file in use, or the name is taken).'),
+    ));
   }
 }
 

@@ -116,7 +116,7 @@ class _TitleInfoScreenState extends State<TitleInfoScreen> {
           const SizedBox(height: 20),
           switch (badge) {
             TitleBadge.want => _WantBody(wish: w),
-            TitleBadge.downloading => _DownloadingBody(wish: w),
+            TitleBadge.downloading => _WishDownloadBody(wish: w),
             TitleBadge.downloaded => _DownloadedBody(group: group),
           },
         ],
@@ -196,9 +196,23 @@ class _WantBody extends StatelessWidget {
 
 // ---- State: Downloading ----
 
-class _DownloadingBody extends StatelessWidget {
-  const _DownloadingBody({required this.wish});
+// Finds the wishlist title's download and shows the shared details for it.
+class _WishDownloadBody extends StatelessWidget {
+  const _WishDownloadBody({required this.wish});
   final WishlistEntry wish;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = context.watch<AppState>().downloadForWish(wish);
+    return r == null ? const SizedBox.shrink() : DownloadDetails(record: r);
+  }
+}
+
+/// Progress ring, speeds, buttons and save folder for one download.
+/// Shared by the title info screen and the Download info screen.
+class DownloadDetails extends StatelessWidget {
+  const DownloadDetails({super.key, required this.record});
+  final DownloadRecord record;
 
   // A bordered card like the ones in the design.
   Widget _card(Widget child) => Container(
@@ -226,8 +240,9 @@ class _DownloadingBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
-    final r = app.downloadForWish(wish);
-    if (r == null) return const SizedBox.shrink();
+    final r = record;
+    final finished = r.finished;
+    final failed = r.status == DownloadStatus.error;
     final pct = (r.progress.clamp(0.0, 1.0) * 100).round();
     final paused = isPausedDownload(r);
     final eta = etaText(r);
@@ -255,7 +270,7 @@ class _DownloadingBody extends StatelessWidget {
                       children: [
                         SizedBox.expand(
                           child: CircularProgressIndicator(
-                            value: r.status == DownloadStatus.fetchingInfo ? null : r.progress.clamp(0.0, 1.0),
+                            value: r.indeterminate ? null : r.progress.clamp(0.0, 1.0), // still when paused
                             strokeWidth: 8,
                             strokeCap: StrokeCap.round,
                             color: Palette.teal,
@@ -283,8 +298,14 @@ class _DownloadingBody extends StatelessWidget {
                             ]))
                           else
                             Text(downloadStatusLine(r)),
-                          Text(paused ? 'Paused' : '${formatRate(r.downRate)} down · ${formatRate(r.upRate)} up'),
-                          Text([if (!paused && eta != null) eta, peers].join(' · ')),
+                          if (failed)
+                            Text(r.error ?? 'Failed')
+                          else if (finished)
+                            const Text('Finished')
+                          else ...[
+                            Text(paused ? 'Paused' : '${formatRate(r.downRate)} down · ${formatRate(r.upRate)} up'),
+                            Text([if (!paused && eta != null) eta, peers].join(' · ')),
+                          ],
                         ],
                       ),
                     ),
@@ -294,20 +315,27 @@ class _DownloadingBody extends StatelessWidget {
               const SizedBox(height: 14),
               Row(
                 children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      style: btnStyle,
-                      icon: Icon(paused ? Icons.play_arrow_rounded : Icons.pause_rounded, size: 20),
-                      label: Text(paused ? 'Resume' : 'Pause'),
-                      onPressed: () => togglePause(context, r),
+                  // A finished download has nothing to pause; a failed one can be retried.
+                  if (!finished) ...[
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: btnStyle,
+                        icon: Icon(
+                          failed ? Icons.refresh_rounded : paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                          size: 20,
+                        ),
+                        label: Text(failed ? 'Try again' : paused ? 'Resume' : 'Pause'),
+                        onPressed: () => failed ? app.downloads.resume(r) : togglePause(context, r),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
+                    const SizedBox(width: 10),
+                  ],
                   Expanded(
                     child: OutlinedButton(
                       style: btnStyle,
-                      onPressed: () => confirmCancelDownload(context, r),
-                      child: const Text('Cancel'),
+                      // Removing a finished download keeps its files, so it needs no warning.
+                      onPressed: () => finished ? app.downloads.cancel(r) : confirmCancelDownload(context, r),
+                      child: Text(finished ? 'Remove from list' : 'Cancel'),
                     ),
                   ),
                 ],

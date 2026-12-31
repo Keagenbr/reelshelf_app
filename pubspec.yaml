@@ -1,39 +1,39 @@
 name: reelshelf
 description: Offline-first library and tracker for downloaded movies and shows.
-publish_to: 'none'
-version: 4.0.0+1
+publish_to: "none"
+version: 4.1.5+1
 
 environment:
-  sdk: '>=3.9.0 <4.0.0'
+  sdk: ">=3.9.0 <4.0.0"
 
 dependencies:
   flutter:
     sdk: flutter
-  provider: ^6.1.2               # simple state management (ChangeNotifier)
-  sqflite: ^2.3.3                # SQLite API (sqflite_common_ffi supplies the engine on Windows and Linux)
-  sqflite_common_ffi: ^2.3.3     # SQLite on Windows and Linux
-  sqlite3_flutter_libs: ^0.5.24  # bundles the SQLite library for Windows and Linux
-  path: ^1.9.0                   # join file paths safely on every OS
-  path_provider: ^2.1.3          # app data folder and the default video folder
-  http: ^1.2.1                   # TMDB requests and poster downloads
-  file_picker: ^8.0.0            # folder picker and "choose player" picker
-  shared_preferences: ^2.2.3     # small settings (folders, API key, toggles)
+  provider: ^6.1.2 # simple state management (ChangeNotifier)
+  sqflite: ^2.3.3 # SQLite API (sqflite_common_ffi supplies the engine on Windows and Linux)
+  sqflite_common_ffi: ^2.3.3 # SQLite on Windows and Linux
+  sqlite3_flutter_libs: ^0.5.24 # bundles the SQLite library for Windows and Linux
+  path: ^1.9.0 # join file paths safely on every OS
+  path_provider: ^2.1.3 # app data folder and the default video folder
+  http: ^1.2.1 # TMDB requests and poster downloads
+  file_picker: ^8.0.0 # folder picker and "choose player" picker
+  shared_preferences: ^2.2.3 # small settings (folders, API key, toggles)
   flutter_secure_storage: ^9.2.2 # keeps the AniList link in the system keychain
-  url_launcher: ^6.3.0           # opens link sources in the browser
+  url_launcher: ^6.3.0 # opens link sources in the browser
   # In-app video player (Windows only; mpv based, plays MKV/HEVC)
   media_kit: ^1.1.11
   media_kit_video: ^1.2.5
   media_kit_libs_windows_video: ^1.0.11
-  connectivity_plus: ^6.0.3      # tells Wi-Fi from mobile data for the download rules (Android)
-  network_info_plus: ^6.0.0      # the name of the Wi-Fi, for "only on these networks" (Android)
-  app_links: ^6.3.0              # receives magnet links opened from other apps (Android)
+  connectivity_plus: ^6.0.3 # tells Wi-Fi from mobile data for the download rules (Android)
+  network_info_plus: ^6.0.0 # the name of the Wi-Fi, for "only on these networks" (Android)
+  app_links: ^6.3.0 # receives magnet links opened from other apps (Android)
   flutter_foreground_task: ^9.1.0 # keeps downloads running in the background with a notification (Android)
-  crypto: ^3.0.3                 # SHA-256 check of an app update before it installs
-  lucide_icons_flutter: '>=1.1.0'  # Lucide outline icons (same family as the web app); used only through lib/ui/app_icons.dart
-  permission_handler: ^11.3.1    # asks for access to the phone's videos (Android)
-  open_filex: ^4.5.0             # opens a video in the phone's player (Android)
+  crypto: ^3.0.3 # SHA-256 check of an app update before it installs
+  lucide_icons_flutter: ">=1.1.0" # Lucide outline icons (same family as the web app); used only through lib/ui/app_icons.dart
+  permission_handler: ^11.3.1 # asks for access to the phone's videos (Android)
+  open_filex: ^4.5.0 # opens a video in the phone's player (Android)
   android_intent_plus: ^5.2.0
-  package_info_plus: ^8.0.0      # the installed app version, for the update check
+  package_info_plus: ^8.0.0 # the installed app version, for the update check
 
 dev_dependencies:
   flutter_test:
@@ -43,4 +43,4 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/CHANGELOG.md  # shown in the "What's new" popup
+    - assets/CHANGELOG.md # shown in the "What's new" popup

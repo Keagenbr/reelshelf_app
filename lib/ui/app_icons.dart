@@ -19,5 +19,6 @@ class AppIcons {
   static const IconData bookmark = LucideIcons.bookmark;
   static const IconData watched = LucideIcons.circleCheck;
   static const IconData watching = LucideIcons.circlePlay;
+  static const IconData rewatch = LucideIcons.repeat; // watching a title again
   static const IconData notSet = LucideIcons.circlePlus;
 }

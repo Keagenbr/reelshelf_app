@@ -25,7 +25,7 @@ export async function removeWish(db, uid) {
   const w = await db.get('wishlist', uid);
   if (w) await db.put('wishlist', uid, { ...w, deleted: true, updatedAt: Date.now() }); // tombstone, so other devices delete too
 }
-// status: 0 none, 1 watched, 2 to watch, 3 watching. `watched` stays as the yes/no form.
+// status: 0 none, 1 watched, 2 to watch, 3 watching, 4 re-watch. `watched` stays as the yes/no form.
 export async function setStatus(db, key, status) {
   await db.put('watched', key, { key, watched: status === 1, status, updatedAt: Date.now() });
 }

@@ -111,7 +111,7 @@ class AppDatabase {
     await _createDownloadTable(db);
   }
 
-  // Added in version 5: one row per torrent download. Local to this device, never synced.
+  // Added in version 5: one row per torrent download. Local to this device; only a status summary is shared (core/remote_downloads.dart).
   Future<void> _createDownloadTable(Database db) async {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS dl_torrents(

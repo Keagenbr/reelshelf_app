@@ -60,13 +60,18 @@ class LibraryItem {
   String? posterLocal; // poster image saved on disk so it works offline
   String? overview;
   // Not stored on the item: AppState fills it in from the synced `watched` table when loading.
-  // Watch status: 0 = not set, 1 = watched, 2 = to watch, 3 = watching.
+  // Watch status: 0 = not set, 1 = watched, 2 = to watch, 3 = watching,
+  // 4 = re-watch (watching it again now).
   int status;
   bool get watched => status == 1;
   set watched(bool v) => status = v ? 1 : 0;
   int addedAt; // milliseconds since epoch
   double confidence;
   bool needsReview;
+
+  /// True when the person accepted or typed this match. The filename parser never scores above 0.9,
+  /// so full confidence without a review flag means the match is settled.
+  bool get confirmed => !needsReview && confidence >= 1.0;
   bool
   anime; // TMDB says Animation + Japanese (the user can override it per title)
 
@@ -146,10 +151,11 @@ class TitleGroup {
   int get watchedCount => items.where((i) => i.watched).length;
   bool get allWatched => watchedCount == items.length;
 
-  // One status for the whole title: Watched when every file is, Watching when some are or one is
-  // marked so, To watch when marked and nothing is started, otherwise 0.
+  // One status for the whole title: Watched when every file is, Re-watch while any file is still
+  // being watched again, Watching when some are watched or one is marked so, To watch when marked and nothing is started, otherwise 0.
   int get status {
     if (items.isNotEmpty && allWatched) return 1;
+    if (items.any((i) => i.status == 4)) return 4; // checked before Watching: a re-watch is part done
     if (watchedCount > 0 || items.any((i) => i.status == 3)) return 3;
     if (items.any((i) => i.status == 2)) return 2;
     return 0;
@@ -256,5 +262,6 @@ const watchStatusOptions = <int, String>{
   2: 'To watch',
   3: 'Watching',
   1: 'Watched',
+  4: 'Re-watch',
 };
 String watchStatusLabel(int s) => watchStatusOptions[s] ?? 'Set status';

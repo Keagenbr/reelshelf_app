@@ -20,7 +20,7 @@ class PosterTile extends StatefulWidget {
   final TitleGroup group;
   final VoidCallback onTap;
   final ValueChanged<int>
-  onSetStatus; // 1 watched, 2 to watch, 3 watching, 0 clear
+  onSetStatus; // 1 watched, 2 to watch, 3 watching, 4 re-watch, 0 clear
 
   @override
   State<PosterTile> createState() => _PosterTileState();

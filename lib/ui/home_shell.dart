@@ -14,6 +14,7 @@ import 'changelog_ui.dart';
 import 'update_ui.dart';
 import 'add_download_sheet.dart';
 import 'downloads_screen.dart';
+import 'remote_downloads_screen.dart';
 import 'library_screen.dart';
 import 'scan_screen.dart';
 import 'settings_screen.dart';
@@ -64,11 +65,13 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
-  // Same order for the bottom bar and the side rail. Downloads exist on Android only.
+  // Same order for the bottom bar and the side rail. Android downloads; computers show the
+  // phone's download status in the same place.
   static final _pages = <Widget>[
     const LibraryScreen(),
     const WishlistScreen(),
-    if (DownloadManager.supported) const DownloadsScreen(),
+    // On a computer build() swaps this for a copy that knows whether the tab is showing.
+    DownloadManager.supported ? const DownloadsScreen() : const RemoteDownloadsScreen(active: false),
     const ScanScreen(),
     const SettingsScreen(),
   ];
@@ -76,14 +79,14 @@ class _HomeShellState extends State<HomeShell> {
   static final _labels = [
     'Library',
     'Wishlist',
-    if (DownloadManager.supported) 'Downloads',
+    'Downloads',
     'Scan',
     'Settings',
   ];
   static final _icons = [
     AppIcons.library,
     AppIcons.bookmark,
-    if (DownloadManager.supported) Icons.download_rounded,
+    Icons.download_rounded,
     AppIcons.scan,
     AppIcons.settings,
   ];
@@ -101,7 +104,16 @@ class _HomeShellState extends State<HomeShell> {
     }
 
     // IndexedStack keeps each screen alive so scroll positions are not lost.
-    final body = IndexedStack(index: _index, children: _pages);
+    final downloadsTab = _labels.indexOf('Downloads');
+    final body = IndexedStack(
+      index: _index,
+      children: [
+        for (var i = 0; i < _pages.length; i++)
+          i == downloadsTab && !DownloadManager.supported
+              ? RemoteDownloadsScreen(active: _index == i)
+              : _pages[i],
+      ],
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {

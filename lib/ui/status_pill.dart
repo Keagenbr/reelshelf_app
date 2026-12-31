@@ -1,4 +1,4 @@
-// A pill-shaped dropdown for the watch status: To watch, Watching or Watched.
+// A pill-shaped dropdown for the watch status: To watch, Watching, Watched or Re-watch.
 // Used on library posters (shown on hover) and on the title screens.
 
 import 'package:flutter/material.dart';
@@ -12,6 +12,7 @@ IconData statusIcon(int status) => switch (status) {
   1 => AppIcons.watched,
   2 => AppIcons.bookmark,
   3 => AppIcons.watching,
+  4 => AppIcons.rewatch,
   _ => AppIcons.notSet,
 };
 
@@ -20,6 +21,7 @@ Color statusColor(int status) => switch (status) {
   1 => Palette.teal,
   2 => const Color(0xFF8AB4F8),
   3 => Palette.amber,
+  4 => const Color(0xFFB79CFF), // purple, so it is not mistaken for Watching
   _ => Palette.muted,
 };
 

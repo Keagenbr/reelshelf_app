@@ -8,6 +8,7 @@ import '../core/download_models.dart';
 import '../state/app_state.dart';
 import '../state/download_manager.dart';
 import 'add_download_sheet.dart';
+import 'download_info_screen.dart';
 import 'download_log_screen.dart';
 import 'download_settings_screen.dart';
 import 'theme.dart';
@@ -159,7 +160,11 @@ class _DownloadCard extends StatelessWidget {
     };
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
-      child: Padding(
+      clipBehavior: Clip.antiAlias, // keeps the tap ripple inside the rounded corners
+      child: InkWell(
+        // Tapping the card opens Download info (a long press still drags to reorder).
+        onTap: () => openDownloadInfo(context, r),
+        child: Padding(
         padding: const EdgeInsets.fromLTRB(14, 12, 6, 10),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -179,6 +184,7 @@ class _DownloadCard extends StatelessWidget {
                 IconButton(tooltip: 'Try again', icon: const Icon(Icons.refresh_rounded), onPressed: () => manager.resume(r)),
               PopupMenuButton<String>(
                 onSelected: (v) async {
+                  if (v == 'info') openDownloadInfo(context, r);
                   if (v == 'top') await manager.moveToTop(r);
                   if (v == 'remove') await manager.cancel(r);
                   if (v == 'delete') {
@@ -200,6 +206,7 @@ class _DownloadCard extends StatelessWidget {
                   }
                 },
                 itemBuilder: (_) => [
+                  const PopupMenuItem(value: 'info', child: Text('Info')),
                   if (r.downloading || r.status == DownloadStatus.paused)
                     const PopupMenuItem(value: 'top', child: Text('Move to top of the queue')),
                   PopupMenuItem(value: 'remove', child: Text(r.finished ? 'Remove from list' : 'Cancel download')),
@@ -216,7 +223,7 @@ class _DownloadCard extends StatelessWidget {
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(4),
                       child: LinearProgressIndicator(
-                        value: r.status == DownloadStatus.fetchingInfo ? null : r.progress,
+                        value: r.indeterminate ? null : r.progress, // still when paused
                         minHeight: 5,
                         color: color,
                         backgroundColor: Colors.white12,
@@ -227,6 +234,7 @@ class _DownloadCard extends StatelessWidget {
               ]),
             ),
           ],
+        ),
         ),
       ),
     );

@@ -16,6 +16,8 @@ const PASSWORD_MIN = 12; // length beats complexity rules; no "must contain a sy
 const PASSWORD_MAX = 200;
 const MAX_LIBRARY_ITEMS = 5000; // titles one device may publish for the web app's list
 const MAX_LIBRARY_DEVICES = 10;
+const MAX_DOWNLOADS = 100; // downloads one phone may report
+const DOWNLOAD_STATUSES = ['fetchingInfo', 'downloading', 'queued', 'waiting', 'paused', 'seeding', 'completed', 'error'];
 const MAX_LIBRARY_JSON = 900000; // stays well under D1's 2 MB row limit
 const STATUSES = ['wanted', 'downloading', 'downloaded'];
 // Invite codes skip look-alike characters (0/O, 1/I/L).
@@ -429,6 +431,7 @@ async function exportAccount(request, env) {
   const wishlist = await env.DB.prepare('SELECT uid, title, year, status, updated_at, deleted FROM wishlist WHERE user_id = ?').bind(me.id).all();
   const watched = await env.DB.prepare('SELECT key, watched, updated_at FROM watched WHERE user_id = ?').bind(me.id).all();
   const snaps = await env.DB.prepare('SELECT device_id, device_name, data, item_count, updated_at FROM library_snapshots WHERE user_id = ?').bind(me.id).all();
+  const dls = await env.DB.prepare('SELECT device_id, device_name, data, updated_at FROM download_snapshots WHERE user_id = ?').bind(me.id).all();
   const friends = await env.DB.prepare(
     `SELECT u.username, f.created_at FROM friendships f JOIN users u ON u.id = CASE WHEN f.user_a = ? THEN f.user_b ELSE f.user_a END
      WHERE f.user_a = ? OR f.user_b = ?`,
@@ -443,6 +446,7 @@ async function exportAccount(request, env) {
     wishlist: wishlist.results,
     watched: watched.results,
     libraryDevices: snaps.results.map((s) => ({ deviceId: s.device_id, deviceName: s.device_name, itemCount: s.item_count, updatedAt: s.updated_at, items: JSON.parse(s.data || '[]') })),
+    downloadStatus: dls.results.map((d) => ({ deviceId: d.device_id, deviceName: d.device_name, updatedAt: d.updated_at, items: JSON.parse(d.data || '[]') })),
     friends: friends.results,
     signedInDevices: sessions.results,
   });
@@ -465,6 +469,7 @@ async function deleteAccount(request, env) {
     env.DB.prepare('DELETE FROM friend_codes WHERE user_id = ?').bind(me.id),
     env.DB.prepare('DELETE FROM library_snapshots WHERE user_id = ?').bind(me.id),
     env.DB.prepare('DELETE FROM crash_reports WHERE user_id = ?').bind(me.id),
+    env.DB.prepare('DELETE FROM download_snapshots WHERE user_id = ?').bind(me.id),
     env.DB.prepare('DELETE FROM watched WHERE user_id = ?').bind(me.id),
     env.DB.prepare('DELETE FROM wishlist WHERE user_id = ?').bind(me.id),
     env.DB.prepare('DELETE FROM profiles WHERE user_id = ?').bind(me.id),
@@ -574,8 +579,8 @@ async function sync(request, env) {
   const watchedRows = watchedIn.map((x) => {
     const ok = x && typeof x.key === 'string' && x.key.length > 0 && x.key.length <= 300 && isInt(x.updatedAt);
     if (!ok) fail(400, 'A watched item is not valid');
-    // status: 0 none, 1 watched, 2 to watch, 3 watching. Older clients send only the yes/no `watched`.
-    const status = Number.isInteger(x.status) && x.status >= 0 && x.status <= 3 ? x.status : (x.watched ? 1 : 0);
+    // status: 0 none, 1 watched, 2 to watch, 3 watching, 4 re-watch. Older clients send only the yes/no `watched`.
+    const status = Number.isInteger(x.status) && x.status >= 0 && x.status <= 4 ? x.status : (x.watched ? 1 : 0);
     return [me.id, x.key, status, x.updatedAt];
   });
 
@@ -671,6 +676,58 @@ async function getLibrary(request, env) {
   const rows = await env.DB.prepare('SELECT device_id, device_name, data, updated_at FROM library_snapshots WHERE user_id = ? ORDER BY updated_at DESC')
     .bind(me.id).all();
   return json({
+    devices: (rows.results ?? []).map((r) => ({
+      deviceId: r.device_id, deviceName: r.device_name, updatedAt: r.updated_at, items: JSON.parse(r.data),
+    })),
+  });
+}
+
+// ---------- Download status (the phone reports, your other devices read) ----------
+// Only what is needed to draw a progress list. Magnet links and folder paths are never stored.
+function cleanDownload(d) {
+  if (!d || typeof d !== 'object' || typeof d.title !== 'string' || !d.title.trim()) return null;
+  if (!DOWNLOAD_STATUSES.includes(d.status)) return null;
+  const count = (v) => (Number.isFinite(v) && v > 0 ? Math.round(v) : 0);
+  return {
+    id: count(d.id),
+    title: d.title.trim().slice(0, 300),
+    status: d.status,
+    progress: Number.isFinite(d.progress) ? Math.min(1, Math.max(0, d.progress)) : 0,
+    totalBytes: count(d.totalBytes),
+    doneBytes: count(d.doneBytes),
+    downRate: count(d.downRate),
+    upRate: count(d.upRate),
+    peers: count(d.peers),
+  };
+}
+
+async function putDownloads(request, env) {
+  const me = await authenticate(request, env);
+  const body = await readJson(request);
+  const deviceId = String(body.deviceId ?? '');
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(deviceId)) fail(400, 'Bad device id');
+  const deviceName = String(body.deviceName ?? 'Phone').trim().slice(0, 60) || 'Phone';
+  if (!Array.isArray(body.items)) fail(400, 'Expected a list of downloads');
+  const items = body.items.slice(0, MAX_DOWNLOADS).map(cleanDownload).filter(Boolean);
+  const existing = await env.DB.prepare('SELECT 1 AS x FROM download_snapshots WHERE user_id = ? AND device_id = ?').bind(me.id, deviceId).first();
+  if (!existing) {
+    const n = (await env.DB.prepare('SELECT COUNT(*) AS n FROM download_snapshots WHERE user_id = ?').bind(me.id).first()).n;
+    if (n >= MAX_LIBRARY_DEVICES) fail(400, 'Too many devices have reported downloads');
+  }
+  await env.DB.prepare(
+    `INSERT INTO download_snapshots(user_id, device_id, device_name, data, updated_at) VALUES(?,?,?,?,?)
+     ON CONFLICT(user_id, device_id) DO UPDATE SET device_name = excluded.device_name, data = excluded.data,
+       updated_at = excluded.updated_at`,
+  ).bind(me.id, deviceId, deviceName, JSON.stringify(items), now()).run();
+  return json({ ok: true, count: items.length });
+}
+
+async function getDownloads(request, env) {
+  const me = await authenticate(request, env);
+  const rows = await env.DB.prepare('SELECT device_id, device_name, data, updated_at FROM download_snapshots WHERE user_id = ? ORDER BY updated_at DESC')
+    .bind(me.id).all();
+  return json({
+    serverTime: now(), // lets the reader work out the age without trusting its own clock
     devices: (rows.results ?? []).map((r) => ({
       deviceId: r.device_id, deviceName: r.device_name, updatedAt: r.updated_at, items: JSON.parse(r.data),
     })),
@@ -820,6 +877,8 @@ export default {
       if (disconnect && method === 'DELETE') return await disconnectFriend(request, env, disconnect[1]);
       if (path === '/library' && method === 'PUT') return await putLibrary(request, env);
       if (path === '/library' && method === 'GET') return await getLibrary(request, env);
+      if (path === '/downloads' && method === 'PUT') return await putDownloads(request, env);
+      if (path === '/downloads' && method === 'GET') return await getDownloads(request, env);
       if (path.startsWith('/tmdb/') && method === 'GET') return await tmdbProxy(request, env, url);
       if (path === '/me' && method === 'GET') {
         const me = await authenticate(request, env);
