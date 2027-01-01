@@ -10,11 +10,12 @@ directory = "./public"
 run_worker_first = ["/auth/*", "/me", "/sync", "/library", "/friends", "/friends/*", "/tmdb/*", "/admin/*", "/reports", "/account/*", "/users/*", "/health"]
 
 # D1 database. Create it with: npx wrangler d1 create reelshelf
-# then paste the printed database_id below.
+# Do not paste the id here. Put it in the D1_DATABASE_ID environment variable (or in server/.env);
+# scripts/wrangler.mjs fills it in when you run `npm run deploy` or `npm run db`.
 [[d1_databases]]
 binding = "DB"
 database_name = "reelshelf"
-database_id = "f412de82-6f06-43b5-831a-081a0b853696"
+database_id = "${D1_DATABASE_ID}"
 
 # Secrets (set with `npx wrangler secret put NAME`, never written in this file):
 #   BOOTSTRAP_CODE   one-time code that lets the FIRST account sign up as admin

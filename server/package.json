@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "deploy": "wrangler deploy",
+    "deploy": "node scripts/wrangler.mjs deploy",
+    "db": "node scripts/wrangler.mjs d1 execute reelshelf --remote",
     "test": "node --no-warnings test/run-tests.mjs && node --no-warnings test/web-tests.mjs && node --no-warnings test/anilist-tests.mjs"
   },
   "devDependencies": { "wrangler": "^4.0.0" }

@@ -71,16 +71,16 @@
 <pre class="code"><code>npm install
 npx wrangler login
 npx wrangler d1 create reelshelf
-# paste the printed database_id into wrangler.toml
-npx wrangler d1 execute reelshelf --remote --file=schema.sql
+# copy .env.example to .env and set D1_DATABASE_ID to the printed id
+npm run db -- --file=schema.sql
 npx wrangler secret put BOOTSTRAP_CODE   # your first sign-up code
 npx wrangler secret put TMDB_KEY         # your TMDB v3 key
-npx wrangler deploy</code></pre>
+npm run deploy</code></pre>
     <ol class="steps" start="3">
       <li>Open the address it prints (for example <code>https://reelshelf-api.yourname.workers.dev</code>). On the sign-in page choose <b>Create account</b> and use the bootstrap code: the first account becomes the admin.</li>
       <li>As admin, create 7-day invite codes in <b>Settings</b> for friends and family. In the Android and Windows apps, type your server address on the first screen.</li>
     </ol>
-    <p class="fine">Updating later: run <code>npx wrangler deploy</code> again. If a release adds a database table, it ships a file in <code>server/migrations/</code> to apply with <code>npx wrangler d1 execute reelshelf --remote --file=...</code>.</p>
+    <p class="fine">Updating later: run <code>npm run deploy</code> again. If a release adds a database table, it ships a file in <code>server/migrations/</code> to apply with <code>npm run db -- --file=migrations/...</code>.</p>
   </section>
 </main>
 

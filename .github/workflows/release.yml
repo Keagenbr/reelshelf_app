@@ -121,7 +121,7 @@ jobs:
       # The server folder as a zip, for people who host their own server (linked from the /welcome page).
       - name: Zip the server folder
         run: |
-          zip -qr dist/Reelshelf-server.zip server -x 'server/node_modules/*' 'server/.wrangler/*'
+          zip -qr dist/Reelshelf-server.zip server -x 'server/node_modules/*' 'server/.wrangler/*' 'server/.env' 'server/wrangler.generated.toml'
       # The release description (also shown in the app's update popup) comes from assets/CHANGELOG.md:
       # the section whose heading starts with the tag's version, for example "## 4.0.1 - ...".
       - name: Write the release notes from the changelog

@@ -64,10 +64,10 @@ Run these in the `server/` folder of this repository, one at a time.
 | 1 | `npm install` | It finishes without errors |
 | 2 | `npx wrangler login` | A browser opens. Click Allow. The terminal says "Successfully logged in" |
 | 3 | `npx wrangler d1 create reelshelf` | It prints a block containing `database_id = "..."` |
-| 4 | Open `wrangler.toml`, replace `PASTE_YOUR_DATABASE_ID_HERE` with that id, save | |
-| 5 | `npx wrangler d1 execute reelshelf --remote --file=schema.sql` | It lists the tables it created |
+| 4 | Copy `.env.example` to `.env`, set `D1_DATABASE_ID` to that id, save | |
+| 5 | `npm run db -- --file=schema.sql` | It lists the tables it created |
 | 6 | `npx wrangler secret put BOOTSTRAP_CODE` | It asks for a value. Type a long random phrase (nothing shows while you type) and write it down: it is your first sign-up code |
-| 7 | `npx wrangler deploy` | It prints your server address, for example `https://reelshelf-api.yourname.workers.dev` |
+| 7 | `npm run deploy` | It prints your server address, for example `https://reelshelf-api.yourname.workers.dev` |
 | 8 | Open `<your address>/health` in a browser | It shows `{"ok":true}`. Opening `<your address>/` shows the web app's sign-in page |
 
 Keep two things: **the server address** and **the bootstrap code**.
@@ -131,8 +131,8 @@ They enter the address, choose Sign up and use that code.
 Run these in the `server` folder, in order. Both are safe to repeat:
 
 ```
-npx wrangler d1 execute reelshelf --remote --file=schema.sql
-npx wrangler deploy
+npm run db -- --file=schema.sql
+npm run deploy
 ```
 
 The first adds the tables (your computer's library list). The second publishes the new server and web app.
@@ -158,7 +158,7 @@ Put one TMDB key on the server and every signed-in device gets posters, episode 
 ```
 cd server
 npx wrangler secret put TMDB_KEY      # paste your free TMDB v3 API key
-npx wrangler deploy
+npm run deploy
 ```
 
 A device can still use its own key (Settings), which is used instead of the server's.
@@ -166,7 +166,7 @@ A device can still use its own key (Settings), which is used instead of the serv
 ## Anime tab and AniList
 
 - The **Anime** tab holds titles TMDB lists as Animation with Japanese original language. Any title can be moved in or out: the "Count as anime" switch on its page (desktop) or its ⋮ menu (phone). Press Settings > Refresh cached data once so the existing library gets flagged.
-- **AniList (public profile, read only).** In the web app open Settings > Profile > Connect AniList and enter your AniList user name (your list must be public: AniList Settings > Anime & Manga, "Private" off). No login or token is needed and nothing is written to AniList. The Library > Anime tab then shows your Watching, Plan to watch and Watched anime with covers; a download icon marks the ones you already have as files, and tapping one opens an info card with details and the trailer. The desktop and Android apps have the same box in Profile and pull your AniList progress into their watch status. AniList is called from your device, never from the server, because AniList blocks shared Cloudflare Workers addresses. If you linked AniList with an older version, run `npx wrangler d1 execute reelshelf --remote --file=schema.sql` once: it deletes the old server-side token table.
+- **AniList (public profile, read only).** In the web app open Settings > Profile > Connect AniList and enter your AniList user name (your list must be public: AniList Settings > Anime & Manga, "Private" off). No login or token is needed and nothing is written to AniList. The Library > Anime tab then shows your Watching, Plan to watch and Watched anime with covers; a download icon marks the ones you already have as files, and tapping one opens an info card with details and the trailer. The desktop and Android apps have the same box in Profile and pull your AniList progress into their watch status. AniList is called from your device, never from the server, because AniList blocks shared Cloudflare Workers addresses. If you linked AniList with an older version, run `npm run db -- --file=schema.sql` once: it deletes the old server-side token table.
 
 ## Episode names and live wishlist search
 

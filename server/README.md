@@ -17,16 +17,17 @@ npx wrangler login                            # opens a browser: click Allow
 npx wrangler d1 create reelshelf              # prints database_id = "..."
 ```
 
-Open `wrangler.toml` and replace `PASTE_YOUR_DATABASE_ID_HERE` with that id. Then:
+Copy `.env.example` to `.env` and set `D1_DATABASE_ID` to that id (or set it as an environment variable). Then:
 
 ```bash
-npx wrangler d1 execute reelshelf --remote --file=schema.sql   # creates the tables
+npm run db -- --file=schema.sql               # creates the tables
 npx wrangler secret put BOOTSTRAP_CODE        # type a long random phrase (hidden while typing) and write it down
-npx wrangler deploy                           # prints https://reelshelf-api.<you>.workers.dev
+npm run deploy                                # prints https://reelshelf-api.<you>.workers.dev
 ```
 
 Check it: open `https://reelshelf-api.<you>.workers.dev/health` in a browser. It should show `{"ok":true}`.
-To change the bootstrap code later, run the `secret put` line again. To redeploy after editing code, run `npx wrangler deploy`.
+To change the bootstrap code later, run the `secret put` line again. To redeploy after editing code, run `npm run deploy`.
+Cloudflare Git builds: add `D1_DATABASE_ID` as a build variable and set the deploy command to `npm run deploy`.
 
 ## First account (admin)
 
@@ -45,7 +46,7 @@ in 7 days. Send it to your friend with the server address.
 - Five wrong passwords lock a username for 15 minutes; guessing invite codes is throttled per address.
 - Everything runs over HTTPS on workers.dev. Do not put the server on plain HTTP.
 - For extra safety add a Cloudflare rate-limiting rule on `/auth/*` in the dashboard.
-- To remove a user or revoke a session, run SQL with `npx wrangler d1 execute reelshelf --remote --command "..."`.
+- To remove a user or revoke a session, run SQL with `npm run db -- --command "..."`.
 
 ## Test
 
@@ -56,7 +57,7 @@ npm test      # needs Node 22 or newer; no packages required
 ## Web app (v4)
 
 `public/` holds the mobile web app. `wrangler.toml` serves it as static assets and only runs the Worker first for the API
-paths (`/auth/*`, `/me`, `/sync`, `/admin/*`, `/users/*`, `/health`). Same origin means no CORS and one `npx wrangler deploy`.
+paths (`/auth/*`, `/me`, `/sync`, `/admin/*`, `/users/*`, `/health`). Same origin means no CORS and one `npm run deploy`.
 Tests: `node --no-warnings test/run-tests.mjs` (API) and `node --no-warnings test/web-tests.mjs` (web logic against the real Worker).
 If you change a file in `public/`, bump `CACHE` in `public/sw.js` so phones pick up the new version.
 
@@ -75,7 +76,7 @@ If you change a file in `public/`, bump `CACHE` in `public/sw.js` so phones pick
 Before deploying the updated Worker, apply the additive migration to an existing D1 database:
 
 ```sh
-npx wrangler d1 execute reelshelf --remote --file=server/migrations/0002_friends.sql
+npm run db -- --file=migrations/0002_friends.sql
 ```
 
 Users generate a shareable friend code and give it to another Reelshelf account. Connecting creates a mutual relationship; it does not grant account access. A connected user can view titles only when the owner enables **Share my library** in Profile. The shared response contains titles, years, episode counts, and TMDB poster paths only—never local paths or filenames. Generating a new code invalidates the previous code.
@@ -84,7 +85,7 @@ Users generate a shareable friend code and give it to another Reelshelf account.
 ## Crash reports and the welcome page
 
 - Apply `server/migrations/0003_crash_reports.sql` to an existing database before deploying this version:
-  `npx wrangler d1 execute reelshelf --remote --file=server/migrations/0003_crash_reports.sql`
+  `npm run db -- --file=migrations/0003_crash_reports.sql`
 - `POST /reports` (signed in) stores a crash report sent by an app that has "Send crash reports" turned on. Admins read them with `GET /admin/reports` (shown in the web app under Settings) and clear them with `POST /admin/reports/clear`.
 - `public/welcome.html` is a public page at `/welcome` with a sample-data demo, Sign in / Create account links and a self-hosting guide. It needs no account and calls no API.
 
@@ -93,7 +94,7 @@ Users generate a shareable friend code and give it to another Reelshelf account.
 Apply this to an existing database before deploying the updated Worker:
 
 ```sh
-npx wrangler d1 execute reelshelf --remote --file=server/migrations/0004_downloads.sql
+npm run db -- --file=migrations/0004_downloads.sql
 ```
 
 `PUT /downloads` stores what a signed-in phone is downloading (title, state, size, speed, peers) and `GET /downloads` returns it to the same account only. Magnet links and folder paths are never sent, and friends cannot see it.
