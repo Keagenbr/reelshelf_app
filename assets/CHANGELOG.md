@@ -9,6 +9,7 @@
 - Windows and Linux: a new Downloads tab shows what your phone is downloading.
 - Scan: "Accept all" accepts and renames every file waiting for review.
 - Fixed accepted matches returning to "Needs review" the next time the app opened.
+- Friends: anyone who joins with your invite code is now your friend automatically.
 
 ## 4.1.4 - 2026-12-30
 - Wishlist: Windows and Linux rows have a "Remove from wishlist" button; phones and tablets show a "Swipe to remove" hint on every row.

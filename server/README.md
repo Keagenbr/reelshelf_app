@@ -98,3 +98,13 @@ npm run db -- --file=migrations/0004_downloads.sql
 ```
 
 `PUT /downloads` stores what a signed-in phone is downloading (title, state, size, speed, peers) and `GET /downloads` returns it to the same account only. Magnet links and folder paths are never sent, and friends cannot see it.
+
+## Invited friends migration
+
+Anyone who signs up with your invite code is now your friend, and you are theirs. To do the same for people who already signed up, run this **once** after deploying (running it again would restore friendships that were removed since):
+
+```sh
+npm run db -- --file=migrations/0005_invite_friends.sql
+```
+
+Friends only see your library if you turn on **Share my library**.

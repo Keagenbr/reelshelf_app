@@ -2,6 +2,7 @@
 // lets us call worker.fetch() exactly as Cloudflare would. Run with: node test/run-tests.mjs
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import worker from '../src/index.js';
 
 import { makeD1 } from './d1shim.mjs';
@@ -253,6 +254,9 @@ await test('friend library: opt-in only, titles only, hidden titles never leave 
   assert.equal(d.anilistUser, 'Pal_1');
   assert.deepEqual(d.hidden, ['movie:heat:1995']); // malformed key dropped
 
+  // Signing up with the admin's invite already made them friends; remove that to test friend codes.
+  assert.equal((await call('DELETE', '/friends/friend', { token: adminToken })).status, 200);
+
   // Connect using the friend's share code before reading their library.
   const code = await call('POST', '/friends/code', { token: friendToken });
   assert.equal(code.status, 200);
@@ -378,6 +382,22 @@ await test('download status is private to the account and drops magnet links', a
   assert.equal(mine.data.devices[0].items[0].magnet, undefined);
   assert.equal((await call('GET', '/downloads', { token: adminToken })).data.devices.length, 0);
   assert.equal((await call('GET', '/downloads')).status, 401);
+});
+
+await test('an invite makes both people friends, and the backfill covers earlier sign-ups', async () => {
+  const code = (await call('POST', '/admin/invites', { token: adminToken, body: {} })).data.code;
+  const join = await call('POST', '/auth/signup', { ip: '9.9.9.2', body: { username: 'invitee', password: PW, inviteCode: code } });
+  const names = async (token) => (await call('GET', '/friends', { token })).data.friends.map((f) => f.username);
+  assert.ok((await names(adminToken)).includes('invitee'));
+  assert.deepEqual(await names(join.data.token), ['owner']);
+
+  // Pretend the account signed up before this feature, then apply the one-off migration.
+  await env.DB.prepare('DELETE FROM friendships').run();
+  const sql = readFileSync(new URL('../migrations/0005_invite_friends.sql', import.meta.url), 'utf8');
+  await env.DB.prepare(sql.replace(/--.*$/gm, '').trim()).run();
+  assert.deepEqual(await names(join.data.token), ['owner']);
+  await env.DB.prepare(sql.replace(/--.*$/gm, '').trim()).run(); // no duplicate rows
+  assert.deepEqual(await names(join.data.token), ['owner']);
 });
 
 console.log(`\n${passed} tests passed`);

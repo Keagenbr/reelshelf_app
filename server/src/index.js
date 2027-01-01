@@ -290,6 +290,7 @@ async function signup(request, env) {
   const userCount = (await env.DB.prepare('SELECT COUNT(*) AS n FROM users').first()).n;
   let makeAdmin = 0;
   let codeHash = null;
+  let invitedBy = null; // who made the invite; they become the new account's friend
 
   if (userCount === 0) {
     // Nobody exists yet: the secret BOOTSTRAP_CODE creates the first (admin) account.
@@ -301,13 +302,14 @@ async function signup(request, env) {
     makeAdmin = 1;
   } else {
     codeHash = await sha256Hex(code);
-    const invite = await env.DB.prepare('SELECT make_admin FROM invites WHERE code_hash = ? AND used_by IS NULL AND expires_at > ?')
+    const invite = await env.DB.prepare('SELECT make_admin, created_by FROM invites WHERE code_hash = ? AND used_by IS NULL AND expires_at > ?')
       .bind(codeHash, now()).first();
     if (!invite) {
       await recordFailure(env, ipKey, IP_FAIL_LIMIT);
       fail(403, 'Invalid or expired invite code');
     }
     makeAdmin = invite.make_admin;
+    invitedBy = invite.created_by;
   }
 
   if (await env.DB.prepare('SELECT 1 AS x FROM users WHERE username = ?').bind(username).first()) {
@@ -326,11 +328,20 @@ async function signup(request, env) {
 
   const salt = randomHex(16);
   try {
-    await env.DB.batch([
+    const statements = [
       env.DB.prepare('INSERT INTO users(id, username, pw_hash, pw_salt, is_admin, created_at) VALUES(?,?,?,?,?,?)')
         .bind(id, username, await hashPassword(password, salt), salt, makeAdmin, t),
       env.DB.prepare('INSERT INTO profiles(user_id, data, share_sources, updated_at) VALUES(?, ?, 0, 0)').bind(id, '{}'),
-    ]);
+    ];
+    if (invitedBy) {
+      // The inviter and the new account are friends straight away, in both directions (one row
+      // covers both). Selecting from users skips this if the inviter has since deleted their account.
+      const [a, b] = [invitedBy, id].sort();
+      statements.push(env.DB.prepare(
+        'INSERT OR IGNORE INTO friendships(user_a, user_b, created_at) SELECT ?, ?, ? FROM users WHERE id = ?',
+      ).bind(a, b, t, invitedBy));
+    }
+    await env.DB.batch(statements);
   } catch (e) {
     // Release the invite so the code is not wasted, then report the clash.
     if (codeHash) await env.DB.prepare('UPDATE invites SET used_by = NULL, used_at = NULL WHERE code_hash = ?').bind(codeHash).run();
