@@ -12,8 +12,8 @@ import '../state/app_state.dart';
 import 'playback_session.dart';
 import 'video_player_screen.dart';
 
-/// True when the in-app player can be used on this device (Windows, library loaded).
-bool get _inAppAvailable => Platform.isWindows && inAppPlayerReady;
+/// True when the in-app player can be used on this device (Windows or Android, library loaded).
+bool get _inAppAvailable => (Platform.isWindows || Platform.isAndroid) && inAppPlayerReady;
 
 /// Opens the in-app player for [items]. Returns false when it could not play them, so the caller
 /// can fall back to the default player. The player marks the files Watching / Watched itself.
@@ -116,7 +116,7 @@ Future<String?> _askWhichPlayer(BuildContext context) async {
           ),
         SimpleDialogOption(
           onPressed: () => Navigator.pop(ctx, 'system'),
-          child: const Text('Default video player'),
+          child: Text(Platform.isAndroid ? "Phone's video player" : 'Default video player'),
         ),
         if (Platform.isWindows || Platform.isLinux)
           SimpleDialogOption(

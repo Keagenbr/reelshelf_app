@@ -329,21 +329,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: RadioGroup<String>(
             groupValue: s.player == 'ask'
                 ? 'ask'
-                : (s.player == 'inapp' && Platform.isWindows ? 'inapp' : 'system'),
+                : (s.player == 'inapp' && (Platform.isWindows || Platform.isAndroid) ? 'inapp' : 'system'),
             onChanged: (v) => app.updateSettings((x) => x.player = v ?? 'system'),
             child: Column(
               children: [
-                // Windows only: play inside Reelshelf, with the default player as the fallback.
-                if (Platform.isWindows)
-                  const RadioListTile<String>(
+                // The in-app player: Windows, and Android (beta). The phone's or default player is the fallback.
+                if (Platform.isWindows || Platform.isAndroid)
+                  RadioListTile<String>(
                     value: 'inapp',
-                    title: Text('Play in the app'),
-                    subtitle: Text('Uses your default video player if a file cannot be played'),
+                    title: const Text('In-app player'),
+                    subtitle: Text(Platform.isAndroid
+                        ? 'Beta. Plays inside the app, with resume and watched tracking. Uses the phone\'s player if a file cannot be played'
+                        : 'Uses your default video player if a file cannot be played'),
                   ),
                 // Any video player: whichever one the system opens videos with.
-                const RadioListTile<String>(
+                RadioListTile<String>(
                   value: 'system',
-                  title: Text('Default video player'),
+                  title: Text(Platform.isAndroid ? "Phone's video player" : 'Default video player'),
                   subtitle: Text('Opens files in the program your system uses for videos. Series open one file at a time.'),
                 ),
                 const RadioListTile<String>(
@@ -354,25 +356,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
         ),
-        Card(
-          child: Column(
-            children: [
-              SwitchListTile(
-                title: const Text('Autoplay next episode'),
-                subtitle: const Text('When an episode ends, the next one starts by itself. Off: it opens paused.'),
-                value: s.autoplayNext,
-                onChanged: (v) => app.updateSettings((x) => x.autoplayNext = v),
-              ),
-              SwitchListTile(
-                title: const Text('Autoplay when an episode opens'),
-                subtitle: const Text('Off: it opens paused at its start or resume point.'),
-                value: s.autoplayOpen,
-                onChanged: (v) => app.updateSettings((x) => x.autoplayOpen = v),
-              ),
-            ],
-          ),
-        ),
-        Card(
+        // Autoplay is Windows-only in the Android beta (core player only).
+        if (!Platform.isAndroid) Card(
           child: Column(
             children: [
               SwitchListTile(

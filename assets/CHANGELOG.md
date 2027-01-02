@@ -4,6 +4,11 @@
 # Under a version, "### Windows" and "### Phone" list the changes for each app. The Windows app and Linux
 # show the Windows list; the Android app shows the Phone list. Bullets with no "###" heading apply to every app.
 
+## 4.2.0-beta.1 - 2027-01-02
+### Phone
+- Beta: the in-app video player now works on Android. Files play inside the app, with resume and watched tracking. Settings > Playback chooses between the in-app player and the phone's video player.
+- Beta limits: no mini-player, intro, recap and credits markers, chapters, or next-episode card on Android yet. Autoplay settings are Windows-only for now.
+
 ## 4.1.6 - 2027-01-02
 ### Windows
 - Autoplay settings (Settings > Playback): "Autoplay next episode" and "Autoplay when an episode opens". With the next-episode setting off, an episode pauses just before its end and an info card offers the next one.

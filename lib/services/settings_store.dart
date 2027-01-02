@@ -79,7 +79,7 @@ class SettingsStore {
   // 'system' = the system's default video player. 'vlc' was the old name for it, so it reads as 'system'.
   String get player {
     final v = _p.getString('player');
-    if (v == null) return Platform.isWindows ? 'inapp' : 'system';
+    if (v == null) return (Platform.isWindows || Platform.isAndroid) ? 'inapp' : 'system';
     return v == 'vlc' ? 'system' : v;
   }
   set player(String v) => _p.setString('player', v);

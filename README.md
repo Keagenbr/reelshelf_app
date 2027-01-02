@@ -17,7 +17,7 @@
 | **Apps** | Windows, Linux and Android (Flutter), plus an installable web app (PWA) |
 | **Same design everywhere** | One look and feel on every platform |
 | **Sync** | Private, invite-only server on Cloudflare (free tier). Each device sends and fetches only what changed |
-| **Playback** | Windows plays inside the app (media_kit/mpv) with a mini-player, autoplay settings and intro and credits markers on the timeline, and marks titles Watching and Watched; your system's default video player is the fallback (VLC is optional). Android hands the file to the phone's player |
+| **Playback** | Windows plays inside the app (media_kit/mpv) with a mini-player, autoplay settings and intro and credits markers on the timeline, and marks titles Watching and Watched; your system's default video player is the fallback (VLC is optional). Android (beta) plays inside the app too, or hands the file to the phone's player (Settings > Playback) |
 | **Anime** | Own tab, two-way sync with AniList |
 | **Builds** | GitHub Actions builds Windows and Android when you push a tag like `v1.2.0` |
 | **Friends** | Friend codes, invites that make friends automatically, optional sharing of your library (titles only) |
@@ -216,7 +216,7 @@ Forgets every saved TMDB answer, looks up unmatched or under-review titles again
 - **Sharing:** friends can see your library (titles, years and posters only, never file names or paths) when you turn on **Let friends view my library** in Profile. Turn on **Let friends copy my sites** to let them copy your link sources. Until you turn these on, friends see nothing. Someone who is not connected to you, or who is not sharing, sees "not sharing" and nothing else.
 - **Removing:** either side can **Remove friend** at any time.
 
-## Video playback (Windows in-app player)
+## Video playback
 
 - **Play** opens the file in the app's own player. A series or film collection plays as one playlist.
 - **Mini-player:** press the mini-player button (or the **I** key) to shrink the video into a small window that stays above the app while you browse. Click the window to return to full screen.
@@ -240,6 +240,13 @@ When a video file is scanned, Reelshelf reads the chapter list stored inside it.
 - **Where they show:** the seek bar in the Windows in-app player. Android and the default video player have no seek bar, so the chapters are read but not drawn there.
 - **No chapters, or an unsupported file:** nothing is saved for it beyond a note that it was checked, and the player's own chapter list (or TheIntroDB) is used as before.
 - **Episode lists:** tapping anywhere on an episode row plays it. The checkbox marks it watched.
+
+### Android (beta, 4.2.0-beta.1)
+
+- The Android beta plays files inside the app (the same engine as Windows), with resume and watched tracking. Settings > Playback chooses **In-app player** (the default) or **Phone's video player**.
+- It is the core player only: no mini-player, intro, recap and credits markers, chapters or next-episode card yet. The autoplay settings are Windows-only for now.
+- Beta builds are pre-releases with the file `Reelshelf-android-beta.apk`. The in-app updater does not offer them, so download it from https://github.com/Keagenbr/reelshelf_app/releases/tag/v4.2.0-beta.1.
+- Android will not install an older build over a newer one. To go back to the stable app, uninstall the beta first.
 
 ## Test checklist
 
@@ -266,6 +273,9 @@ Put these files in a scanned folder (empty files are fine for the matching tests
 - [ ] Invite someone and let them sign up: each of you appears in the other's Friends list.
 - [ ] Change a title's status on the phone: it reaches Windows at the next sync, and an unchanged library does not re-download anything.
 - [ ] Start a download on the phone: it appears on the Windows Downloads tab.
+- [ ] Android beta: a new install plays files inside the app by default, and Settings > Playback can switch to Phone's video player.
+- [ ] Android beta: an MKV and an MP4 both play, seeking and pausing work, and closing then reopening resumes where it stopped.
+- [ ] The stable 4.1.6 app does not offer the beta as an update, and the beta does not appear in the stable update check.
 - [ ] On Android, a release whose notes have only a Windows list is not offered as an update, and the "What's new" popup shows only the Phone list.
 
 
@@ -284,6 +294,7 @@ Each version's notes in `assets/CHANGELOG.md` have a `### Windows` list and a `#
 | Web app cannot scan disks or rename files on disk | Browsers do not allow it |
 | Web app forgets picked files on Safari/Firefox | No file-handle API there |
 | PBKDF2 is capped at 100,000 rounds | Cloudflare Workers allow no more |
+| Android beta is the core player only | No mini-player, skip bands, chapters, autoplay settings or next-episode card on Android yet |
 | Chapters are not synced | By design: they come from each device's own files, and the server never sees them |
 | Chapter bands only in the Windows in-app player | Android and the default player have no seek bar to draw them on |
 | Only MKV, WebM, MP4 and MOV carry chapters here | Other containers (for example AVI) are not read |

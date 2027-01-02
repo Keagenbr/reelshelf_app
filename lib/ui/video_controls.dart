@@ -12,6 +12,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart';
@@ -123,6 +124,9 @@ String formatClock(Duration d) {
   final s = d.inSeconds.remainder(60);
   return h > 0 ? '$h:${two(m)}:${two(s)}' : '${two(m)}:${two(s)}';
 }
+
+// Android beta is the core player only: no mini-player, skip and credits markers, chapters or next-episode card yet.
+bool get _fullPlayer => !Platform.isAndroid;
 
 class VideoControls extends StatefulWidget {
   const VideoControls({
@@ -288,6 +292,7 @@ class _VideoControlsState extends State<VideoControls> {
   //  - "Play next" card for 20 s from the start of the credits, when there is a next file.
   // With no chapter and no database entry there is no credits time, so no card shows.
   void _checkNextCard(Duration pos) {
+    if (!_fullPlayer) return; // Android beta: no skip buttons, markers or next-episode card yet
     final total = _p.state.duration;
     final index = widget.currentIndex();
     final hasNext = index < widget.playlistLength - 1;
@@ -452,7 +457,7 @@ class _VideoControlsState extends State<VideoControls> {
     } else if (key == LogicalKeyboardKey.keyF) {
       if (event is KeyDownEvent) _fullscreen();
     } else if (key == LogicalKeyboardKey.keyI) {
-      if (event is KeyDownEvent) widget.onMini();
+      if (event is KeyDownEvent && _fullPlayer) widget.onMini();
     } else if (key == LogicalKeyboardKey.keyN) {
       if (event is KeyDownEvent && widget.playlistLength > 1) _p.next();
     } else if (key == LogicalKeyboardKey.keyP) {
@@ -768,7 +773,7 @@ class _VideoControlsState extends State<VideoControls> {
             icon: const Icon(Icons.queue_music_rounded, color: Colors.white),
             onPressed: _showPlaylist,
           ),
-        IconButton(
+        if (_fullPlayer) IconButton(
           tooltip: 'Mini-player (I)',
           icon: const Icon(Icons.picture_in_picture_alt_rounded, color: Colors.white),
           onPressed: widget.onMini,

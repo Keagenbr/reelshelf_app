@@ -23,6 +23,8 @@ permissions:
 
 jobs:
   windows:
+    # Beta tags (v4.2.0-beta.1) are Android only for now.
+    if: ${{ !contains(github.ref_name, '-beta') }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -79,7 +81,8 @@ jobs:
           # The build number must only ever go up (Android refuses to install a lower one over a higher one),
           # so it is made from the version itself: 2.0.1 becomes 20001.
           V=${GITHUB_REF_NAME#v}
-          IFS=. read -r MA MI PA <<< "$V"
+          CORE=${V%%-*} # 4.2.0-beta.1 gives 4.2.0 for the build number
+          IFS=. read -r MA MI PA <<< "$CORE"
           echo "Version $V, build number $((MA*10000 + MI*100 + PA))"
           sed -i "s/^version:.*/version: $V+$((MA*10000 + MI*100 + PA))/" pubspec.yaml
       # Signs the APK with the same key every time, so each release installs over the last one.
@@ -104,9 +107,17 @@ jobs:
       # Creates the android/ folder and adds the permissions the app needs.
       - run: dart run tool/android_setup.dart
       - run: flutter build apk --release
-      - run: cp build/app/outputs/flutter-apk/app-release.apk Reelshelf-android.apk
+      # Beta builds get their own file name, so the stable update check never picks them up.
+      - name: Copy the APK under its release name
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_NAME" == *-beta* ]]; then
+            cp build/app/outputs/flutter-apk/app-release.apk Reelshelf-android-beta.apk
+          else
+            cp build/app/outputs/flutter-apk/app-release.apk Reelshelf-android.apk
+          fi
       - uses: actions/upload-artifact@v4
-        with: { name: android, path: Reelshelf-android.apk }
+        with: { name: android, path: 'Reelshelf-android*.apk' }
 
   release:
     needs: [windows, android]
@@ -136,5 +147,6 @@ jobs:
           files: dist/*
           body_path: release_notes.md
           # Publish as a normal "latest" release: the in-app updater ignores pre-releases.
-          prerelease: false
-          make_latest: true
+          # Beta tags are pre-releases that never become "latest", so the download links and the stable updater ignore them.
+          prerelease: ${{ contains(github.ref_name, '-beta') }}
+          make_latest: ${{ !contains(github.ref_name, '-beta') }}
