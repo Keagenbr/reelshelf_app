@@ -16,7 +16,7 @@ import 'video_player_screen.dart';
 bool get _inAppAvailable => Platform.isWindows && inAppPlayerReady;
 
 /// Opens the in-app player for [items]. Returns false when it could not play them, so the caller
-/// can fall back to VLC. The player marks the files Watching / Watched itself.
+/// can fall back to the default player. The player marks the files Watching / Watched itself.
 Future<bool> _playInApp(BuildContext context, List<LibraryItem> items, [int start = 0]) async {
   try {
     // One session owns the player; it replaces any video that is still playing in the mini-player.
@@ -32,13 +32,13 @@ Future<bool> _playInApp(BuildContext context, List<LibraryItem> items, [int star
 }
 
 /// Plays [item] using the player the user prefers.
-/// In-app player first on Windows; VLC if it cannot play the file. If the preference is "ask",
-/// or VLC cannot be started, we ask which player to use.
+/// In-app player first on Windows; the system's default player if it cannot play the file. If the preference
+/// is "ask", or the default player cannot be started, we ask which player to use.
 Future<void> playItem(BuildContext context, LibraryItem item) async {
   final app = context.read<AppState>();
   final messenger = ScaffoldMessenger.of(context);
 
-  var choice = app.settings.player; // 'inapp', 'vlc', 'ask' or 'custom:...'
+  var choice = app.settings.player; // 'inapp', 'system', 'ask' or 'custom:...'
   if (choice == 'ask') {
     final picked = await _askWhichPlayer(context);
     if (picked == null) return; // user cancelled
@@ -50,17 +50,17 @@ Future<void> playItem(BuildContext context, LibraryItem item) async {
     if (_inAppAvailable && await _playInApp(context, queue.items, queue.start)) return;
     if (_inAppAvailable) {
       messenger.showSnackBar(
-        const SnackBar(content: Text('The in-app player could not play this file. Opening VLC.')),
+        const SnackBar(content: Text('The in-app player could not play this file. Opening your default video player.')),
       );
     }
-    choice = 'vlc'; // fallback
+    choice = 'system'; // fallback: the system's default video player
     if (!context.mounted) return;
   }
 
   var error = await PlayerLauncher.play(item.path, choice);
 
-  // VLC failed: let the user pick another player instead of giving up.
-  if (error != null && choice == 'vlc' && context.mounted) {
+  // The default player failed: let the user pick another player instead of giving up.
+  if (error != null && choice == 'system' && context.mounted) {
     messenger.showSnackBar(
       SnackBar(content: Text('$error Choose another player.')),
     );
@@ -89,10 +89,10 @@ Future<void> playContinue(BuildContext context, TitleGroup g) async {
     if (_inAppAvailable && await _playInApp(context, queue.items, queue.start)) return;
     if (_inAppAvailable) {
       messenger.showSnackBar(
-        const SnackBar(content: Text('The in-app player could not play this file. Opening VLC.')),
+        const SnackBar(content: Text('The in-app player could not play this file. Opening your default video player.')),
       );
     }
-    choice = 'vlc'; // fallback
+    choice = 'system'; // fallback: the system's default video player
   }
   final error = await PlayerLauncher.playMany([for (final i in list) i.path], choice);
   if (error != null) {
@@ -115,12 +115,8 @@ Future<String?> _askWhichPlayer(BuildContext context) async {
             child: const Text('In-app player'),
           ),
         SimpleDialogOption(
-          onPressed: () => Navigator.pop(ctx, 'vlc'),
-          child: const Text('VLC'),
-        ),
-        SimpleDialogOption(
           onPressed: () => Navigator.pop(ctx, 'system'),
-          child: const Text('System default player'),
+          child: const Text('Default video player'),
         ),
         if (Platform.isWindows || Platform.isLinux)
           SimpleDialogOption(

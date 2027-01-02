@@ -6,7 +6,6 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../services/player_launcher.dart';
 import '../state/app_state.dart';
 import '../state/auth_state.dart';
 import '../services/crash_log.dart';
@@ -30,18 +29,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final _introKeyController = TextEditingController(); // optional TheIntroDB key
   String? _introTest; // result of "Test connection"
   bool _introTesting = false;
-  bool _vlcFound = true;
 
   @override
   void initState() {
     super.initState();
-    // Fill the API key box from saved settings, and check whether VLC exists.
+    // Fill the API key box from saved settings.
     final app = context.read<AppState>();
     _keyController.text = app.settings.tmdbKey;
     _introKeyController.text = app.settings.introDbKey;
-    PlayerLauncher.vlcDetected().then((v) {
-      if (mounted) setState(() => _vlcFound = v);
-    });
   }
 
   @override
@@ -76,7 +71,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700),
         ),
 
-        // First-time steps in one place: server, TMDB key, folders, permissions, VLC.
+        // First-time steps in one place: server, TMDB key, folders, permissions.
+        // Hidden once every step is done.
+        if (!setupComplete(app: app, auth: context.watch<AuthState>()))
         Card(
           child: ListTile(
             leading: const Icon(Icons.checklist_rounded, color: Palette.amber),
@@ -332,28 +329,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: RadioGroup<String>(
             groupValue: s.player == 'ask'
                 ? 'ask'
-                : (s.player == 'inapp' && Platform.isWindows ? 'inapp' : 'vlc'),
-            onChanged: (v) => app.updateSettings((x) => x.player = v ?? 'vlc'),
+                : (s.player == 'inapp' && Platform.isWindows ? 'inapp' : 'system'),
+            onChanged: (v) => app.updateSettings((x) => x.player = v ?? 'system'),
             child: Column(
               children: [
-                // Windows only: play inside Reelshelf, with VLC as the fallback.
+                // Windows only: play inside Reelshelf, with the default player as the fallback.
                 if (Platform.isWindows)
                   const RadioListTile<String>(
                     value: 'inapp',
                     title: Text('Play in the app'),
-                    subtitle: Text('Uses VLC if a file cannot be played'),
+                    subtitle: Text('Uses your default video player if a file cannot be played'),
                   ),
-                RadioListTile<String>(
-                  value: 'vlc',
-                  title: const Text('Use VLC'),
-                  subtitle: Text(
-                    _vlcFound
-                        ? 'VLC detected on this device'
-                        : 'VLC not found, you will be asked',
-                    style: TextStyle(
-                      color: _vlcFound ? Palette.teal : Palette.amber,
-                    ),
-                  ),
+                // Any video player: whichever one the system opens videos with.
+                const RadioListTile<String>(
+                  value: 'system',
+                  title: Text('Default video player'),
+                  subtitle: Text('Opens files in the program your system uses for videos. Series open one file at a time.'),
                 ),
                 const RadioListTile<String>(
                   value: 'ask',
@@ -361,6 +352,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ],
             ),
+          ),
+        ),
+        Card(
+          child: Column(
+            children: [
+              SwitchListTile(
+                title: const Text('Autoplay next episode'),
+                subtitle: const Text('When an episode ends, the next one starts by itself. Off: it opens paused.'),
+                value: s.autoplayNext,
+                onChanged: (v) => app.updateSettings((x) => x.autoplayNext = v),
+              ),
+              SwitchListTile(
+                title: const Text('Autoplay when an episode opens'),
+                subtitle: const Text('Off: it opens paused at its start or resume point.'),
+                value: s.autoplayOpen,
+                onChanged: (v) => app.updateSettings((x) => x.autoplayOpen = v),
+              ),
+            ],
+          ),
+        ),
+        Card(
+          child: Column(
+            children: [
+              SwitchListTile(
+                title: const Text('Autoplay next episode'),
+                subtitle: const Text('When an episode ends, the next one starts by itself. Off: it pauses just before the end and offers the next one.'),
+                value: s.autoplayNext,
+                onChanged: (v) => app.updateSettings((x) => x.autoplayNext = v),
+              ),
+              SwitchListTile(
+                title: const Text('Autoplay when an episode opens'),
+                subtitle: const Text('Off: it opens paused at its start or resume point.'),
+                value: s.autoplayOpen,
+                onChanged: (v) => app.updateSettings((x) => x.autoplayOpen = v),
+              ),
+            ],
           ),
         ),
       ],

@@ -1,20 +1,35 @@
 // Reads the bundled changelog (assets/CHANGELOG.md) and remembers which version the person last saw.
 //
-// File format: a "## <version> - <date>" heading per release, newest first, then "- " bullet lines.
+// File format: a "## <version> - <date>" heading per release, newest first.
+// Under it, "### Windows" and "### Phone" headings group the "- " bullet lines for each app.
+// The Windows app (and Linux) shows the Windows list; the Android app shows the Phone list.
+// A release with no items for this app is left out of this app's "What's new" popup.
+// Bullets with no "###" heading under a version apply to every app.
 // Lines starting with "#" before the first "##" heading are comments.
 
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/changelog_sections.dart';
 import 'update_service.dart';
 
 class ChangelogEntry {
-  const ChangelogEntry(this.version, this.date, this.items);
+  ChangelogEntry(this.version, this.date, this.sections);
 
   final String version;
   final String date; // may be empty
-  final List<String> items;
+
+  // The bullets under each "### " heading, keyed by the heading in lower case ("windows", "phone").
+  // Bullets with no heading use the key "".
+  final Map<String, List<String>> sections;
+
+  /// The bullets for this app: its own list, or every bullet when the version has no headings at all.
+  List<String> get items {
+    final hasHeadings = sections.keys.any((k) => k.isNotEmpty);
+    if (!hasHeadings) return [for (final list in sections.values) ...list];
+    return sections[notesPlatform] ?? const [];
+  }
 }
 
 class Changelog {
@@ -25,9 +40,10 @@ class Changelog {
     final entries = <ChangelogEntry>[];
     String? version;
     var date = '';
-    var items = <String>[];
+    var sections = <String, List<String>>{};
+    var section = ''; // the "### " heading the bullets below belong to
     void flush() {
-      if (version != null) entries.add(ChangelogEntry(version!, date, items));
+      if (version != null) entries.add(ChangelogEntry(version!, date, sections));
     }
 
     for (final raw in text.split('\n')) {
@@ -38,19 +54,25 @@ class Changelog {
         final parts = line.substring(3).split(' - ');
         version = parts.first.trim();
         date = parts.length > 1 ? parts[1].trim() : '';
-        items = <String>[];
+        sections = <String, List<String>>{};
+        section = '';
+      } else if (line.startsWith('### ') && version != null) {
+        // "### Windows" or "### Phone"
+        section = line.substring(4).trim().toLowerCase();
+        sections.putIfAbsent(section, () => <String>[]);
       } else if (line.startsWith('- ') && version != null) {
-        items.add(line.substring(2).trim());
+        sections.putIfAbsent(section, () => <String>[]).add(line.substring(2).trim());
       }
     }
     flush();
     return entries;
   }
 
-  /// Every entry in the bundled file. Empty when the file cannot be read.
+  /// Every version that has notes for this app, newest first. Empty when the file cannot be read.
   static Future<List<ChangelogEntry>> loadAll() async {
     try {
-      return parse(await rootBundle.loadString('assets/CHANGELOG.md'));
+      final all = parse(await rootBundle.loadString('assets/CHANGELOG.md'));
+      return all.where((e) => e.items.isNotEmpty).toList();
     } catch (_) {
       return const [];
     }

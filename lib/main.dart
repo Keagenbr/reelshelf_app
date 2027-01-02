@@ -41,7 +41,7 @@ Future<void> main(List<String> args) async {
     databaseFactory = databaseFactoryFfi;
   }
 
-  // In-app video player (Windows only). If its native library cannot start, Play uses VLC instead.
+  // In-app video player (Windows only). If its native library cannot start, Play uses the default player instead.
   if (Platform.isWindows) {
     try {
       MediaKit.ensureInitialized();

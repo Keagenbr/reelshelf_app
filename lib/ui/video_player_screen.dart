@@ -6,7 +6,7 @@
 //  - several files (a series or film collection) play one after the other as a playlist
 // The playing itself is done by a PlaybackSession, so the video can carry on in the floating
 // mini-player when this screen is closed with the mini-player button.
-// If the file cannot be opened, the screen closes with `false` so the caller can fall back to VLC.
+// If the file cannot be opened, the screen closes with `false` so the caller can fall back to the default player.
 
 import 'package:flutter/material.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -15,7 +15,7 @@ import 'playback_session.dart';
 import 'video_controls.dart';
 
 /// Set to true in main() once the player library started correctly. While it is false
-/// (not Windows, or the native library failed to load) the app uses VLC instead.
+/// (not Windows, or the native library failed to load) the app uses the default player instead.
 bool inAppPlayerReady = false;
 
 class VideoPlayerScreen extends StatefulWidget {
@@ -59,7 +59,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   /// Shrinks the video into the floating mini-player and returns to the app.
   void _toMini() {
     _s.mini.value = true; // set first, so dispose() below keeps the session alive
-    _close(true);
+    if (_closed || !mounted) return;
+    _closed = true;
+    final navigator = Navigator.of(context);
+    final route = ModalRoute.of(context);
+    if (route == null) return;
+    if (route.isCurrent) {
+      navigator.pop(true); // the usual case: a normal close with its animation
+    } else {
+      // Something sits on top of this screen (a menu or dialog), so a plain pop() would close that
+      // instead and leave the full-size screen behind the mini-player. Remove this route directly.
+      navigator.removeRoute(route);
+    }
   }
 
   @override
@@ -91,6 +102,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
           watchedAt: _s.watchedAt,
           // TheIntroDB lookup for the entry at that index (intro / recap / credits times).
           loadSegments: (i, ms) => _s.app.segmentsFor(_s.items[i], durationMs: ms),
+          // Chapters saved when the file was scanned (kept on this device only).
+          loadChapters: (path) => _s.app.db.chaptersFor(path),
         ),
       ),
     );

@@ -1,6 +1,26 @@
 # Reelshelf changelog
 # One section per version, newest first: "## <version> - <date>" then "- " lines.
 # The app shows the newest section once after each update, and the release notes on GitHub use it too.
+# Under a version, "### Windows" and "### Phone" list the changes for each app. The Windows app and Linux
+# show the Windows list; the Android app shows the Phone list. Bullets with no "###" heading apply to every app.
+
+## 4.1.6 - 2027-01-02
+### Windows
+- Autoplay settings (Settings > Playback): "Autoplay next episode" and "Autoplay when an episode opens". With the next-episode setting off, an episode pauses just before its end and an info card offers the next one.
+- The mini-player reliably closes the full-size screen, even when a menu or dialog is open.
+- Intro, recap and credits show as coloured bands on the seek bar.
+- Chapters: when a video is scanned, its chapters are read from the file (MKV, WebM, MP4 and MOV) and kept on this device. Intro, recap and credits markers use them first. Only new or changed files are read again, and chapters are not synced.
+- No VLC needed: "Default video player" opens files in the program your system uses for videos.
+- Setup checklist: no VLC step, and its Settings entry goes away once every step is done.
+- Tapping anywhere on an episode row plays it.
+- Sync only sends and fetches what changed: your changes go up, and the server returns only what changed since your last sync.
+- Friends: a friend who is not connected to you, or not sharing, sees "not sharing".
+### Phone
+- Sync only sends and fetches what changed: your changes go up, and the server returns only what changed since your last sync.
+- Tapping anywhere on an episode row plays it.
+- Setup checklist: its Settings entry goes away once every step is done.
+- Downloads: a "Saver" option in Download settings updates your other devices once a minute instead of every 10 seconds.
+- Friends: a friend who is not connected to you, or not sharing, sees "not sharing".
 
 ## 4.1.5 - 2026-12-31
 - New "Re-watch" watch status for titles you are watching again. They show in Continue Watching, and a series starts again at the first episode.
@@ -9,6 +29,7 @@
 - Windows and Linux: a new Downloads tab shows what your phone is downloading.
 - Scan: "Accept all" accepts and renames every file waiting for review.
 - Fixed accepted matches returning to "Needs review" the next time the app opened.
+- Friends: anyone who joins with your invite code is now your friend automatically.
 
 ## 4.1.4 - 2026-12-30
 - Wishlist: Windows and Linux rows have a "Remove from wishlist" button; phones and tablets show a "Swipe to remove" hint on every row.

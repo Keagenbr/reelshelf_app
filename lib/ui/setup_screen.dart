@@ -6,20 +6,19 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../services/player_launcher.dart';
 import '../state/app_state.dart';
 import '../state/auth_state.dart';
 import 'profile_screen.dart';
 import 'theme.dart';
 
 /// What the checklist found. Computed again each time the screen opens or an action finishes.
-class SetupStatus {
-  SetupStatus({required this.vlc});
-  final bool vlc;
-}
-
-Future<SetupStatus> checkSetup() async =>
-    SetupStatus(vlc: await PlayerLauncher.vlcDetected());
+/// True when every checklist step is done. Settings hides its Setup checklist entry then.
+/// Keep this in step with the `done:` flags of the steps in the checklist below.
+bool setupComplete({required AppState app, required AuthState auth}) =>
+    auth.status == AuthStatus.signedIn &&
+    app.settings.tmdbKey.isNotEmpty &&
+    app.settings.folders.isNotEmpty &&
+    app.profile.region.isNotEmpty;
 
 class SetupScreen extends StatefulWidget {
   const SetupScreen({super.key});
@@ -29,7 +28,6 @@ class SetupScreen extends StatefulWidget {
 }
 
 class _SetupScreenState extends State<SetupScreen> {
-  late Future<SetupStatus> _status = checkSetup();
   final _key = TextEditingController();
 
   @override
@@ -44,8 +42,6 @@ class _SetupScreenState extends State<SetupScreen> {
     super.dispose();
   }
 
-  void _recheck() => setState(() => _status = checkSetup());
-
   Future<void> _open(String url) =>
       launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
 
@@ -57,12 +53,8 @@ class _SetupScreenState extends State<SetupScreen> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Setup checklist')),
-      body: FutureBuilder<SetupStatus>(
-        future: _status,
-        builder: (context, snap) {
-          final st = snap.data;
-          if (st == null)
-            return const Center(child: CircularProgressIndicator());
+      body: Builder(
+        builder: (context) {
 
           // Each step: done flag, title, what to do, and an optional button.
           final steps = <_Step>[
@@ -113,17 +105,6 @@ class _SetupScreenState extends State<SetupScreen> {
               },
             ),
             _Step(
-              done: st.vlc,
-              title: 'VLC player',
-              detail: st.vlc
-                  ? 'VLC was found on this device.'
-                  : 'Install VLC to play files. Without it the app asks which player to use each time.',
-              action: 'Get VLC',
-              onAction: st.vlc
-                  ? null
-                  : () => _open('https://www.videolan.org/vlc/'),
-            ),
-            _Step(
               done: app.profile.region.isNotEmpty,
               title: 'Country and link sites',
               detail:
@@ -134,7 +115,7 @@ class _SetupScreenState extends State<SetupScreen> {
                 await Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const ProfileScreen()),
                 );
-                _recheck();
+                setState(() {}); // show the new state of the steps
               },
             ),
           ];

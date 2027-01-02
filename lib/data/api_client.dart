@@ -21,11 +21,12 @@ class ApiException implements Exception {
 
 /// What the server sends back after a sync.
 class SyncResult {
-  SyncResult(this.profile, this.wishlist, this.watched);
+  SyncResult(this.profile, this.wishlist, this.watched, this.serverTime);
 
-  final UserProfile profile;
-  final List<WishlistEntry> wishlist;
-  final List<WatchedFlag> watched;
+  final UserProfile? profile; // null when the server did not pull (an upload call)
+  final List<WishlistEntry> wishlist; // only what changed since the last sync
+  final List<WatchedFlag> watched; // only what changed since the last sync
+  final int? serverTime; // the server's clock when it answered
 }
 
 class ApiClient {
@@ -162,14 +163,10 @@ class ApiClient {
     body: {'deviceId': deviceId, 'deviceName': deviceName, 'items': items},
   );
 
-  /// The libraries other devices uploaded (for example the computer's), as raw rows.
-  Future<List<Map<String, dynamic>>> deviceLibraries() async {
-    final data = await _send('GET', '/library');
-    return [
-      for (final d in data['devices'] as List)
-        Map<String, dynamic>.from(d as Map),
-    ];
-  }
+  /// The libraries other devices uploaded, as raw rows. With [since] only the lists that changed after
+  /// that server time come back. The answer also has 'serverTime', the server's clock.
+  Future<Map<String, dynamic>> deviceLibraries({int since = 0}) =>
+      _send('GET', '/library?since=$since');
 
   /// Report what this phone is downloading (replaces its previous report).
   Future<void> putDownloads({
@@ -205,15 +202,21 @@ class ApiClient {
 
   // ---- Sync ----
 
+  /// [since] is the server's time from the last sync: only newer changes come back.
+  /// [pull] false sends this call's changes without asking for any back.
   Future<SyncResult> sync({
     UserProfile? profile,
     List<WishlistEntry> wishlist = const [],
     List<WatchedFlag> watched = const [],
+    int since = 0,
+    bool pull = true,
   }) async {
     final data = await _send(
       'POST',
       '/sync',
       body: {
+        'since': since,
+        'pull': pull,
         if (profile != null)
           'profile': {
             'data': profile.dataJson(),
@@ -233,13 +236,15 @@ class ApiClient {
             .toList(),
       },
     );
-    final p = data['profile'] as Map<String, dynamic>;
+    final p = data['profile'] as Map<String, dynamic>?;
     return SyncResult(
-      UserProfile.fromData(
-        p['data'] as Map<String, dynamic>,
-        shareSources: p['shareSources'] == true,
-        updatedAt: p['updatedAt'] as int,
-      ),
+      p == null
+          ? null
+          : UserProfile.fromData(
+              p['data'] as Map<String, dynamic>,
+              shareSources: p['shareSources'] == true,
+              updatedAt: p['updatedAt'] as int,
+            ),
       (data['wishlist'] as List)
           .map((e) => WishlistEntry.fromApi(e as Map<String, dynamic>))
           .toList(),
@@ -253,6 +258,7 @@ class ApiClient {
             ),
           )
           .toList(),
+      data['serverTime'] as int?,
     );
   }
 

@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS profiles (
   user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   data TEXT NOT NULL DEFAULT '{}',
   share_sources INTEGER NOT NULL DEFAULT 0,
-  updated_at INTEGER NOT NULL DEFAULT 0
+  updated_at INTEGER NOT NULL DEFAULT 0,
+  changed_at INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS wishlist (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -46,6 +47,7 @@ CREATE TABLE IF NOT EXISTS wishlist (
   status TEXT NOT NULL,
   updated_at INTEGER NOT NULL,
   deleted INTEGER NOT NULL DEFAULT 0,
+  changed_at INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (user_id, uid)
 );
 CREATE TABLE IF NOT EXISTS watched (
@@ -53,6 +55,7 @@ CREATE TABLE IF NOT EXISTS watched (
   key TEXT NOT NULL,
   watched INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
+  changed_at INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (user_id, key)
 );
 CREATE TABLE IF NOT EXISTS library_snapshots (

@@ -21,6 +21,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 import '../core/models.dart';
+import '../services/chapter_reader.dart';
 import '../services/segment_service.dart';
 import '../services/settings_store.dart';
 import 'playlist_sheet.dart';
@@ -139,8 +140,11 @@ class VideoControls extends StatefulWidget {
     required this.currentIndex,
     required this.watchedAt,
     required this.loadSegments,
+    required this.loadChapters,
   });
 
+  // The chapters saved when the file was scanned (null when none are saved for it).
+  final Future<List<Chapter>?> Function(String path) loadChapters;
   final Player player;
   final ThumbnailMaker thumbs;
   final SettingsStore settings;
@@ -170,6 +174,7 @@ class _VideoControlsState extends State<VideoControls> {
   double _lastVolume = 100; // to come back to after un-muting
   late bool _remaining = widget.settings.timeRemaining;
   bool _nextCard = false; // the "Play next" card is showing
+  bool _nextAtEnd = false; // the card is offering the next episode because autoplay is off (paused just before the end)
   StreamSubscription<Duration>? _posSub;
 
   @override
@@ -180,7 +185,8 @@ class _VideoControlsState extends State<VideoControls> {
 
   // ---- Credits, intro and recap detection ----
   // Two sources, read once per file:
-  //  1. Chapter markers inside the file (names like "Credits", "Outro", "Intro", "Recap").
+  //  1. Chapter markers saved when the file was scanned (names like "Credits", "Outro", "Intro", "Recap"),
+  //     or read from the player when nothing is saved.
   //  2. TheIntroDB timestamps (community database), used where the file has no matching chapter.
   Duration? _creditsAt; // where the credits start in the current file, or null when unknown
   final List<(Duration, Duration, String)> _skips = []; // (from, to, label) for intro and recap
@@ -199,33 +205,31 @@ class _VideoControlsState extends State<VideoControls> {
     _skips.clear();
     if (_skipShown && mounted) setState(() => _skipShown = false);
 
-    // 1. Chapters from the file itself.
+    // 1. Chapters saved when the file was scanned (kept on this device). Without them, ask the player.
+    List<Chapter>? saved;
     try {
-      // mpv gives the chapter list as JSON text: [{"title": "...", "time": 12.5}, ...]
-      final raw = await (_p.platform as dynamic).getProperty('chapter-list') as String;
-      final list = (jsonDecode(raw) as List).cast<Map>();
-      for (var i = 0; i < list.length; i++) {
-        final title = '${list[i]['title'] ?? ''}';
-        final time = (list[i]['time'] as num?)?.toDouble();
-        if (time == null || _chaptersFor != forIndex) continue;
-        final at = Duration(milliseconds: (time * 1000).round());
-        // A credits chapter only counts in the second half (a "Previously on ..." is not the credits).
-        if (_creditsName.hasMatch(title) && at.inMilliseconds > total.inMilliseconds * 0.5) {
-          _creditsAt ??= at;
+      saved = await widget.loadChapters(widget.items[forIndex].path);
+    } catch (_) {}
+    if (_chaptersFor != forIndex) return; // the player moved on to another file meanwhile
+    if (saved != null && saved.isNotEmpty) {
+      _applyChapters([for (final c in saved) (c.ms, c.title)], total);
+    } else {
+      try {
+        // mpv gives the chapter list as JSON text: [{"title": "...", "time": 12.5}, ...]
+        final raw = await (_p.platform as dynamic).getProperty('chapter-list') as String;
+        final list = (jsonDecode(raw) as List).cast<Map>();
+        final parsed = <(int, String)>[];
+        for (final m in list) {
+          final time = (m['time'] as num?)?.toDouble();
+          if (time == null) continue; // a chapter without a start time cannot be used
+          parsed.add(((time * 1000).round(), '${m['title'] ?? ''}'));
         }
-        // Intro / recap chapters in the first half end where the next chapter starts.
-        final isIntro = _introName.hasMatch(title);
-        final isRecap = _recapName.hasMatch(title);
-        if ((isIntro || isRecap) && at.inMilliseconds < total.inMilliseconds * 0.5 && i + 1 < list.length) {
-          final next = (list[i + 1]['time'] as num?)?.toDouble();
-          if (next != null) {
-            _skips.add((at, Duration(milliseconds: (next * 1000).round()), isRecap ? 'Skip recap' : 'Skip intro'));
-          }
-        }
+        if (_chaptersFor == forIndex) _applyChapters(parsed, total);
+      } catch (_) {
+        // no chapters, or this player cannot say: TheIntroDB is the other source
       }
-    } catch (_) {
-      // no chapters, or this player cannot say: TheIntroDB is the other source
     }
+    if (mounted) setState(() {}); // the chapter markers can be drawn now
 
     // 2. TheIntroDB (only fills in what the chapters did not give).
     try {
@@ -258,6 +262,25 @@ class _VideoControlsState extends State<VideoControls> {
         if (have.any((h) => h.$1 < n.$2 && n.$1 < h.$2)) _skips.removeAt(i);
       }
     } catch (_) {}
+    if (mounted) setState(() {}); // the database markers too
+  }
+
+  // Sets the credits time and the intro / recap stretches from a chapter list of (start in ms, name).
+  void _applyChapters(List<(int, String)> list, Duration total) {
+    for (var i = 0; i < list.length; i++) {
+      final title = list[i].$2;
+      final at = Duration(milliseconds: list[i].$1);
+      // A credits chapter only counts in the second half (a "Previously on ..." is not the credits).
+      if (_creditsName.hasMatch(title) && at.inMilliseconds > total.inMilliseconds * 0.5) {
+        _creditsAt ??= at;
+      }
+      // Intro / recap chapters in the first half end where the next chapter starts.
+      final isIntro = _introName.hasMatch(title);
+      final isRecap = _recapName.hasMatch(title);
+      if ((isIntro || isRecap) && at.inMilliseconds < total.inMilliseconds * 0.5 && i + 1 < list.length) {
+        _skips.add((at, Duration(milliseconds: list[i + 1].$1), isRecap ? 'Skip recap' : 'Skip intro'));
+      }
+    }
   }
 
   // Runs on every position update:
@@ -287,9 +310,20 @@ class _VideoControlsState extends State<VideoControls> {
     if (hasNext && credits != null && total > Duration.zero && pos > const Duration(seconds: 30)) {
       show = pos >= credits && pos < credits + const Duration(seconds: 20);
     }
-    if ((show != _nextCard || skipShown != _skipShown) && mounted) {
+    // Autoplay to the next episode is off: stop just before the end and offer the next one in the card,
+    // so the next episode never starts by itself.
+    final endingSoon = !widget.settings.autoplayNext &&
+        hasNext &&
+        total > Duration.zero &&
+        pos >= total - const Duration(milliseconds: 1500);
+    if (endingSoon) {
+      show = true;
+      if (_p.state.playing) _p.pause();
+    }
+    if ((show != _nextCard || skipShown != _skipShown || endingSoon != _nextAtEnd) && mounted) {
       setState(() {
         _nextCard = show;
+        _nextAtEnd = endingSoon;
         _skipShown = skipShown;
       });
     }
@@ -539,7 +573,7 @@ class _VideoControlsState extends State<VideoControls> {
                               mainAxisSize: MainAxisSize.min,
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text('Up next', style: TextStyle(color: Colors.white60, fontSize: 12)),
+                                Text(_nextAtEnd ? 'Next episode' : 'Up next', style: const TextStyle(color: Colors.white60, fontSize: 12)),
                                 Text(
                                   widget.labels[widget.currentIndex() + 1],
                                   maxLines: 2,
@@ -554,7 +588,10 @@ class _VideoControlsState extends State<VideoControls> {
                             icon: const Icon(Icons.skip_next_rounded),
                             label: const Text('Play next'),
                             onPressed: () {
-                              setState(() => _nextCard = false);
+                              setState(() {
+                                _nextCard = false;
+                                _nextAtEnd = false;
+                              });
                               _p.next();
                             },
                           ),
@@ -633,6 +670,8 @@ class _VideoControlsState extends State<VideoControls> {
                           player: _p,
                           thumbs: widget.thumbs,
                           currentPath: widget.currentPath,
+                          skips: _skips, // intro and recap stretches
+                          creditsAt: _creditsAt, // where the credits start, if known
                         ),
                         _buttons(),
                       ],
@@ -874,10 +913,18 @@ class _VideoControlsState extends State<VideoControls> {
 
 /// The seek bar: shows played and loaded parts, a preview picture while hovering, click or drag to seek.
 class _SeekBar extends StatefulWidget {
-  const _SeekBar({required this.player, required this.thumbs, required this.currentPath});
+  const _SeekBar({
+    required this.player,
+    required this.thumbs,
+    required this.currentPath,
+    this.skips = const [],
+    this.creditsAt,
+  });
   final Player player;
   final ThumbnailMaker thumbs;
   final String Function() currentPath;
+  final List<(Duration, Duration, String)> skips; // (from, to, label) for intro and recap
+  final Duration? creditsAt; // where the credits start, or null when unknown
 
   @override
   State<_SeekBar> createState() => _SeekBarState();
@@ -905,6 +952,17 @@ class _SeekBarState extends State<_SeekBar> {
   void _seekTo(double f) {
     final total = _p.state.duration;
     if (total > Duration.zero) _p.seek(total * f);
+  }
+
+  // The marked stretches as (start, end) fractions of the file, with a name and a colour.
+  List<(double, double, String, Color)> _bands(double totalMs) {
+    if (totalMs <= 0) return const [];
+    double frac(Duration d) => (d.inMilliseconds / totalMs).clamp(0.0, 1.0).toDouble();
+    return [
+      for (final s in widget.skips)
+        (frac(s.$1), frac(s.$2), s.$3 == 'Skip recap' ? 'Recap' : 'Intro', const Color(0x99FFC107)),
+      if (widget.creditsAt != null) (frac(widget.creditsAt!), 1.0, 'Credits', const Color(0x9990A4AE)),
+    ];
   }
 
   @override
@@ -965,6 +1023,20 @@ class _SeekBarState extends State<_SeekBar> {
                             widthFactor: played,
                             child: Container(height: barHeight, decoration: BoxDecoration(color: const Color(0xFFFF0000), borderRadius: BorderRadius.circular(3))),
                           ),
+                          // Intro, recap and credits stretches, drawn over the bar (name on hover).
+                          for (final m in _bands(total))
+                            Positioned(
+                              left: width * m.$1,
+                              width: (width * (m.$2 - m.$1)).clamp(3.0, double.infinity).toDouble(),
+                              top: 8,
+                              height: 10,
+                              child: Tooltip(
+                                message: m.$3,
+                                child: Container(
+                                  decoration: BoxDecoration(color: m.$4, borderRadius: BorderRadius.circular(3)),
+                                ),
+                              ),
+                            ),
                           // The knob.
                           Positioned(
                             left: (width * played - 7).clamp(0.0, width - 14),

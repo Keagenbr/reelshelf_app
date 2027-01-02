@@ -404,7 +404,6 @@ class _DownloadedBody extends StatelessWidget {
     }
 
     final next = g.nextUnwatched ?? g.items.first;
-    final vlc = app.settings.player == 'vlc';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -416,7 +415,7 @@ class _DownloadedBody extends StatelessWidget {
         FilledButton.icon(
           style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
           icon: const Icon(Icons.play_arrow_rounded),
-          label: Text(vlc ? 'Play in VLC' : 'Play'),
+          label: const Text('Play'),
           onPressed: () => playItem(context, next),
         ),
         const SizedBox(height: 10),

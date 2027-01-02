@@ -45,8 +45,8 @@ class SettingsStore {
   String get aniCache => _p.getString('aniCache') ?? '';
   set aniCache(String v) => _p.setString('aniCache', v);
 
-  // 'vlc' or 'ask'.
-  // Windows plays in the app by default (VLC is the fallback); other systems use VLC.
+  // 'inapp', 'system' or 'ask' (or 'custom:<program>' on desktop).
+  // Windows plays in the app by default (the default player is the fallback); other systems use the default player.
   // In the video player: where each file was left (milliseconds), so it can resume.
   int resumeMs(String path) => _p.getInt('resume:$path') ?? 0;
   void setResumeMs(String path, int ms) =>
@@ -68,7 +68,20 @@ class SettingsStore {
   bool get timeRemaining => _p.getBool('timeRemaining') ?? false;
   set timeRemaining(bool v) => _p.setBool('timeRemaining', v);
 
-  String get player => _p.getString('player') ?? (Platform.isWindows ? 'inapp' : 'vlc');
+  // Start an episode as soon as it opens. Off: it opens paused at its start or resume point.
+  bool get autoplayOpen => _p.getBool('autoplayOpen') ?? true;
+  set autoplayOpen(bool v) => _p.setBool('autoplayOpen', v);
+
+  // When an episode ends, start the next one by itself. Off: the next one opens paused.
+  bool get autoplayNext => _p.getBool('autoplayNext') ?? true;
+  set autoplayNext(bool v) => _p.setBool('autoplayNext', v);
+
+  // 'system' = the system's default video player. 'vlc' was the old name for it, so it reads as 'system'.
+  String get player {
+    final v = _p.getString('player');
+    if (v == null) return Platform.isWindows ? 'inapp' : 'system';
+    return v == 'vlc' ? 'system' : v;
+  }
   set player(String v) => _p.setString('player', v);
 
   // When the last scan finished (milliseconds since epoch, 0 = never).
@@ -78,6 +91,14 @@ class SettingsStore {
   // When the last successful sync with the server started (0 = never synced).
   int get lastSync => _p.getInt('lastSync') ?? 0;
   set lastSync(int v) => _p.setInt('lastSync', v);
+
+  // The server's clock at the last sync (minus a minute of overlap). Only newer changes are asked for.
+  int get lastServerSync => _p.getInt('lastServerSync') ?? 0;
+  set lastServerSync(int v) => _p.setInt('lastServerSync', v);
+
+  // Download status to other devices: false = every 10 s while downloading, true = every minute (saver).
+  bool get dlStatusSaver => _p.getBool('dlStatusSaver') ?? false;
+  set dlStatusSaver(bool v) => _p.setBool('dlStatusSaver', v);
 
   // A random id that names this computer on the server (for the library list shown in the web app).
   // Created once and kept; it carries no personal information.
@@ -206,5 +227,6 @@ class SettingsStore {
   Future<void> clearAccountData() async {
     await _p.remove('profile');
     await _p.remove('lastSync');
+    await _p.remove('lastServerSync'); // the next sign-in starts with a full sync
   }
 }
