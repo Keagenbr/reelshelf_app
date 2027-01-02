@@ -23,6 +23,7 @@ import '../data/api_client.dart';
 import '../data/database.dart';
 import '../data/tmdb_client.dart';
 import '../services/anilist_service.dart';
+import '../services/chapter_reader.dart';
 import '../services/crash_log.dart';
 import '../services/android_access.dart';
 import '../services/metadata_service.dart';
@@ -118,6 +119,12 @@ class AppState extends ChangeNotifier {
   String? _reportSig; // the last report sent, so an unchanged list is not sent again
   DateTime _reportedAt = DateTime.fromMillisecondsSinceEpoch(0);
   bool _reporting = false;
+  String _reportStatusSig = ''; // which downloads exist and their states, as last reported
+
+  // Other devices' library lists, kept between refreshes so that only the changed ones are fetched again.
+  final Map<String, Map<String, dynamic>> _remoteLibCache = {};
+  int _libPullSince = 0; // the server's time at the last look (not saved: a restart looks at everything once)
+  ApiClient? _libCacheApi; // the client the cache belongs to: a different sign-in clears it
   bool syncing = false;
   bool _syncQueued = false; // a change arrived while a sync was running
   String? syncError;
@@ -792,9 +799,12 @@ class AppState extends ChangeNotifier {
 
       final known = await db.allPaths();
       final allowNetwork = settings.useTmdb && !settings.offlineMode;
+      // Chapters already saved for each file, so only new or changed files are read again.
+      final chapterStamps = await db.chapterStamps();
 
       for (final path in files) {
         if (!known.contains(path)) await _addFile(path, allowNetwork);
+        await _storeChapters(path, chapterStamps);
         filesProcessed++;
         // Redraw every few files so the progress bar moves without slowing the scan.
         if (filesProcessed % 5 == 0) notifyListeners();
@@ -836,6 +846,25 @@ class AppState extends ChangeNotifier {
         _rescanQueued = false;
         unawaited(scan());
       }
+    }
+  }
+
+  // Reads the chapters of a video file and saves them on this device. A file whose size and modified
+  // time match the saved ones is skipped. A file without chapters is still saved (as none), so it is
+  // not read again. Never throws: a file that cannot be read simply has no chapters.
+  Future<void> _storeChapters(String path, Map<String, (int, int)> stamps) async {
+    try {
+      final stat = await File(path).stat();
+      if (stat.type != FileSystemEntityType.file) return;
+      final size = stat.size;
+      final modified = stat.modified.millisecondsSinceEpoch;
+      final saved = stamps[path];
+      if (saved != null && saved.$1 == size && saved.$2 == modified) return;
+      final chapters = await ChapterReader.read(path);
+      await db.saveChapters(path, size, modified, chapters);
+      stamps[path] = (size, modified);
+    } catch (_) {
+      // a file we could not open: nothing to save
     }
   }
 
@@ -1120,6 +1149,7 @@ class AppState extends ChangeNotifier {
     final wasSignedIn = _api != null;
     _api = client;
     _reportSig = null; // a new sign-in gets a fresh report
+    _reportStatusSig = '';
     // Without a key of its own, this device asks the server (which holds one) for TMDB data.
     tmdb.proxyBase = client?.baseUrl;
     tmdb.proxyToken = client?.token;
@@ -1160,19 +1190,26 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     final started = DateTime.now().millisecondsSinceEpoch;
     try {
+      // What this phone changed since its last sync goes up (its own clock decides).
       final since = settings.lastSync;
       final wl = _allWishes.where((w) => w.updatedAt > since).toList();
       final wa = _watched.values.where((f) => f.updatedAt > since).toList();
       final prof = profile.updatedAt > since ? profile : null;
+      // What the server changed since the last sync comes down (the server's clock decides).
+      final pullSince = settings.lastServerSync;
 
       // The server accepts limited batches, so big first syncs go up in several calls.
+      // Only the last call asks for the changes back: every call would return the same list.
       late SyncResult last;
       var w = 0, a = 0;
       do {
+        final finalCall = w + 100 >= wl.length && a + 400 >= wa.length;
         last = await api.sync(
           profile: w == 0 ? prof : null,
           wishlist: _slice(wl, w, 100),
           watched: _slice(wa, a, 400),
+          since: pullSince,
+          pull: finalCall,
         );
         w += 100;
         a += 400;
@@ -1180,6 +1217,8 @@ class AppState extends ChangeNotifier {
 
       await _merge(last);
       settings.lastSync = started;
+      // A minute of overlap: a change another device made while this sync was running is picked up next time.
+      settings.lastServerSync = (last.serverTime ?? started) - 60000;
       await _publishLibrary(api);
       await loadRemoteLibrary();
       if (aniEntries.isEmpty) unawaited(loadAniEntries().catchError((_) {})); // list from the shared AniList name
@@ -1207,9 +1246,19 @@ class AppState extends ChangeNotifier {
     if (api == null || _reporting || settings.offlineMode) return;
     final rows = [for (final r in downloads.records) downloadReport(r)];
     final sig = jsonEncode(rows);
+    // Which downloads exist and their states. A change here (a start, a pause, a finish) is sent at once.
+    final statusSig = [for (final r in downloads.records) '${r.id}:${r.status.name}'].join('|');
+    final statusChanged = statusSig != _reportStatusSig;
     final active = downloads.records.any((r) => r.downloading);
-    final due = active && DateTime.now().difference(_reportedAt).inSeconds >= 30;
-    if (sig == _reportSig && !due) return;
+    final age = DateTime.now().difference(_reportedAt).inSeconds;
+    // Progress alone goes out every 10 s, or every minute with the saver setting. A heartbeat keeps the
+    // other devices sure the phone is still there (they call it stale after 75 s of silence).
+    final saver = settings.dlStatusSaver;
+    final progressEvery = saver ? 60 : 10;
+    final heartbeat = saver ? 60 : 30;
+    final progressChanged = sig != _reportSig;
+    final due = active && (age >= heartbeat || (progressChanged && age >= progressEvery));
+    if (!statusChanged && !due) return;
     _reporting = true;
     try {
       final host = Platform.localHostname;
@@ -1219,6 +1268,7 @@ class AppState extends ChangeNotifier {
         items: rows,
       );
       _reportSig = sig;
+      _reportStatusSig = statusSig;
       _reportedAt = DateTime.now();
     } catch (e) {
       debugPrint('Download status not sent: $e'); // tried again on the next tick
@@ -1242,7 +1292,19 @@ class AppState extends ChangeNotifier {
     final api = _api;
     if (api == null) return;
     try {
-      final devices = await api.deviceLibraries();
+      // Only the lists that changed since the last look come back; the others are kept from before.
+      if (!identical(_libCacheApi, api)) {
+        _remoteLibCache.clear();
+        _libPullSince = 0;
+        _libCacheApi = api;
+      }
+      final pulled = await api.deviceLibraries(since: _libPullSince);
+      for (final d in (pulled['devices'] as List)) {
+        final m = Map<String, dynamic>.from(d as Map);
+        _remoteLibCache[m['deviceId'] as String] = m;
+      }
+      _libPullSince = ((pulled['serverTime'] as int?) ?? 0) - 60000; // a minute of overlap, as for sync
+      final devices = _remoteLibCache.values.toList();
       final mine = {for (final i in items) _rawKeyOf(i)};
       final seen = <String, RemoteTitle>{};
       // Extras (featurettes ...) by the key of the title they belong to. They never become tiles.
@@ -1652,8 +1714,9 @@ class AppState extends ChangeNotifier {
         .where((f) => f.updatedAt > (_watched[f.key]?.updatedAt ?? -1))
         .toList();
     if (newerFlags.isNotEmpty) await db.saveWatched(newerFlags);
-    if (r.profile.updatedAt > profile.updatedAt) {
-      profile = r.profile;
+    final pr = r.profile; // null when the server sent nothing back for the profile
+    if (pr != null && pr.updatedAt > profile.updatedAt) {
+      profile = pr;
       settings.profile = profile;
     }
     await _reload();

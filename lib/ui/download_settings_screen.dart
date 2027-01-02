@@ -298,6 +298,18 @@ class DownloadSettingsScreen extends StatelessWidget {
             ]),
           ),
 
+          // STATUS ON OTHER DEVICES
+          _section(Icons.sync_rounded, 'STATUS ON OTHER DEVICES'),
+          _group([
+            _switchRow(
+              Icons.battery_saver_rounded,
+              'Saver',
+              'Update your other devices once a minute instead of every 10 seconds. Starting, pausing and finishing a download are still sent at once.',
+              s.dlStatusSaver,
+              (v) => set((x) => x.dlStatusSaver = v),
+            ),
+          ]),
+
           // SCHEDULE
           _section(Icons.schedule_rounded, 'SCHEDULE'),
           Card(

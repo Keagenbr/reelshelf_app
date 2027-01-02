@@ -573,6 +573,11 @@ async function upsertRows(env, table, columns, rows, conflictCols, updatedCol) {
 async function sync(request, env) {
   const me = await authenticate(request, env);
   const body = await readJson(request);
+  // Only rows that changed after `since` (the server's own clock, sent back by the last reply) are returned.
+  // `pull: false` is used by all but the last call of a long upload, so the same changes are not sent twice.
+  const since = isInt(body.since) ? body.since : 0;
+  const pull = body.pull !== false;
+  const t = now(); // every row written by this call is stamped with this server time
   const wishlistIn = Array.isArray(body.wishlist) ? body.wishlist : [];
   const watchedIn = Array.isArray(body.watched) ? body.watched : [];
   if (wishlistIn.length > MAX_WISHLIST_PER_SYNC || watchedIn.length > MAX_WATCHED_PER_SYNC) {
@@ -585,38 +590,39 @@ async function sync(request, env) {
       w.title.trim().length > 0 && w.title.length <= 200 && STATUSES.includes(w.status) && isInt(w.updatedAt) &&
       (w.year === null || w.year === undefined || (isInt(w.year) && w.year >= 1888 && w.year <= 2100));
     if (!ok) fail(400, 'A wishlist item is not valid');
-    return [me.id, String(w.uid), w.title.trim(), w.year ?? null, w.status, w.updatedAt, w.deleted ? 1 : 0];
+    return [me.id, String(w.uid), w.title.trim(), w.year ?? null, w.status, w.updatedAt, w.deleted ? 1 : 0, t];
   });
   const watchedRows = watchedIn.map((x) => {
     const ok = x && typeof x.key === 'string' && x.key.length > 0 && x.key.length <= 300 && isInt(x.updatedAt);
     if (!ok) fail(400, 'A watched item is not valid');
     // status: 0 none, 1 watched, 2 to watch, 3 watching, 4 re-watch. Older clients send only the yes/no `watched`.
     const status = Number.isInteger(x.status) && x.status >= 0 && x.status <= 4 ? x.status : (x.watched ? 1 : 0);
-    return [me.id, x.key, status, x.updatedAt];
+    return [me.id, x.key, status, x.updatedAt, t];
   });
 
-  await upsertRows(env, 'wishlist', ['user_id', 'uid', 'title', 'year', 'status', 'updated_at', 'deleted'],
+  await upsertRows(env, 'wishlist', ['user_id', 'uid', 'title', 'year', 'status', 'updated_at', 'deleted', 'changed_at'],
     wishRows, ['user_id', 'uid'], 'updated_at');
-  await upsertRows(env, 'watched', ['user_id', 'key', 'watched', 'updated_at'],
+  await upsertRows(env, 'watched', ['user_id', 'key', 'watched', 'updated_at', 'changed_at'],
     watchedRows, ['user_id', 'key'], 'updated_at');
 
   if (body.profile && typeof body.profile === 'object' && isInt(body.profile.updatedAt)) {
     const data = JSON.stringify(cleanProfileData(body.profile.data));
     if (data.length > 20000) fail(413, 'Profile is too large');
     await env.DB.prepare(
-      `UPDATE profiles SET data = ?, share_sources = ?, updated_at = ? WHERE user_id = ? AND updated_at < ?`,
-    ).bind(data, body.profile.shareSources === true ? 1 : 0, body.profile.updatedAt, me.id, body.profile.updatedAt).run();
+      `UPDATE profiles SET data = ?, share_sources = ?, updated_at = ?, changed_at = ? WHERE user_id = ? AND updated_at < ?`,
+    ).bind(data, body.profile.shareSources === true ? 1 : 0, body.profile.updatedAt, t, me.id, body.profile.updatedAt).run();
   }
 
-  // Reply with everything the server now holds, so the device can merge it.
+  // Reply with what changed since `since` (nothing at all for an upload call that does not pull).
+  if (!pull) return json({ serverTime: t, profile: null, wishlist: [], watched: [] });
   const profile = await env.DB.prepare('SELECT data, share_sources, updated_at FROM profiles WHERE user_id = ?').bind(me.id).first();
-  const wishlist = await env.DB.prepare('SELECT uid, title, year, status, updated_at, deleted FROM wishlist WHERE user_id = ?').bind(me.id).all();
-  const watched = await env.DB.prepare('SELECT key, watched, updated_at FROM watched WHERE user_id = ?').bind(me.id).all();
+  const wishlist = await env.DB.prepare('SELECT uid, title, year, status, updated_at, deleted FROM wishlist WHERE user_id = ? AND changed_at > ?').bind(me.id, since).all();
+  const watched = await env.DB.prepare('SELECT key, watched, updated_at FROM watched WHERE user_id = ? AND changed_at > ?').bind(me.id, since).all();
   return json({
     profile: { data: JSON.parse(profile.data), shareSources: !!profile.share_sources, updatedAt: profile.updated_at },
     wishlist: wishlist.results.map((r) => ({ uid: r.uid, title: r.title, year: r.year, status: r.status, updatedAt: r.updated_at, deleted: !!r.deleted })),
     watched: watched.results.map((r) => ({ key: r.key, watched: r.watched === 1, status: r.watched, updatedAt: r.updated_at })),
-    serverTime: now(),
+    serverTime: t,
   });
 }
 
@@ -684,9 +690,13 @@ async function putLibrary(request, env) {
 
 async function getLibrary(request, env) {
   const me = await authenticate(request, env);
-  const rows = await env.DB.prepare('SELECT device_id, device_name, data, updated_at FROM library_snapshots WHERE user_id = ? ORDER BY updated_at DESC')
-    .bind(me.id).all();
+  // ?since=<server time from the last answer>: only the lists that changed after it are sent.
+  const since = Number(new URL(request.url).searchParams.get('since')) || 0;
+  const serverTime = now(); // read before the query, so nothing written during it is missed
+  const rows = await env.DB.prepare('SELECT device_id, device_name, data, updated_at FROM library_snapshots WHERE user_id = ? AND updated_at > ? ORDER BY updated_at DESC')
+    .bind(me.id, since).all();
   return json({
+    serverTime,
     devices: (rows.results ?? []).map((r) => ({
       deviceId: r.device_id, deviceName: r.device_name, updatedAt: r.updated_at, items: JSON.parse(r.data),
     })),
@@ -816,11 +826,13 @@ async function friendLibrary(request, env, username) {
   const row = await env.DB.prepare('SELECT u.id, p.data FROM users u JOIN profiles p ON p.user_id = u.id WHERE u.username = ?').bind(username).first();
   let data = {};
   try { data = JSON.parse(row?.data ?? '{}'); } catch { /* treated as not sharing */ }
-  if (!row || data.shareLibrary !== true) fail(404, 'This user is not sharing their library');
+  // Not sharing, no such user, and not connected all get the same answer, so nothing about other users leaks.
+  const notSharing = 'This user is not sharing their library';
+  if (!row || data.shareLibrary !== true) fail(404, notSharing);
   const [friendA, friendB] = [me.id, row.id].sort();
   const connected = await env.DB.prepare('SELECT 1 AS connected FROM friendships WHERE user_a = ? AND user_b = ?')
     .bind(friendA, friendB).first();
-  if (!connected) fail(403, 'Connect with this user before viewing their library');
+  if (!connected) fail(404, notSharing);
   const hidden = new Set(Array.isArray(data.hidden) ? data.hidden : []);
   const rows = await env.DB.prepare('SELECT data FROM library_snapshots WHERE user_id = ?').bind(row.id).all();
   const seen = new Map();

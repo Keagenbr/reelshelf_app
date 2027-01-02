@@ -39,9 +39,11 @@ That first account is the admin. The bootstrap code is ignored once any account 
 Signed in as admin, open Profile > Invite a friend. The app shows a single-use code that expires
 in 7 days. Send it to your friend with the server address.
 
+Someone who joins with your invite is made your friend straight away, in both directions (see Invited friends migration for people who joined before this change).
+
 ## Security notes
 
-- Passwords are hashed with PBKDF2-SHA256 (100,000 rounds, the Workers maximum) and need 10+ characters.
+- Passwords are hashed with PBKDF2-SHA256 (100,000 rounds, the Workers maximum) and need 12 to 200 characters.
 - Session tokens are random, stored only as hashes, expire after 60 days, and end on logout.
 - Five wrong passwords lock a username for 15 minutes; guessing invite codes is throttled per address.
 - Everything runs over HTTPS on workers.dev. Do not put the server on plain HTTP.
@@ -51,7 +53,7 @@ in 7 days. Send it to your friend with the server address.
 ## Test
 
 ```bash
-npm test      # needs Node 22 or newer; no packages required
+npm test      # runs the API tests (32), the web-logic tests (17) and the AniList tests (7); needs Node 22 or newer, no packages required
 ```
 
 ## Web app (v4)
@@ -63,13 +65,27 @@ If you change a file in `public/`, bump `CACHE` in `public/sw.js` so phones pick
 
 ## Newer endpoints
 
+- `POST /friends/code` makes (or replaces) your friend code; `POST /friends/connect` body `{code}` connects you to its owner; `GET /friends` lists your friends; `DELETE /friends/<username>` removes a friendship from either side.
+- `GET /users/<username>/library` returns a friend's titles (never file names or paths), only when they have sharing on; `GET /users/<username>/sources` returns a friend's link sources, only when they have sharing on. Both answer 403 or 404 otherwise, so names cannot be probed.
+- `POST /sync` body `{since, pull, profile?, wishlist[], watched[]}`: `since` is the `serverTime` from the last answer (0 for a full sync). Only wishlist and watched rows changed after it come back, and the profile. Each row is stamped with the server's own clock (`changed_at`), so the phone's clock does not matter. `pull: false` sends the changes without asking for any back.
+- `PUT /downloads` body `{deviceId, deviceName, items[]}` stores what a phone is downloading (up to 100 items; magnet links and folder paths are dropped). `GET /downloads` returns it to the same account only.
+- `POST /reports` stores an opt-in crash report; `GET /admin/reports` and `POST /admin/reports/clear` are for admins.
+- `POST /account/export` and `POST /account/delete` let a signed-in person download or delete their own account.
 - `POST /auth/password` body `{currentPassword, newPassword, device}` returns a fresh `{token}`; all other sessions are deleted. A wrong current password returns 403 and counts toward the lockout.
-- `PUT /library` body `{deviceId, deviceName, items[]}` stores a device's file list (replaced each time, up to 5000 items); `GET /library` returns every device's list for the signed-in user.
+- `PUT /library` body `{deviceId, deviceName, items[]}` stores a device's file list (replaced each time, up to 5000 items); `GET /library` returns every device's list for the signed-in user. `GET /library?since=<serverTime>` returns only the lists that changed after that server time, plus the new `serverTime`.
 - `GET /tmdb/<path>`: signed-in read-only proxy to TMDB using the `TMDB_KEY` secret (search, trending, details, images, watch providers, season episodes only; the caller's own `api_key` is ignored).
 - AniList is not handled by the server. The apps read a public AniList profile directly (the web app from the browser, the Flutter apps from the device), because AniList blocks shared Cloudflare Workers addresses. Library items carry an `anime` flag, used to mark which AniList entries are downloaded.
 - `PWNED_CHECK = "off"` (environment variable) turns off the breach lookup, which otherwise fails open when the lookup service is unreachable.
 - `public/_headers` sets the security headers (CSP, frame blocking, HSTS) for the web app.
 
+
+## Changed-only sync migration (4.1.6)
+
+Servers set up before version 4.1.6 need the `changed_at` columns once. New servers get them from `schema.sql`.
+
+```sh
+npm run db -- --file=migrations/0006_changed_at.sql
+```
 
 ## Friend connections migration
 
@@ -79,7 +95,7 @@ Before deploying the updated Worker, apply the additive migration to an existing
 npm run db -- --file=migrations/0002_friends.sql
 ```
 
-Users generate a shareable friend code and give it to another Reelshelf account. Connecting creates a mutual relationship; it does not grant account access. A connected user can view titles only when the owner enables **Share my library** in Profile. The shared response contains titles, years, episode counts, and TMDB poster paths only—never local paths or filenames. Generating a new code invalidates the previous code.
+Users generate a shareable friend code and give it to another Reelshelf account. Connecting creates a mutual relationship; it does not grant account access. A connected user can view titles only when the owner enables **Let friends view my library** in Profile. Anyone not connected, or not sharing, gets the same "not sharing" answer. The shared response contains titles, years, episode counts, and TMDB poster paths only—never local paths or filenames. Generating a new code invalidates the previous code.
 
 
 ## Crash reports and the welcome page
@@ -107,4 +123,4 @@ Anyone who signs up with your invite code is now your friend, and you are theirs
 npm run db -- --file=migrations/0005_invite_friends.sql
 ```
 
-Friends only see your library if you turn on **Share my library**.
+Friends only see your library if you turn on **Let friends view my library** in Profile.

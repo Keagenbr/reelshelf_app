@@ -54,7 +54,7 @@ class PlaybackSession {
   /// True while the video is shown in the floating mini-player instead of the full screen.
   final ValueNotifier<bool> mini = ValueNotifier(false);
 
-  /// Called when the file could not be opened before anything played (the caller falls back to VLC).
+  /// Called when the file could not be opened before anything played (the caller falls back to the default player).
   VoidCallback? onFailed;
 
   int index; // which file of the playlist is playing
@@ -75,11 +75,15 @@ class PlaybackSession {
     // The player reports which file of the playlist is current.
     _subs.add(player.stream.playlist.listen((list) {
       if (list.index == index) return;
+      // Did the file we just left run to its end? Then the move was autoplay, not the person's choice.
+      final endedByItself = _duration.inSeconds > 0 && _position >= _duration - const Duration(seconds: 1);
       _closeOutCurrent(); // the file we just left may have finished
       index = list.index.clamp(0, items.length - 1);
       _position = Duration.zero;
       _duration = Duration.zero;
       if (started) app.markStarted(items[index]);
+      // Autoplay to the next episode is switched off: stay on its first frame until the person presses play.
+      if (endedByItself && !app.settings.autoplayNext) player.pause();
     }));
     _subs.add(player.stream.duration.listen((d) => _duration = d));
     _subs.add(player.stream.position.listen((p) {
@@ -113,7 +117,7 @@ class PlaybackSession {
 
   Future<void> _open() async {
     try {
-      await player.open(Playlist([for (final i in items) Media(i.path)], index: index));
+      await player.open(Playlist([for (final i in items) Media(i.path)], index: index), play: app.settings.autoplayOpen);
       // Continue where the starting file was stopped last time (if it was at least 30 s in).
       final saved = app.settings.resumeMs(items[index].path);
       if (saved >= 30000) {

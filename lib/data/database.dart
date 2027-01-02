@@ -1,12 +1,15 @@
 // Local SQLite database: library items, wishlist, watched flags and a cache of TMDB answers.
 // Everything the app shows is read from here, which is what makes offline mode work.
 
+import 'dart:convert';
+
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../core/download_models.dart';
 import '../core/models.dart';
+import '../services/chapter_reader.dart';
 
 class AppDatabase {
   late final Database _db;
@@ -17,7 +20,7 @@ class AppDatabase {
     final path = p.join(dir.path, 'reelshelf.db');
     _db = await openDatabase(
       path,
-      version: 6,
+      version: 7,
       // A newer build (for example a test build run from the source folder) may have raised the version.
       // Opening it with this older build used to throw and leave the app on the loading spinner; the extra
       // columns are simply ignored here.
@@ -40,6 +43,8 @@ class AppDatabase {
         } else {
           // Later upgrades keep all data and only add what is new. Each column is added only if it is
           // missing, because a database made by a test build may already have it ("duplicate column name").
+          // Version 7: chapters read from the video files on this device.
+          if (oldVersion < 7) await _createChapterTable(db);
           if (oldVersion < 3) await _createPosterTable(db);
           if (oldVersion < 5) await _createDownloadTable(db);
           // Version 6: remember the torrent's folder/file name so half-done files stay out of the library.
@@ -109,6 +114,7 @@ class AppDatabase {
       )''');
     await _createPosterTable(db);
     await _createDownloadTable(db);
+    await _createChapterTable(db);
   }
 
   // Added in version 5: one row per torrent download. Local to this device; only a status summary is shared (core/remote_downloads.dart).
@@ -134,6 +140,17 @@ class AppDatabase {
       )''');
   }
 
+  // Added in version 7: the chapters read from each video file on this device. Local only; never synced.
+  Future<void> _createChapterTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS chapters(
+        path TEXT PRIMARY KEY,
+        size INTEGER NOT NULL,
+        modified INTEGER NOT NULL,
+        data TEXT NOT NULL
+      )''');
+  }
+
   // Added in version 3. Local to this device.
   Future<void> _createPosterTable(Database db) async {
     // Posters the user chose by hand. Keyed by title group so rescans never undo the choice.
@@ -142,6 +159,36 @@ class AppDatabase {
         key TEXT PRIMARY KEY,
         path TEXT NOT NULL
       )''');
+  }
+
+  // ---- Chapters (local to this device) ----
+
+  // Size and modified time of each file when its chapters were read. A file that changed is read again.
+  Future<Map<String, (int, int)>> chapterStamps() async {
+    final rows = await _db.query('chapters', columns: ['path', 'size', 'modified']);
+    return {for (final r in rows) r['path'] as String: (r['size'] as int, r['modified'] as int)};
+  }
+
+  // The chapters saved for a file, or null when none were saved yet.
+  Future<List<Chapter>?> chaptersFor(String path) async {
+    final rows = await _db.query('chapters', columns: ['data'], where: 'path = ?', whereArgs: [path], limit: 1);
+    if (rows.isEmpty) return null;
+    final list = jsonDecode(rows.first['data'] as String) as List;
+    return [for (final e in list) Chapter((e[0] as num).toInt(), '${e[1]}')];
+  }
+
+  // Saves the chapters read from a file. An empty list is saved too, so a file without chapters is not read again.
+  Future<void> saveChapters(String path, int size, int modified, List<Chapter> chapters) async {
+    await _db.insert(
+      'chapters',
+      {
+        'path': path,
+        'size': size,
+        'modified': modified,
+        'data': jsonEncode([for (final c in chapters) [c.ms, c.title]]),
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
   }
 
   // ---- Library items ----

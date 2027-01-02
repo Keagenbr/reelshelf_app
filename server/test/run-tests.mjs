@@ -261,7 +261,7 @@ await test('friend library: opt-in only, titles only, hidden titles never leave 
   const code = await call('POST', '/friends/code', { token: friendToken });
   assert.equal(code.status, 200);
   assert.match(code.data.code, /^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
-  assert.equal((await call('GET', '/users/friend/library', { token: adminToken })).status, 403);
+  assert.equal((await call('GET', '/users/friend/library', { token: adminToken })).status, 404);
   const linked = await call('POST', '/friends/connect', { token: adminToken, body: { code: code.data.code.toLowerCase() } });
   assert.equal(linked.status, 200);
   assert.equal(linked.data.username, 'friend');
@@ -276,7 +276,7 @@ await test('friend library: opt-in only, titles only, hidden titles never leave 
   assert.equal(r.data.items.find((i) => i.title === 'The Matrix').poster, '/matrix.jpg');
   assert.ok(!JSON.stringify(r.data).includes('mkv') && !JSON.stringify(r.data).includes('mp4')); // no file names
   assert.equal((await call('DELETE', '/friends/friend', { token: adminToken })).status, 200);
-  assert.equal((await call('GET', '/users/friend/library', { token: adminToken })).status, 403);
+  assert.equal((await call('GET', '/users/friend/library', { token: adminToken })).status, 404);
 });
 
 await test('password policy: length, username, repetition, common passwords', async () => {
@@ -370,6 +370,24 @@ await test('crash reports: signed-in users send, only admins read and clear', as
   assert.equal((await call('POST', '/admin/reports/clear', { token: friendToken, body: {} })).status, 403);
   assert.equal((await call('POST', '/admin/reports/clear', { token: adminToken, body: {} })).status, 200);
   assert.equal((await call('GET', '/admin/reports', { token: adminToken })).data.reports.length, 0);
+});
+
+await test('sync sends only what changed since the last sync, and library lists only the changed ones', async () => {
+  const full = await call('POST', '/sync', { token: friendToken, body: { since: 0 } });
+  assert.equal(full.status, 200);
+  assert.ok(full.data.watched.length > 0); // a first sync (since 0) gets everything
+  const t = full.data.serverTime;
+  const none = await call('POST', '/sync', { token: friendToken, body: { since: t + 60000 } });
+  assert.deepEqual(none.data.wishlist, []);
+  assert.deepEqual(none.data.watched, []);
+  await call('POST', '/sync', { token: friendToken, body: { watched: [{ key: 'movie:delta:2020', watched: true, status: 1, updatedAt: 9999 }] } });
+  const delta = await call('POST', '/sync', { token: friendToken, body: { since: t } });
+  assert.ok(delta.data.watched.some((w) => w.key === 'movie:delta:2020'));
+  assert.ok(delta.data.watched.length < full.data.watched.length + 1); // only the new row, not the whole list again
+  const upload = await call('POST', '/sync', { token: friendToken, body: { pull: false, watched: [] } });
+  assert.equal(upload.data.profile, null); // an upload call that does not pull sends nothing back
+  const libNone = await call('GET', `/library?since=${Date.now() + 60000}`, { token: adminToken });
+  assert.deepEqual(libNone.data.devices, []);
 });
 
 await test('download status is private to the account and drops magnet links', async () => {

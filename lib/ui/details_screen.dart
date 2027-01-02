@@ -43,7 +43,6 @@ class DetailsScreen extends StatelessWidget {
     final poster = group.posterLocal;
     final next = group.nextUnwatched ?? group.items.first;
     final isSeries = group.kind == MediaKind.episode;
-    final vlc = app.settings.player == 'vlc';
 
     // Opens the rename dialog; the title's key contains its name, so reopen under the new key.
     Future<void> rename() async {
@@ -242,8 +241,8 @@ class DetailsScreen extends StatelessWidget {
                   icon: const Icon(Icons.play_arrow_rounded),
                   label: Text(
                     isSeries
-                        ? 'Play S${next.season} E${next.episode}${vlc ? ' in VLC' : ''}'
-                        : (vlc ? 'Play in VLC' : 'Play'),
+                        ? 'Play S${next.season} E${next.episode}'
+                        : 'Play',
                   ),
                   onPressed: () => playItem(context, next),
                 ),
@@ -620,6 +619,7 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
             hl(e, ListTile(
               dense: true,
               contentPadding: EdgeInsets.zero,
+              onTap: () => playItem(context, e), // the whole row plays the episode
               leading: Checkbox(
                 value: e.watched,
                 onChanged: (v) => app.setWatched(e, v ?? false),
@@ -642,7 +642,9 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
       body = Column(
         children: [
           for (final e in items)
-            hl(e, Padding(
+            hl(e, InkWell(
+              onTap: () => playItem(context, e), // the whole row plays the episode
+              child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
               child: Row(
                 children: [
@@ -684,7 +686,7 @@ class _EpisodeSectionState extends State<_EpisodeSection> {
                   ),
                 ],
               ),
-            )),
+            ))),
         ],
       );
     }

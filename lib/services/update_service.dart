@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 
+import '../core/changelog_sections.dart';
+
 /// Checks published GitHub Releases. Nothing is downloaded or installed until the person taps Update.
 class UpdateInfo {
   const UpdateInfo({
@@ -71,11 +73,24 @@ class UpdateService {
           'No published stable release is available yet.',
         );
       }
-      // Prefer the newest release that has a file for this platform; otherwise use the newest one.
+      // Only releases that have a file for this platform AND notes for it count. A Windows-only release
+      // is skipped by the Android app (and the other way round), so each app gets only the updates it needs.
       final wantNames = _assetNamesForPlatform();
       bool hasFile(Map<String, dynamic> r) =>
           (r['assets'] as List? ?? const []).whereType<Map>().any((a) => wantNames.contains(a['name']));
-      final release = all.firstWhere(hasFile, orElse: () => all.first);
+      bool hasNotesHere(Map<String, dynamic> r) =>
+          ChangelogSections.appliesTo((r['body'] as String?) ?? '', notesPlatform);
+      final relevant = all.where((r) => hasFile(r) && hasNotesHere(r)).toList();
+      if (relevant.isEmpty && all.any(hasFile)) {
+        // Releases have files, but none has notes for this app: there is nothing to update to.
+        return UpdateInfo(
+          currentVersion: package.version,
+          latestVersion: package.version,
+          releaseUrl: (all.first['html_url'] as String?) ?? '',
+        );
+      }
+      // With no file at all for this platform, fall back to the newest release (as before).
+      final Map<String, dynamic> release = relevant.isNotEmpty ? relevant.first : all.first;
       final tag = (release['tag_name'] as String?)?.trim();
       final releaseUrl = release['html_url'] as String?;
       if (tag == null || tag.isEmpty || releaseUrl == null) {
@@ -106,7 +121,7 @@ class UpdateService {
         releaseUrl: releaseUrl,
         downloadUrl: downloadUrl,
         sha256: sha256,
-        notes: ((release['body'] as String?) ?? '').trim(),
+        notes: ChangelogSections.notesFor((release['body'] as String?) ?? '', notesPlatform),
       );
     } finally {
       if (client == null) ownClient.close();
